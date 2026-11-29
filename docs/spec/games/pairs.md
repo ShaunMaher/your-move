@@ -415,15 +415,22 @@ that remembers for you spoil the game for everyone else, who can't tell.
   is a touch target of at least 44 × 44 CSS px (WCAG 2.5.5) and 6 columns is the most a grid has.
   A `6x6` board is 288 px tall there and `4x5` 361 px. Every other control is at least 44 × 44 CSS
   px too.
-- **Layout**, top to bottom: the players, the turn line ("Your turn: turn over a card", "… a
-  second card", "Sam to play"), the board, and a live status line. The board owns the players and
-  the turn (02 §3).
+- **Layout**, top to bottom: the players, the board, a live status line, and under it a hint line.
+  There is no turn line: the board owns the players and the turn (02 §3) by highlighting the
+  player to act (filled, bold and underlined, so never colour alone; `aria-current`; and visually
+  hidden "(your turn)" or "(their turn)" in the name). The status line says who is to play when
+  it isn't you ("Sam to play."), and the hint line, only on your turn, says what to do ("Your
+  turn: turn over a card.", "… a second card.") and, near the limit, "N moves left." (below).
+  Nothing above the cards changes height during a game, so the cards never move between taps:
+  the players area depends only on the number of players (the hand-hold rule, 07 §5), and the
+  status and hint lines are below the board. The first row of players keeps the frame's menu
+  button clear (07 §1): the second player's cell stops short of the corner.
   - **The players area is compact**: at widths under 480 px, two columns of one line each
     ("1 Ann · 3", "2 Sam · out"), so 2–4 players take two lines and 5–6 three; on wider screens one
     wrapped line. A player who left shows "out" and, if they keep any pairs, their count after it
-    ("2 Sam · out (3)"). Near the limit the turn line adds "N moves left", where `N = moveLimit − moves`
+    ("2 Sam · out (3)"). Near the limit the hint line adds "N moves left.", where `N = moveLimit − moves`
     (from the view): from when `N < 2 × p`, with `p` the seats still playing (about one turn each
-    left), and it stays visible until the game ends.
+    left), and it stays visible until the game ends (for every player, on their turn or not).
   - **Above the fold**: at 320 × 568 the whole board, not just its top (02 §3), is on the first
     screen for 2–4 players on every grid, and the e2e asserts it. With 5–6 players the players area
     takes a third line, and on `4x5` the board's last row may need a short scroll; that trade-off
@@ -477,7 +484,7 @@ that remembers for you spoil the game for everyone else, who can't tell.
 - **Theme**: as paths (paths §8): the page's light or dark theme, colours as board tokens with each
   theme's contrast tested: face drawings at least 3:1 against their card (WCAG 1.4.11), dimmed
   matched cards included; badge and status text at least 4.5:1; the card back against the page.
-- **Finished or stopped game**: the board never offers a tap and shows no turn line; the shell's
+- **Finished or stopped game**: the board never offers a tap and shows no hint line; the shell's
   result card owns the ranks, and the board's final summary says how the game ended in its own
   words, since the shell's ending text knows only the framework's reasons (02 §3):
   - `all-found`: "All the pairs were found.";
