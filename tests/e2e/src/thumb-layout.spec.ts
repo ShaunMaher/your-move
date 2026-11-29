@@ -28,7 +28,9 @@ import {
 import { freshAddress, signUp } from "./helpers.js";
 import { isMyTurn, placeMarker } from "./paths-player.js";
 
-test.use({ hasTouch: true, isMobile: true });
+// Blocked, so the words test can route the game's requests to show the frame's notice (a page a
+// service worker controls has requests Playwright can't route; see no-play.spec.ts).
+test.use({ hasTouch: true, isMobile: true, serviceWorkers: "block" });
 
 /** The two phone viewports the rule is measured at (width × height, CSS px). */
 const PHONES = [
@@ -404,6 +406,7 @@ test("paths: the hand and its buttons fit the screen, and the menu button clears
     window.scrollTo(0, 0);
   });
   await expectClearOfMenu(acting, "player", acting.locator(".ym-p-players li"));
+  await shot(acting, "paths-8-players-320x568", false);
   const wide = "WWWWWWWWWWW… (orange square)";
   await expectBlockHolds(acting, ".ym-p-status", ".ym-p-status", "ym-p-alert-none", [
     {
@@ -570,12 +573,28 @@ test("words: the rack and its buttons never move while tiles are placed, and fit
   }
 
   // At 320 px: the scores clear the menu button, the frame's notice does too, an open dialog
-  // covers the button, and the status block holds the longest messages.
+  // covers the button, and (last) the status block holds the longest messages.
   await page.setViewportSize({ width: 320, height: 568 });
   await page.evaluate(() => {
     window.scrollTo(0, 0);
   });
   await expectClearOfMenu(page, "score", page.locator(".ym-w-scores li"));
+  await page.route(/\/api\/v1\/games\/[^/]+$/u, (route) => route.abort());
+  await refocus(page);
+  await expect(page.locator(".frame-main > p.turn")).toBeVisible(FAR);
+  await expectClearOfMenu(page, "notice", page.locator(".frame-main > p.turn"), true);
+  await page.unroute(/\/api\/v1\/games\/[^/]+$/u);
+  const menu = page.getByRole("button", { name: "Menu" });
+  await menu.click();
+  await expect(page.getByRole("dialog", { name: "Menu" })).toBeVisible();
+  const covered = await menu.evaluate((button) => {
+    const at = button.getBoundingClientRect();
+    const top = document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2);
+    return top?.closest(".scrim") !== null && top?.closest(".scrim") !== undefined;
+  });
+  expect(covered, "an open dialog covers the menu button").toBe(true);
+  await page.keyboard.press("Escape");
+  // Last, since it rewrites the block's text under the board's feet.
   await expectBlockHolds(page, ".ym-w-statusbox", ".ym-w-status", "ym-w-alert", [
     {
       alert:
@@ -601,20 +620,6 @@ test("words: the rack and its buttons never move while tiles are placed, and fit
       ],
     },
   ]);
-  await page.route(/\/api\/v1\/games\/[^/]+$/u, (route) => route.abort());
-  await refocus(page);
-  await expect(page.locator(".frame-main > p.turn")).toBeVisible(FAR);
-  await expectClearOfMenu(page, "notice", page.locator(".frame-main > p.turn"), true);
-  await page.unroute(/\/api\/v1\/games\/[^/]+$/u);
-  const menu = page.getByRole("button", { name: "Menu" });
-  await menu.click();
-  await expect(page.getByRole("dialog", { name: "Menu" })).toBeVisible();
-  const covered = await menu.evaluate((button) => {
-    const at = button.getBoundingClientRect();
-    const top = document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2);
-    return top?.closest(".scrim") !== null && top?.closest(".scrim") !== undefined;
-  });
-  expect(covered, "an open dialog covers the menu button").toBe(true);
 });
 
 test("pairs: the menu button clears the players at 320 px and at 560 px, where the list wraps and the page's column still reaches it", async ({
