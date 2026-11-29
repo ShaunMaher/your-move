@@ -423,7 +423,8 @@ client takes the VAPID public key (`applicationServerKey`) from `GET /api/v1/con
 
 Alpha A28. Session only (§Token scopes). A signed-in person reports a problem or suggests an idea
 from inside the app (07 §1 `/feedback`); the operator reads what was sent with `pnpm ops:feedback`
-(09 §1.2). No route returns feedback: it is never shown to another user, and the sender gets back
+(09 §1.2). No public route returns feedback (the Admin API's `GET /api/v1/admin/feedback`,
+planned for M3, is the operator's): it is never shown to another user, and the sender gets back
 only its id. People who are signed out use the operator contact on the privacy page instead.
 
 | Method | Path | Notes |

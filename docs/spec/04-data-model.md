@@ -250,7 +250,8 @@ Index on `owner_id`.
 ### `feedback` (alpha A28)
 What signed-in people send from the app's *Send feedback* screen (05 §Feedback, 07 §1): a problem
 report or an idea, for the operator to read and turn into issues in the project's tracker. Written
-only by `POST /api/v1/feedback`; no API route reads it. The operator reads it with
+only by `POST /api/v1/feedback`; no API route reads it (until the Admin API's
+`GET /api/v1/admin/feedback`, M3, 05 §Admin API). The operator reads it with
 `pnpm ops:feedback` (09 §1.2), which opens a copy of the database read-only and names the sender
 only by a pseudonymous reference, never their email address or display name (08 T32).
 

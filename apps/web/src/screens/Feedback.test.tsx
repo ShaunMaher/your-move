@@ -35,7 +35,7 @@ const type = (text: string) => {
 const send = () => {
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
 };
-const posts = (calls: readonly { method: string; path: string }[]) =>
+const posts = (calls: readonly { method: string; path: string; body: unknown }[]) =>
   calls.filter((call) => call.method === "POST" && call.path === "/api/v1/feedback");
 
 beforeEach(() => {
@@ -81,7 +81,7 @@ describe("the feedback form", () => {
     await waitFor(() => {
       expect(document.activeElement).toBe(thanks);
     });
-    expect(posts(calls).map((call) => (call as { body: unknown }).body)).toEqual([
+    expect(posts(calls).map((call) => call.body)).toEqual([
       { kind: "idea", text: "A rematch button on the list?", screen: "/" },
     ]);
     fireEvent.click(screen.getByRole("button", { name: "Send more feedback" }));
@@ -98,7 +98,7 @@ describe("the feedback form", () => {
     type("The tiles vanished.");
     send();
     await screen.findByText("Thanks — sent.");
-    expect((posts(calls)[0] as { body: unknown }).body).toEqual({
+    expect(posts(calls)[0]?.body).toEqual({
       kind: "bug",
       text: "The tiles vanished.",
       screen: "/g/:id",
@@ -117,7 +117,7 @@ describe("the feedback form", () => {
     type("Broken.");
     send();
     await screen.findByText("Thanks — sent.");
-    expect((posts(calls)[0] as { body: unknown }).body).toEqual({ kind: "bug", text: "Broken." });
+    expect(posts(calls)[0]?.body).toEqual({ kind: "bug", text: "Broken." });
   });
 
   it("sends the service worker's build version as appVersion", async () => {
@@ -133,7 +133,7 @@ describe("the feedback form", () => {
     type("Bigger tiles.");
     send();
     await screen.findByText("Thanks — sent.");
-    expect((posts(calls)[0] as { body: unknown }).body).toEqual({
+    expect(posts(calls)[0]?.body).toEqual({
       kind: "idea",
       text: "Bigger tiles.",
       screen: "/settings",
