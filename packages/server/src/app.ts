@@ -15,6 +15,7 @@ import { readSessionCookie } from "./auth/session.js";
 import { isLocalDev } from "./config/local-dev.js";
 import { deriveSubkeys, type Subkeys } from "./crypto/subkeys.js";
 import { registerUnsubscribeRoutes } from "./email/unsubscribe-routes.js";
+import { registerFeedbackRoutes } from "./feedback/routes.js";
 import { EngineFault } from "./games/engine-fault.js";
 import { instanceGames } from "./games/instance.js";
 import { cryptoRandom, type RandomFactory } from "./games/random.js";
@@ -254,6 +255,7 @@ export function createApp(options: AppOptions): App {
   });
   registerUnsubscribeRoutes(app, { platform, keys });
   registerPushRoutes(app, platform);
+  registerFeedbackRoutes(app, platform);
   registerGameRoutes(app, {
     platform,
     registry,

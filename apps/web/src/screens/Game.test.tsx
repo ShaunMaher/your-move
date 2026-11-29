@@ -988,6 +988,27 @@ describe("the menu", () => {
     expect(document.activeElement).toBe(button);
   });
 
+  it.each([
+    ["in progress", envelope()],
+    ["finished", envelope({ status: "finished", yourTurn: false, toAct: [] })],
+  ])(
+    "Report a problem opens feedback with the problem kind chosen and the screen's pattern, never its id, in history state (alpha A28): %s",
+    async (_name, game) => {
+      open({ "GET /api/v1/games/g1": withView(game) });
+      await screen.findByRole("button", { name: "Menu" });
+      click("Menu");
+      fireEvent.click(
+        within(screen.getByRole("dialog", { name: "Menu" })).getByRole("button", {
+          name: "Report a problem",
+        }),
+      );
+      expect(window.location.pathname).toBe("/feedback");
+      expect(window.location.search + window.location.hash).toBe("");
+      expect(window.history.state).toEqual({ feedback: { from: "/g/:id", bug: true } });
+      expect(JSON.stringify(window.history.state)).not.toContain("g1");
+    },
+  );
+
   it("offers resign only to a seated player of a game in progress", async () => {
     open({
       "GET /api/v1/games/g1": withView(

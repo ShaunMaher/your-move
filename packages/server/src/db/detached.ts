@@ -7,6 +7,7 @@ import type {
   ApiTokenRepo,
   AuthEventRepo,
   EmailSuppressionRepo,
+  FeedbackRepo,
   GameRepo,
   InviteRepo,
   JoinLinkRepo,
@@ -94,6 +95,7 @@ const METHODS = {
     delete: true,
     delivered: true,
   } satisfies Record<keyof PushSubscriptionRepo, true>,
+  feedback: { add: true } satisfies Record<keyof FeedbackRepo, true>,
   games: {
     create: true,
     createRematch: true,
@@ -145,5 +147,6 @@ export function detachedRepositories(): Repositories {
     rateLimits: detached("rateLimits", METHODS.rateLimits),
     authEvents: detached("authEvents", METHODS.authEvents),
     apiTokens: detached("apiTokens", METHODS.apiTokens),
+    feedback: detached("feedback", METHODS.feedback),
   };
 }

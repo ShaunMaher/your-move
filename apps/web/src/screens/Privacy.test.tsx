@@ -55,6 +55,13 @@ describe("the privacy page (08 §5)", () => {
     expect(text()).toContain("the invitation email we send them shows your address");
   });
 
+  it("says what feedback keeps, why, and that it may be copied without name or address (alpha A28)", () => {
+    render(<Privacy back="/" config={CONFIG} />);
+    expect(text()).toContain(
+      "If you send feedback: what you write, your account, the app version, the screen you came from and your browser's user agent (browser, version and device type), so we can fix problems and improve Family Games. Other players never see it. It is kept until you delete your account. The operator may copy it, without your name or email address, into an issue tracker that only the people who run Family Games can read; those copies are kept after you delete your account.",
+    );
+  });
+
   it("Back goes where it is told", () => {
     render(<Privacy back="/signin" config={CONFIG} />);
     expect(screen.getByRole("link", { name: "Back" }).getAttribute("href")).toBe("/signin");

@@ -31,6 +31,7 @@ import {
   userRepo,
 } from "./auth-repos.js";
 import { type Database, runBatch, type Statement } from "./database.js";
+import { feedbackRepo } from "./feedback-repos.js";
 import { inviteRepo } from "./invite-repos.js";
 import { joinLinkRepo } from "./join-link-repos.js";
 import { emailSuppressionRepo, nudgeRepo } from "./nudge-repos.js";
@@ -460,5 +461,6 @@ export function createRepositories(db: Database): Repositories {
     rateLimits: rateLimitRepo(db),
     authEvents: authEventRepo(db),
     apiTokens: apiTokenRepo(db),
+    feedback: feedbackRepo(db),
   };
 }

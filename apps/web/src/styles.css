@@ -183,7 +183,8 @@ legend {
 
 /* 16 px or more keeps iOS from zooming the page when a field is focused. */
 input[type="text"],
-input[type="email"] {
+input[type="email"],
+textarea {
   box-sizing: border-box;
   width: 100%;
   min-height: var(--target);
@@ -194,6 +195,11 @@ input[type="email"] {
   background: var(--color-surface);
   border: 2px solid var(--color-border);
   border-radius: var(--radius);
+}
+
+textarea {
+  min-height: 8rem;
+  resize: vertical;
 }
 
 input[aria-invalid="true"] {

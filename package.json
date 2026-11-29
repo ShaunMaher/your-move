@@ -38,6 +38,7 @@
     "web:icons": "tsx scripts/src/bin/web-icons.ts",
     "renovate:sync": "tsx scripts/src/bin/renovate-sync.ts",
     "ops:usage": "tsx scripts/src/bin/usage-report.ts",
+    "ops:feedback": "tsx scripts/src/bin/feedback-report.ts",
     "gates:prove": "tsx scripts/src/bin/gates-prove.ts",
     "sbom:app": "pnpm --filter . --filter @your-move/web --filter @your-move/node sbom --prod --sbom-format cyclonedx --sbom-type application --out sbom/node.cdx.json && pnpm --filter . --filter @your-move/web --filter @your-move/worker sbom --prod --sbom-format cyclonedx --sbom-type application --out sbom/worker.cdx.json",
     "api:surface": "pnpm --filter @your-move/sdk run api:surface",

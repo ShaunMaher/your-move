@@ -198,10 +198,12 @@ Verify on a real device during M2.
   players: it is treated exactly like an unknown address when someone adds that email (§6.1),
   claims no invitations, and gets `403 ONBOARDING_REQUIRED` from the game list, game creation
   (a rematch included), accept, join-link lookup and join, creating or rotating a join link, the
-  recent-players list, `add-player`, turning email nudges on, and from creating API tokens and AI
-  accounts (05) — the **gated endpoints**, which also apply to a re-prompted user (alpha A21;
-  `add-player` since A19 review S-2; join-link creation and email nudges since A21 review S-5,
-  S-1: either brings new people or new email to the account). Everything that keeps existing games
+  recent-players list, `add-player`, turning email nudges on, sending feedback, and from creating
+  API tokens and AI accounts (05) — the **gated endpoints**, which also apply to a re-prompted user
+  (alpha A21; `add-player` since A19 review S-2; join-link creation and email nudges since A21
+  review S-5, S-1: either brings new people or new email to the account; feedback since alpha A28:
+  someone not yet onboarded, or re-prompted, writes to the operator through the privacy page's
+  contact instead). Everything that keeps existing games
   going stays open: reading them, moves, start, cancel, resign, decline, remove seat, revoking a
   link, and turning nudges off. Completing onboarding sets
   `onboarded_at` and claims email-invite seats (§6.4). The display name and the age confirmation
