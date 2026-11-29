@@ -272,6 +272,37 @@ contradict, and Play still goes through `submit`, where the server remains autho
     the client saves an existing subscription again (below); one made with a VAPID key the server no
     longer has is unsubscribed and replaced with one for the current key. Sign-out, and a launch
     that finds no session, unsubscribe the browser (06 §4).
+  - **Turn reminder** (alpha A27). The one-time offers above are made once and are easy to miss, and
+    permission cannot be asked for at sign-in (03 §7), so a person with no way of hearing about their
+    turn is reminded on the game list. An inline notice (an `aside` labelled by its heading at the
+    top of the list, in the page flow; never a modal, and it never takes focus) shows only when
+    **all** hold: the person is onboarded; the list shows at least one active game with `yourTurn`
+    (the list response is all it reads; no endpoint was added); this device has no working push
+    subscription (permission is not `granted`, or there is no subscription, or the instance has no
+    `vapidPublicKey`, or the browser cannot do push); the account's `settings.emailNudges` is not
+    true; and the dismissal rule below allows it. Its heading is "You won't hear when it's your
+    turn", with one line saying nothing will tell them. Its actions depend on the device: where push
+    can work and permission is `default`, "Turn on notifications" (`turnOnPush`, with the A8 tap
+    rule: the permission request comes straight from the tap, before anything is awaited); on iOS
+    or iPadOS Safari outside the Home Screen (the A7 test), "Add to Home Screen", a link to
+    `/install`, instead; where permission is `denied`, the line "Notifications are blocked for
+    this site." instead of a button (nothing is said where push is simply unavailable, since
+    "Email me instead" covers it). When the account has an email address, "Email me instead" saves
+    `settings.emailNudges: true` with `PATCH /api/v1/me` and the wording of Settings' Emails section
+    (an email about a new invitation, and when a game has waited a day for your move, at most once a
+    day for each game). "Not now" dismisses. After either enabling succeeds the notice is replaced
+    by a short confirmation in a polite live region (`role="status"`) and does not come back (the
+    email choice is the account's setting, a push choice makes the device subscribed, and either also
+    fills the dismissal record so the notice stays away if the choice is later undone). A failure
+    (a refused or failed PATCH, a subscribe that did not take) shows an inline `role="alert"`
+    message and leaves the notice usable; a `401` ends the session as everywhere. Dismissal is a
+    per-device `localStorage` key `ym.turn-reminder`, outside the `ym.game.` prefix so it survives
+    sign-out (06 §4), holding JSON `{ count, last }` (the number of dismissals and the time of the
+    latest, in milliseconds): after a dismissal the notice may return 7 days later, and after the
+    third dismissal never. Every read and write is guarded like `ym.install-dismissed`; with storage
+    unavailable the notice shows again on the next load (and a dismissal hides it for the page view
+    only) and nothing breaks. It is coarse by design and does not replace the A8 offers, which are
+    unchanged.
   - **Install guide** (alpha A7). `/install` is a signed-in screen (a signed-out visit is remembered
     and restored like any other, §6): numbered steps for iOS Safari (Share, which is at the bottom
     on iPhone and the top right on iPad, behind the three-dot button when it isn't shown; "Add to

@@ -7,18 +7,28 @@
 import type { ApiClient } from "@your-move/api-client";
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import type { Me } from "../auth-api.js";
 import { loadCatalog } from "../catalog.js";
 import { type CatalogGame, type GameSummary, listGames } from "../game-api.js";
 import { opponentNames, type Section, sectionOf, textOf } from "../game-text.js";
 import { GameIcon } from "../GameIcon.js";
 import { Link } from "../router.js";
+import { TurnReminder } from "../TurnReminder.js";
 import { useRefresh, useRestored } from "../use-refresh.js";
 import { Problem } from "./Problem.js";
 
 const POLL_MS = 15_000;
 
+/** What the turn reminder (07 §4, alpha A27) needs; without it the list shows none. */
+interface ReminderContext {
+  readonly me: Me;
+  readonly pushKey: string | undefined;
+  readonly onMeChanged: (me: Me) => void;
+}
+
 interface GameListProps {
   readonly api: ApiClient;
+  readonly reminder?: ReminderContext;
   /** The session is gone (401). */
   readonly onSessionLost: () => void;
 }
@@ -74,7 +84,7 @@ function Row({
   );
 }
 
-export function GameList({ api, onSessionLost }: GameListProps) {
+export function GameList({ api, reminder, onSessionLost }: GameListProps) {
   const [games, setGames] = useState<readonly GameSummary[] | null>(null);
   const [more, setMore] = useState<string | null>(null);
   /** Hidden invitations (06 §6.7): fetched apart, first page only; never badged or unread. */
@@ -200,6 +210,16 @@ export function GameList({ api, onSessionLost }: GameListProps) {
         Your games
       </h2>
       <Problem id="games-problem" message={error} />
+      {reminder === undefined ? null : (
+        <TurnReminder
+          api={api}
+          me={reminder.me}
+          pushKey={reminder.pushKey}
+          hasTurn={games.some((game) => game.yourTurn && game.status === "active")}
+          onMeChanged={reminder.onMeChanged}
+          onSessionLost={onSessionLost}
+        />
+      )}
       {games.length === 0 ? <p className="card">No games yet. Start one with a friend.</p> : null}
       {SECTIONS.map(({ id, title }) => {
         const rows = inSection(id);
