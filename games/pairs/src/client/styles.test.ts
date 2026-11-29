@@ -117,6 +117,10 @@ describe("the board's colours", () => {
       /\.ym-pr-players \[aria-current="true"\] \{[^}]*font-weight: 700; text-decoration: underline/u,
     );
     expect(STYLE_TEXT).not.toContain(".ym-pr-turn");
+    // Wrapped (480 px and up) the list is padded; in two columns (below it) the second cell stops
+    // short; the padding is not switched off in between (A29-S-5).
+    expect(STYLE_TEXT).toMatch(/min-width: 480px\) \{[^}]*padding-right: var\(--frame-reserve/u);
+    expect(STYLE_TEXT).toMatch(/max-width: 479px\) \{ \.ym-pr-players \{ padding-right: 0; \}/u);
     expect(STYLE_TEXT).toContain(
       ".ym-pr-players li:nth-child(2) { margin-right: var(--frame-reserve, 0px); }",
     );

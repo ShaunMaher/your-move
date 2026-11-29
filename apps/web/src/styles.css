@@ -461,7 +461,8 @@ summary {
 
 .frame-menu {
   position: fixed;
-  z-index: 10;
+  /* Under a dialog's backdrop (`.scrim`, 10), which covers it. */
+  z-index: 5;
   top: calc(0.125rem + env(safe-area-inset-top));
   right: calc(0.25rem + env(safe-area-inset-right));
   display: inline-flex;

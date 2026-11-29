@@ -64,7 +64,7 @@ export async function createAndAccept(
   ann: Page,
   bob: Page,
   bobAddress: string,
-  game: "Words" | "Paths" = "Words",
+  game: "Words" | "Paths" | "Pairs" = "Words",
 ): Promise<string> {
   await ann.getByRole("link", { name: "New game" }).click();
   await expect(ann.getByRole("heading", { level: 1 })).toHaveText("New game");

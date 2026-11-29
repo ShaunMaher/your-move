@@ -277,13 +277,11 @@ function Table(props: Props): ReactElement {
               <span className="ym-pr-vh">Player </span>
               <span className="ym-pr-no">{player + 1}</span>
               <span className="ym-pr-who">
+                {mode === "play" && view.turn === player ? (
+                  <span className="ym-pr-vh">Current turn: </span>
+                ) : null}
                 {name}
                 {player === seat ? <span className="ym-pr-vh">, you</span> : null}
-                {mode === "play" && view.turn === player ? (
-                  <span className="ym-pr-vh">
-                    {player === seat ? " (your turn)" : " (their turn)"}
-                  </span>
-                ) : null}
               </span>
               <span className="ym-pr-score">
                 {out === null ? (

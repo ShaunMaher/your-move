@@ -163,10 +163,13 @@ const CSS = `
   min-width: 1.2rem; height: 1.2rem; padding: 0 0.2rem; border-radius: 999px; background: var(--pr-ink);
   color: var(--pr-paper); font-size: 0.75rem; font-weight: 800; line-height: 1; }
 .ym-pr-players [aria-current="true"] .ym-pr-no { background: var(--pr-paper); color: var(--pr-ink); }
-@media (min-width: 480px) { .ym-pr-players { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; } }
+@media (min-width: 480px) { .ym-pr-players { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem;
+  padding-right: var(--frame-reserve, 0px); } }
 .ym-pr-hint { margin: 0; font-weight: 700; }
-.ym-pr-players { padding-right: 0; }
-@media (max-width: 540px) { .ym-pr-players li:nth-child(2) { margin-right: var(--frame-reserve, 0px); } }
+/* In two columns the second cell stops short of the frame's menu button; wider, the list wraps and
+   the frame's own padding keeps it clear (up to where the page's column does). */
+@media (max-width: 479px) { .ym-pr-players { padding-right: 0; }
+  .ym-pr-players li:nth-child(2) { margin-right: var(--frame-reserve, 0px); } }
 .ym-pr-board { display: flex; flex-direction: column; gap: 4px; width: 100%; }
 .ym-pr-board[data-cols="4"] { --pr-cols: 4; }
 .ym-pr-board[data-cols="5"] { --pr-cols: 5; }

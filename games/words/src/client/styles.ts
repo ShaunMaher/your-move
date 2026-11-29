@@ -116,7 +116,7 @@ const VARS = (Object.keys(TOKENS) as Token[])
 const CSS = `
 .ym-w { ${VARS} --w-rack: 2.75rem;
   color: var(--w-ink); background: var(--w-paper); display: flex; flex-direction: column;
-  gap: 0.4rem; max-width: 34rem; font-family: system-ui, -apple-system, sans-serif; margin: 0 auto; padding: 0.5rem 0.5rem
+  gap: 0.4rem; max-width: 34rem; font-family: system-ui, -apple-system, sans-serif; margin: 0 auto; padding: 0.5rem 0
   calc(0.5rem + env(safe-area-inset-bottom)); box-sizing: border-box; font-size: 1rem;
   color-scheme: light; }
 .ym-w *, .ym-w *::before, .ym-w *::after { box-sizing: border-box; }
@@ -125,7 +125,7 @@ const CSS = `
 .ym-w select { color: var(--w-ink); background: var(--w-paper); border-color: var(--w-muted); }
 .ym-w :focus-visible { outline: 3px solid var(--w-accent); outline-offset: 2px; }
 .ym-w-scores { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; align-items: baseline;
-  margin: 0; padding: 0; list-style: none; }
+  margin: 0; padding: 0 var(--frame-reserve, 0px) 0 0; list-style: none; }
 .ym-w-scores li { font-weight: 600; padding: 0.1rem 0.6rem; border: 2px solid transparent;
   border-radius: 999px; }
 .ym-w-scores [aria-current="true"] { background: var(--w-ink); color: var(--w-paper);
@@ -185,19 +185,22 @@ const CSS = `
 .ym-w-toolbar span { margin-inline-end: auto; }
 .ym-w-toolbar button { min-width: 2.75rem; min-height: 2.75rem; border: 1px solid var(--w-ink);
   border-radius: 8px; background: var(--w-paper); font-weight: 700; }
-.ym-w-statusbox { height: calc(3 * 1.25 * 0.95rem); font-size: 0.95rem; line-height: 1.25; }
+.ym-w-statusbox { height: calc(3 * 1.25 * 0.95rem); font-size: 0.95rem; line-height: 1.25;
+  overflow-wrap: anywhere; }
 .ym-w-status, .ym-w-alert { margin: 0; display: flex; flex-direction: column; }
 .ym-w-alert { color: var(--w-bad); }
 .ym-w-status [data-tone="bad"], .ym-w-alert[data-tone="bad"] { color: var(--w-bad); }
 .ym-w-status [data-tone="ok"] { color: var(--w-ok); }
 .ym-w-score { font-weight: 800; }
-.ym-w-rack { display: flex; gap: 0.25rem; height: calc(var(--w-rack) + 0.5rem); padding: 0.25rem;
-  border-radius: 8px; background: var(--w-line); touch-action: none; align-items: center;
-  flex-wrap: nowrap; justify-content: center; }
-.ym-w-rack .ym-w-tile { flex: 0 1 var(--w-rack); min-width: 0; width: var(--w-rack);
-  height: var(--w-rack); font-size: 1.25rem; padding: 0; cursor: grab; }
+.ym-w-rack { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, var(--w-rack));
+  justify-content: space-between; column-gap: 1px; height: calc(var(--w-rack) + 0.5rem);
+  padding: 0.25rem 0; border-radius: 8px; background: var(--w-line); touch-action: none;
+  align-items: center; }
+.ym-w-slot { display: block; height: var(--w-rack); }
+.ym-w-rack .ym-w-tile { width: 100%; height: var(--w-rack); font-size: 1.25rem; padding: 0;
+  cursor: grab; }
 .ym-w-rack .ym-w-tile small { font-size: 0.6em; }
-.ym-w-return { flex: none; min-height: var(--w-rack); padding: 0 0.5rem; border: 1px dashed var(--w-ink);
+.ym-w-return { width: 100%; height: var(--w-rack); padding: 0; font-size: 1.25rem; border: 1px dashed var(--w-ink);
   border-radius: 8px; background: transparent; }
 .ym-w-actions { display: flex; gap: 0.25rem; }
 .ym-w-actions button, .ym-w-dialog button { min-height: 2.75rem; min-width: 2.75rem;
@@ -235,7 +238,6 @@ const CSS = `
 .ym-w-card:has(input:checked) { border-color: var(--w-ink); }
 .ym-w-card svg { flex: none; width: 4.5rem; height: 4.5rem; border: 1px solid var(--w-ink); }
 .ym-w-detail { color: var(--w-muted); }
-@media (max-width: 359px) { .ym-w { --w-rack: 2.5rem; } }
 @media (prefers-reduced-motion: no-preference) {
   .ym-w-grid { transition: transform 0.15s ease-out; }
   .ym-w-grid[data-gesture="true"] { transition: none; }

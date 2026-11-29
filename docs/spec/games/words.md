@@ -628,7 +628,7 @@ pass instead of hunting for a word that isn't there.
 ### 10.9 Board layout (07 §2, §5)
 
 The board follows the hand-hold rule (07 §5): the scores are the top row (with the acting seat
-filled and underlined, and "(your turn)" or "(their turn)" in its text for assistive technology; there
+filled and underlined, and a hidden "Current turn: " before its name for assistive technology; there
 is no turn chip, and one visually hidden live region says "Your turn", "Sam's turn" or "Waiting for
 Sam and Alex"), then the bag and last play, the board, the status block of fixed size, the rack
 in one row and its five buttons. The status block, the rack and the buttons keep their places as

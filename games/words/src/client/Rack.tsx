@@ -12,7 +12,12 @@ export function Rack({
   ...props
 }: {
   readonly tiles: readonly string[];
-  /** The ids (indexes into `tiles`) still on the rack, in shown order. */
+  /**
+   * Every rack tile's id in shown order, placed ones included: each keeps a slot of its own, so a
+   * tile placed on the board leaves its slot empty and the others stay where they are (07 §5).
+   */
+  readonly order: readonly number[];
+  /** The ids (indexes into `tiles`) still on the rack. */
   readonly ids: readonly number[];
   readonly points: (tile: string) => number;
   readonly selected: number | null;
@@ -23,9 +28,27 @@ export function Rack({
   readonly onReturn: () => void;
   readonly onTileDown: (id: number, event: PointerEvent<HTMLElement>) => void;
 }): ReactElement {
+  // A tile from the board is selected: its "Return" button takes the first empty slot.
+  const firstEmpty = props.order.find((id) => !props.ids.includes(id));
   return (
     <div ref={container} className="ym-w-rack" role="group" aria-label="Your rack">
-      {props.ids.map((id) => {
+      {props.order.map((id) => {
+        if (!props.ids.includes(id)) {
+          return props.canReturn && id === firstEmpty ? (
+            <button
+              key={id}
+              type="button"
+              className="ym-w-return"
+              aria-label="Return tile to rack"
+              title="Return tile to rack"
+              onClick={props.onReturn}
+            >
+              ↩
+            </button>
+          ) : (
+            <span key={id} className="ym-w-slot" aria-hidden="true" />
+          );
+        }
         const tile = props.tiles[id] ?? "";
         const points = props.points(tile);
         return (
@@ -49,18 +72,8 @@ export function Rack({
           </button>
         );
       })}
-      {props.canReturn && (
-        <button
-          type="button"
-          className="ym-w-return"
-          aria-label="Return tile to rack"
-          onClick={props.onReturn}
-        >
-          Return
-        </button>
-      )}
       {props.ids.length === 0 && !props.canReturn && (
-        <span className="ym-w-meta">All your tiles are on the board.</span>
+        <span className="ym-w-vh">All your tiles are on the board.</span>
       )}
     </div>
   );

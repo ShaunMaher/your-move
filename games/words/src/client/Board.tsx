@@ -465,13 +465,9 @@ function Table(
       <ul className="ym-w-scores" aria-label="Scores">
         {names.map((name, seat) => (
           <li key={seat} aria-current={game.toAct.includes(seat)} data-you={seat === game.yourSeat}>
+            {game.toAct.includes(seat) && <span className="ym-w-vh">Current turn: </span>}
             {name}
             {seat === game.yourSeat ? " (you)" : ""} {String(view.scores[seat] ?? 0)}
-            {game.toAct.includes(seat) && (
-              <span className="ym-w-vh">
-                {seat === game.yourSeat ? " (your turn)" : " (their turn)"}
-              </span>
-            )}
           </li>
         ))}
       </ul>
@@ -529,6 +525,7 @@ function Table(
           </div>
           <Rack
             tiles={rack}
+            order={t.order}
             ids={onRack(t)}
             points={points}
             selected={heldTile}

@@ -54,6 +54,12 @@ describe("the game frame's menu button (07 §1, alpha A29)", () => {
     expect(rule(".shell.frame")).toMatch(/--frame-reserve: calc\(var\(--frame-menu\) \+ /u);
   });
 
+  it("sits under a dialog's backdrop, so an open dialog covers it (A29-S-4)", () => {
+    const z = (selector: string): number =>
+      Number(/z-index:\s*(\d+)/u.exec(rule(selector))?.[1] ?? Number.NaN);
+    expect(z(".frame-menu")).toBeLessThan(z(".scrim"));
+  });
+
   it("has no header bar left in the frame", () => {
     expect(css).not.toContain(".frame-bar");
   });

@@ -49,6 +49,16 @@ async function boxOf(locator: Locator): Promise<Box> {
   return box;
 }
 
+/**
+ * A control's box in the page's own coordinates, so a page that scrolls to bring a tapped control
+ * into view (a viewport too short to hold everything) doesn't read as the control having moved.
+ */
+async function pageBoxOf(page: Page, locator: Locator): Promise<Box> {
+  const box = await boxOf(locator);
+  const top = await page.evaluate(() => window.scrollY);
+  return { ...box, y: box.y + top };
+}
+
 /** The place of every control the person taps at the bottom of the paths board, and of the block above. */
 async function pathsPlaces(page: Page): Promise<Record<string, Box | Box[]>> {
   const hand = await page.locator(".ym-p-hand-tile").all();
@@ -145,6 +155,100 @@ async function expectPathsStill(page: Page, distinct: number): Promise<void> {
     said.size,
     "the status said different things as tiles were chosen and turned",
   ).toBeGreaterThanOrEqual(distinct);
+}
+
+/** Whether the menu button covers none of the boxes, at the page's top. */
+async function expectClearOfMenu(
+  page: Page,
+  name: string,
+  items: Locator,
+  /** A full-width block: only its text, inside its padding, has to be clear (the frame's notice). */
+  contentOnly = false,
+): Promise<void> {
+  const button = await boxOf(page.getByRole("button", { name: "Menu" }));
+  expect(button.width).toBeGreaterThanOrEqual(44);
+  expect(button.height).toBeGreaterThanOrEqual(44);
+  for (const [i, item] of (await items.all()).entries()) {
+    const outer = await boxOf(item);
+    const padRight = contentOnly
+      ? await item.evaluate((node) => Number.parseFloat(getComputedStyle(node).paddingRight))
+      : 0;
+    const place = { ...outer, width: outer.width - padRight };
+    const apart =
+      place.x + place.width <= button.x + 0.5 ||
+      place.y >= button.y + button.height - 0.5 ||
+      place.x >= button.x + button.width ||
+      place.y + place.height <= button.y;
+    expect(apart, `${name} ${String(i + 1)} is clear of the menu button`).toBe(true);
+  }
+}
+
+interface Injected {
+  /** What the board says in its alert, if it has one (words). */
+  readonly alert?: string;
+  /** What it says in its live status, in order; `hidden` ones are visually hidden, as the board does. */
+  readonly lines: readonly { readonly text: string; readonly hidden?: boolean }[];
+}
+
+/**
+ * Puts the longest real messages into the page's fixed status block, as the board itself would
+ * draw them, one case after another, and checks that each fits the block: its content is no taller
+ * than the block (nothing is clipped or runs out of it). Synthetic: it proves the block holds the
+ * text, not that the board chooses it (the unit tests prove that).
+ */
+async function expectBlockHolds(
+  page: Page,
+  block: string,
+  status: string,
+  alertClass: string,
+  cases: readonly Injected[],
+): Promise<void> {
+  const results = await page.evaluate(
+    ({ block: blockSelector, status: statusSelector, alertClass: alert, cases: all }) => {
+      const box = document.querySelector<HTMLElement>(blockSelector);
+      const live = document.querySelector<HTMLElement>(statusSelector);
+      if (box === null || live === null) throw new Error("no status block");
+      const out: { text: string; scroll: number; client: number; lowest: number }[] = [];
+      for (const one of all) {
+        box.querySelectorAll(`.${alert}`).forEach((node) => {
+          node.remove();
+        });
+        live.replaceChildren();
+        if (one.alert !== undefined) {
+          const p = document.createElement("p");
+          p.className = alert;
+          p.textContent = one.alert;
+          box.prepend(p);
+        }
+        for (const line of one.lines) {
+          const span = document.createElement("span");
+          span.textContent = line.text;
+          span.className = line.hidden === true ? "ym-w-vh ym-p-vh" : "";
+          live.append(span);
+        }
+        const top = box.getBoundingClientRect().top;
+        const visible = [
+          ...box.querySelectorAll<HTMLElement>(`.${alert}, ${statusSelector} > span`),
+        ]
+          .filter((node) => !node.className.includes("-vh"))
+          .map((node) => node.getBoundingClientRect().bottom - top);
+        out.push({
+          text: (one.alert ?? one.lines[0]?.text ?? "").slice(0, 40),
+          scroll: box.scrollHeight,
+          client: box.clientHeight,
+          lowest: Math.max(0, ...visible),
+        });
+      }
+      return out;
+    },
+    { block, status, alertClass, cases },
+  );
+  for (const result of results) {
+    expect(result.scroll, `"${result.text}" fits the block`).toBeLessThanOrEqual(result.client);
+    expect(result.lowest, `"${result.text}" ends inside the block`).toBeLessThanOrEqual(
+      result.client + 0.5,
+    );
+  }
 }
 
 test("paths: the hand and its buttons never move, and fit the screen, for two players", async ({
@@ -275,15 +379,11 @@ test("paths: the hand and its buttons fit the screen, and the menu button clears
     await expectPathsFits(acting, `paths 8 players ${String(phone.width)}x${String(phone.height)}`);
     await expectPathsStill(acting, 2);
     // Every player's line is whole on one line, and the menu button covers none of them.
-    const button = await boxOf(acting.getByRole("button", { name: "Menu" }));
-    expect(button.width).toBeGreaterThanOrEqual(44);
-    expect(button.height).toBeGreaterThanOrEqual(44);
-    for (const [i, item] of (await acting.locator(".ym-p-players li").all()).entries()) {
-      const place = await boxOf(item);
-      expect(place.height, `player ${String(i + 1)} is one line`).toBeLessThan(36);
-      const apart = place.x + place.width <= button.x || place.y >= button.y + button.height;
-      expect(apart, `player ${String(i + 1)} is clear of the menu button`).toBe(true);
+    for (const item of await acting.locator(".ym-p-players li").all()) {
+      expect((await boxOf(item)).height, "a player is one line").toBeLessThan(36);
     }
+    await expectClearOfMenu(acting, "player", acting.locator(".ym-p-players li"));
+    const button = await boxOf(acting.getByRole("button", { name: "Menu" }));
     const stage = await boxOf(acting.locator(".ym-p-stage"));
     expect(stage.y, "the board starts below the menu button").toBeGreaterThanOrEqual(
       button.y + button.height,
@@ -295,17 +395,80 @@ test("paths: the hand and its buttons fit the screen, and the menu button clears
   await expectPathsFits(acting, "paths 8 players 360x640 dark");
   await shot(acting, "paths-8-players-360x640-dark", false);
   await acting.emulateMedia({ colorScheme: "light" });
+
+  // At 320 px, the narrowest phone, only the clearance is required (the hand needs scrolling to
+  // reach there, 07 §5): the eight players clear the button, and the status block holds the longest
+  // messages with long names in them.
+  await acting.setViewportSize({ width: 320, height: 568 });
+  await acting.evaluate(() => {
+    window.scrollTo(0, 0);
+  });
+  await expectClearOfMenu(acting, "player", acting.locator(".ym-p-players li"));
+  const wide = "WWWWWWWWWWW… (orange square)";
+  await expectBlockHolds(acting, ".ym-p-status", ".ym-p-status", "ym-p-alert-none", [
+    {
+      lines: [
+        { text: "Not your turn. Board may change." },
+        {
+          text: "Warning: you'd be out. Every choice does the same, so you must play one. Also out: WWWWWWWWWW and WW.",
+        },
+      ],
+    },
+    {
+      lines: [
+        { text: "Not your turn. Board may change." },
+        {
+          text: "Warning: you'd be out. Another tile or turn keeps you in, so you can't play this one.",
+        },
+      ],
+    },
+    {
+      lines: [
+        {
+          text: "Warning: you'd be out. Another tile or turn keeps you in, so you can't play this one.",
+        },
+        { text: "Another marker is already on that notch. Pick a different one.", hidden: true },
+      ],
+    },
+    {
+      lines: [
+        {
+          text: "Warning: your marker would run off the board and you'd be out. Also out: 3 others.",
+        },
+        { text: "Too many requests. Wait a moment and try again." },
+      ],
+    },
+    { lines: [{ text: "The game moved on while you were choosing. The board is refreshing." }] },
+    {
+      lines: [{ text: `${wide} placed a tile. 3 markers crashed. 3 markers ran off the board.` }],
+    },
+    {
+      lines: [
+        { text: "WWWWWWWWWW placed a tile. 2 markers crashed." },
+        { text: "Choose a tile. Tap it again, or press Rotate, to turn it." },
+      ],
+    },
+  ]);
 });
 
 /** A rack tile's own box, for the tiles of the rack. */
 const rackTiles = (page: Page): Locator => page.locator(".ym-w-rack [data-rack-id]");
 
+/** Where each tile still on the rack is, by its id. */
+async function rackSlots(page: Page): Promise<Map<number, Box>> {
+  const found = new Map<number, Box>();
+  for (const tile of await rackTiles(page).all()) {
+    found.set(Number(await tile.getAttribute("data-rack-id")), await pageBoxOf(page, tile));
+  }
+  return found;
+}
+
 async function wordsPlaces(page: Page): Promise<Record<string, Box | Box[]>> {
   const buttons = await page.locator(".ym-w-actions button").all();
   return {
-    status: await boxOf(page.locator(".ym-w-statusbox")),
-    rack: await boxOf(page.locator(".ym-w-rack")),
-    buttons: await Promise.all(buttons.map(boxOf)),
+    status: await pageBoxOf(page, page.locator(".ym-w-statusbox")),
+    rack: await pageBoxOf(page, page.locator(".ym-w-rack")),
+    buttons: await Promise.all(buttons.map((button) => pageBoxOf(page, button))),
   };
 }
 
@@ -324,7 +487,11 @@ test("words: the rack and its buttons never move while tiles are placed, and fit
   await refocus(page);
   await expect(page.getByRole("region", { name: "Words board" })).toBeVisible(FAR);
 
-  for (const phone of PHONES) {
+  // The two phones the rule is required at, and the narrowest one (320 × 568), where the rack's
+  // tiles must still be 40 px wide and 44 high but the controls need not fit without scrolling.
+  for (const phone of [...PHONES, { width: 320, height: 568 }] as const) {
+    const fits = phone.width >= 360;
+    const wideEnough = phone.width >= 360 ? 44 : 40;
     await page.setViewportSize(phone);
     await page.evaluate(() => {
       window.scrollTo(0, 0);
@@ -339,9 +506,11 @@ test("words: the rack and its buttons never move while tiles are placed, and fit
       (await Promise.all((await rackTiles(page).all()).map(boxOf))).map((b) => b.y),
     );
     expect(rackRows.size, "the rack is one row").toBe(1);
-    await expectInside(page, "the rack", rack);
-    for (const [i, button] of buttons.entries())
-      await expectInside(page, `button ${String(i + 1)}`, button);
+    if (fits) {
+      await expectInside(page, "the rack", rack);
+      for (const [i, button] of buttons.entries())
+        await expectInside(page, `button ${String(i + 1)}`, button);
+    }
     const tiles = await Promise.all((await rackTiles(page).all()).map(boxOf));
     measured(`words ${String(phone.width)}x${String(phone.height)}`, {
       rackTop: Math.round(rack.y),
@@ -352,16 +521,23 @@ test("words: the rack and its buttons never move while tiles are placed, and fit
       smallestButton: Math.round(Math.min(...buttons.map((b) => Math.min(b.width, b.height)))),
     });
     expect(Math.min(...tiles.map((tile) => tile.height))).toBeGreaterThanOrEqual(44);
-    expect(Math.min(...tiles.map((tile) => tile.width))).toBeGreaterThanOrEqual(40);
+    expect(Math.min(...tiles.map((tile) => tile.width))).toBeGreaterThanOrEqual(wideEnough);
     expect(Math.min(...buttons.map((b) => b.height))).toBeGreaterThanOrEqual(44);
     await shot(page, `words-${String(phone.width)}x${String(phone.height)}`, false);
 
     // Place tiles on the start square and beside it, one after another: the status changes, and the
     // rack and the buttons stay where they are. The word check settles each time before measuring.
     const said = new Set<string>();
+    const slotsBefore = await rackSlots(page);
     const settled = async (): Promise<void> => {
       await expect(page.locator(".ym-w-status")).not.toContainText("Checking the words", FAR);
       expect(await wordsPlaces(page)).toEqual(before);
+      // Every tile still on the rack is where it was, as wide as it was: a placed tile leaves its
+      // slot empty (A29-P-4), and the tiles are never narrower than the rule says (A29-P-1).
+      for (const [id, now] of await rackSlots(page)) {
+        expect(now, `rack tile ${String(id)} stays in its slot`).toEqual(slotsBefore.get(id));
+        expect(now.width).toBeGreaterThanOrEqual(wideEnough);
+      }
       said.add((await page.locator(".ym-w-status").textContent()) ?? "");
     };
     said.add((await page.locator(".ym-w-status").textContent()) ?? "");
@@ -375,15 +551,99 @@ test("words: the rack and its buttons never move while tiles are placed, and fit
     await page.locator("[data-square]").nth(113).click();
     await expect(page.getByRole("button", { name: "Return tile to rack" })).toBeVisible();
     await settled();
-    const rowsWithReturn = new Set(
-      (await Promise.all((await page.locator(".ym-w-rack button").all()).map(boxOf))).map(
-        (b) => b.y,
-      ),
+    const withReturn = await Promise.all(
+      (await page.locator(".ym-w-rack button").all()).map(boxOf),
     );
-    expect(rowsWithReturn.size, "the rack with Return is one row").toBe(1);
+    expect(new Set(withReturn.map((b) => b.y)).size, "the rack with Return is one row").toBe(1);
+    expect(
+      Math.min(...withReturn.map((b) => b.width)),
+      "with Return showing",
+    ).toBeGreaterThanOrEqual(wideEnough);
+    measured(`words ${String(phone.width)}x${String(phone.height)} with Return`, {
+      smallestRackButton: Math.round(Math.min(...withReturn.map((b) => b.width))),
+    });
+    if (phone.width === 360) await shot(page, "words-360x640-return", false);
     await page.getByRole("button", { name: "Recall" }).click();
     await settled();
     expect(said.size, "the status said different things as tiles were placed").toBeGreaterThan(3);
     await shot(page, `words-${String(phone.width)}x${String(phone.height)}-after`, false);
+  }
+
+  // At 320 px: the scores clear the menu button, the frame's notice does too, an open dialog
+  // covers the button, and the status block holds the longest messages.
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.evaluate(() => {
+    window.scrollTo(0, 0);
+  });
+  await expectClearOfMenu(page, "score", page.locator(".ym-w-scores li"));
+  await expectBlockHolds(page, ".ym-w-statusbox", ".ym-w-status", "ym-w-alert", [
+    {
+      alert:
+        "The game moved on while you were choosing. Your tiles are kept; the board is refreshing.",
+      lines: [{ text: "Not your turn yet. Tiles you place now are only a plan.", hidden: true }],
+    },
+    {
+      alert: `Not in the word list: ${"W".repeat(15)} and more.`,
+      lines: [{ text: "x", hidden: true }],
+    },
+    { alert: "Not in the word list: MMMMMMMMMM, WWWWWWWWWW and more.", lines: [] },
+    {
+      lines: [
+        { text: "+999 WWWWWWWWWWWWWWW 999, MMMMMMMMMMMMMMM 999 and 12 more · uses every tile" },
+        // Over the block's lines by the board's own count, so the board hides it from the eye.
+        { text: "Couldn't check the words now; the server will when you play.", hidden: true },
+      ],
+    },
+    {
+      lines: [
+        { text: "+99 WWWWWWWWWWWWWWW 99" },
+        { text: "Not your turn yet. Tiles you place now are only a plan." },
+      ],
+    },
+  ]);
+  await page.route(/\/api\/v1\/games\/[^/]+$/u, (route) => route.abort());
+  await refocus(page);
+  await expect(page.locator(".frame-main > p.turn")).toBeVisible(FAR);
+  await expectClearOfMenu(page, "notice", page.locator(".frame-main > p.turn"), true);
+  await page.unroute(/\/api\/v1\/games\/[^/]+$/u);
+  const menu = page.getByRole("button", { name: "Menu" });
+  await menu.click();
+  await expect(page.getByRole("dialog", { name: "Menu" })).toBeVisible();
+  const covered = await menu.evaluate((button) => {
+    const at = button.getBoundingClientRect();
+    const top = document.elementFromPoint(at.x + at.width / 2, at.y + at.height / 2);
+    return top?.closest(".scrim") !== null && top?.closest(".scrim") !== undefined;
+  });
+  expect(covered, "an open dialog covers the menu button").toBe(true);
+});
+
+test("pairs: the menu button clears the players at 320 px and at 560 px, where the list wraps and the page's column still reaches it", async ({
+  page: ann,
+  friend: bob,
+}) => {
+  test.setTimeout(THUMB_LAYOUT_TEST_TIMEOUT_MS);
+  const bobAddress = freshAddress();
+  await signUp(ann, freshAddress(), "Ann");
+  await signUp(bob, bobAddress, "Bob");
+  await createAndAccept(ann, bob, bobAddress, "Pairs");
+  await refocus(ann);
+  await expect(ann.getByRole("region", { name: "Pairs board" })).toBeVisible(FAR);
+  for (const width of [320, 479, 480, 560, 575]) {
+    await ann.setViewportSize({ width, height: 700 });
+    await ann.evaluate(() => {
+      window.scrollTo(0, 0);
+    });
+    await expectClearOfMenu(ann, `player at ${String(width)} px`, ann.locator(".ym-pr-players li"));
+    // The reserve itself, not only where the chips happen to be: the list's own padding when it
+    // wraps (480 px and up), or the second cell's margin in two columns.
+    const reserved = await ann.evaluate((wide) => {
+      const list = document.querySelector(".ym-pr-players");
+      const second = document.querySelector(".ym-pr-players li:nth-child(2)");
+      if (list === null || second === null) return 0;
+      return wide
+        ? Number.parseFloat(getComputedStyle(list).paddingRight)
+        : Number.parseFloat(getComputedStyle(second).marginRight);
+    }, width >= 480);
+    expect(reserved, `the reserve at ${String(width)} px`).toBeGreaterThanOrEqual(36);
   }
 });

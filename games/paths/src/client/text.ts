@@ -43,19 +43,33 @@ const BLOCKED = "Another tile or turn keeps you in, so you can't play this one."
 /** Longest name the status block spells out; the players list always has the whole name. */
 const SHORT_NAME = 12;
 
-/** A name cut to fit the status block (07 §5): the first 11 characters and an ellipsis when long. */
+/** A name cut to fit the status block (07 §5): the first 11 graphemes and an ellipsis when long. */
 export function shortName(name: string): string {
-  const chars = Array.from(name);
-  return chars.length <= SHORT_NAME ? name : `${chars.slice(0, SHORT_NAME - 1).join("")}…`;
+  const graphemes = Array.from(new Intl.Segmenter().segment(name), (part) => part.segment);
+  return graphemes.length <= SHORT_NAME ? name : `${graphemes.slice(0, SHORT_NAME - 1).join("")}…`;
 }
 
 /**
- * "A", "A and B", or "3 markers" when there are more than two: names in the status block stay
- * short so its size can be fixed (07 §5).
+ * The names the status block uses: each display name cut first, then told apart (`distinct`), so
+ * two long names that start alike still get their marker's look ("Bartholomew… (blue circle)"),
+ * which cutting after `distinct` would have lost. Callers use these as they are.
+ */
+export function statusNames(game: GameEnvelope, seats: number): string[] {
+  return distinct(
+    Array.from({ length: seats }, (_, seat) => {
+      const player = game.players.find((row) => row.seat === seat);
+      return shortName(player?.displayName ?? `Seat ${String(seat + 1)}`);
+    }),
+  );
+}
+
+/**
+ * "A", "A and B", or "3 markers" when there are more than two or the names are long: names in the
+ * status block stay short so its size can be fixed (07 §5). `names` are `statusNames`.
  */
 export function briefList(names: readonly string[]): string {
   if (names.length === 0) return "";
-  const named = names.map(shortName).join(" and ");
+  const named = names.join(" and ");
   return names.length > 2 || named.length > BRIEF_CHARS ? `${String(names.length)} markers` : named;
 }
 
@@ -65,7 +79,7 @@ const BRIEF_CHARS = 20;
 /** The other markers a placement would put out, as the verdict's tail: "Ann and Bo", "3 others". */
 export function alsoOut(names: readonly string[]): string {
   if (names.length === 0) return "";
-  const named = names.map(shortName).join(" and ");
+  const named = names.join(" and ");
   return names.length > 2 || named.length > BRIEF_CHARS ? `${String(names.length)} others` : named;
 }
 
@@ -164,7 +178,14 @@ const LINE_CHARS = 34;
 
 /** How many lines of the status block a text takes, never fewer than one. */
 export function linesOf(text: string): number {
-  return Math.max(1, Math.ceil(text.length / LINE_CHARS));
+  return Math.max(1, Math.ceil(weight(text) / LINE_CHARS));
+}
+
+/** A text's width in lower-case characters: capitals and digits are wider, a long word is no shorter. */
+function weight(text: string): number {
+  let width = 0;
+  for (const char of text) width += /[\p{Lu}\p{N}]/u.test(char) ? 1.5 : 1;
+  return width;
 }
 
 /**

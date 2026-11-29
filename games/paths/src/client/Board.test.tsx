@@ -120,7 +120,7 @@ describe("the table", () => {
     expect(screen.getByRole("region", { name: "Paths board" })).toBeTruthy();
     const players = within(screen.getByRole("list", { name: "Players" })).getAllByRole("listitem");
     expect(players.map((li) => li.textContent)).toEqual([
-      "Ann (you), blue circle marker (your turn)3 tiles",
+      "Current turn: Ann (you), blue circle marker3 tiles",
       "Bo, orange square marker3 tiles",
     ]);
     // Whose turn it is: the highlighted player, in words for a screen reader, and said once.
@@ -146,7 +146,7 @@ describe("the table", () => {
     expect(turnSaid()).toBe("Bo's turn.");
     const players = within(screen.getByRole("list", { name: "Players" })).getAllByRole("listitem");
     expect(players.map((li) => li.getAttribute("aria-current"))).toEqual(["false", "true"]);
-    expect(players[1]?.textContent).toContain("(their turn)");
+    expect(players[1]?.textContent).toContain("Current turn: ");
     expect(screen.getByText(/in the deck\. Bo draws first when tiles come back\./u)).toBeTruthy();
   });
 
@@ -292,6 +292,31 @@ describe("the hand and the ghost preview", () => {
     expect(status()).toContain("Couldn't send your move");
   });
 
+  it("never hides the warning that you'd be out behind an error, and clears the error when a key chooses a tile (A29-S-3)", async () => {
+    const limited: SubmitResult = {
+      ok: false,
+      error: { code: "RATE_LIMITED", message: "slow down" },
+    };
+    setup(fresh({ options: { selfElimination: "allowed" } }), {
+      options: { boardSize: 6, handSize: 3, selfElimination: "allowed" },
+      submit: limited,
+    });
+    // Tile 0 puts Ann out (the variant allows it): Place is enabled, the server refuses.
+    fireEvent.click(tile(0));
+    await settle(() => {
+      fireEvent.click(button("Place"));
+    });
+    const spans = [...document.querySelectorAll(".ym-p-status span")];
+    const error = spans.find((span) => span.textContent.includes("Too many requests"));
+    const warning = spans.find((span) => span.textContent.includes("Warning: "));
+    expect(error).toBeDefined();
+    expect(warning?.className).not.toContain("ym-p-vh");
+    // The error's own place in the live region is kept either way; a key choosing another tile
+    // clears it, as a tap does.
+    fireEvent.keyDown(tile(0), { key: "ArrowRight" });
+    expect(status()).not.toContain("Too many requests");
+  });
+
   it("plays by keyboard: arrows choose, R turns, Enter places (07 §6)", async () => {
     const { submit } = setup(
       fresh({
@@ -375,7 +400,7 @@ describe("the marker phase (paths §8)", () => {
     expect(status()).toContain("Tap an edge square, then choose a notch for your marker.");
     const players = within(screen.getByRole("list", { name: "Players" })).getAllByRole("listitem");
     expect(players.map((li) => li.textContent)).toEqual([
-      "Ann (you), blue circle marker (your turn)to place",
+      "Current turn: Ann (you), blue circle markerto place",
       "Bo, orange square markerplaced",
     ]);
   });

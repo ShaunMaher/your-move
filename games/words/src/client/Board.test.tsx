@@ -134,7 +134,7 @@ describe("the table", () => {
       within(scores)
         .getAllByRole("listitem")
         .map((li) => li.textContent),
-    ).toEqual(["Ann (you) 12 (your turn)", "Bo 7"]);
+    ).toEqual(["Current turn: Ann (you) 12", "Bo 7"]);
     expect(within(scores).getAllByRole("listitem")[0]?.getAttribute("aria-current")).toBe("true");
     expect(screen.getByText(/in the bag · Bo played CAT for 5/u)).toBeTruthy();
     expect(screen.getByText("Place tiles to make a word.")).toBeTruthy();
@@ -226,6 +226,28 @@ describe("placing tiles by tap", () => {
     fireEvent.click(button("Return tile to rack"));
     expect(rackTile("S, 1 point")).toBeTruthy();
     expect(square(SR + 1, SC).getAttribute("aria-label")).toContain("empty");
+  });
+
+  it("keeps a slot for every rack tile, so placing or returning one moves none of the others (A29-P-4)", () => {
+    setup();
+    const slots = (): Element[] => [...document.querySelectorAll(".ym-w-rack > *")];
+    const before = slots();
+    const names = before.map((slot) => slot.getAttribute("aria-label"));
+    place("S, 1 point", SR + 1, SC);
+    const after = slots();
+    expect(after).toHaveLength(before.length);
+    // The placed tile's slot is an empty one; every other slot still holds the same tile.
+    const gone = names.indexOf("S, 1 point");
+    expect(after[gone]?.classList.contains("ym-w-slot")).toBe(true);
+    expect(after.map((slot, i) => (i === gone ? null : slot.getAttribute("aria-label")))).toEqual(
+      names.map((name, i) => (i === gone ? null : name)),
+    );
+    // Selecting it on the board puts "Return" in the empty slot, in the same row of slots.
+    fireEvent.click(square(SR + 1, SC));
+    const withReturn = slots();
+    expect(withReturn).toHaveLength(before.length);
+    expect(withReturn[gone]?.getAttribute("aria-label")).toBe("Return tile to rack");
+    expect(document.querySelector(".ym-w-return")?.textContent).toBe("↩");
   });
 
   it("moves a placed tile to another square", () => {
@@ -825,7 +847,7 @@ describe("when it isn't your turn", () => {
     const seats = within(screen.getByRole("list", { name: "Scores" })).getAllByRole("listitem");
     expect(seats.map((li) => li.getAttribute("aria-current"))).toEqual(["false", "true"]);
     // Not by colour alone: the seat's text says it too, for a screen reader.
-    expect(seats[1]?.textContent).toContain("(their turn)");
+    expect(seats[1]?.textContent).toContain("Current turn: ");
     expect(seats[0]?.textContent).not.toContain("turn");
     expect(screen.getByText(PLAN)).toBeTruthy();
   });

@@ -27,10 +27,14 @@ describe("the score line", () => {
 });
 
 describe("the refusal's word list", () => {
-  it("names at most three words", () => {
+  it("names as many words as fit three lines, and says there are more", () => {
     const detail = { words: ["aa", "bb", "cc", "dd", "ee"] };
     expect(errorText({ code: "INVALID_WORDS", detail })).toBe(
-      "Not in the word list: AA, BB, CC and more.",
+      "Not in the word list: AA, BB, CC, DD, EE.",
+    );
+    const long = { words: ["x".repeat(15), "y".repeat(15), "z".repeat(15)] };
+    expect(errorText({ code: "INVALID_WORDS", detail: long })).toBe(
+      `Not in the word list: ${"X".repeat(15)} and more.`,
     );
     expect(errorText({ code: "INVALID_WORDS", detail: { words: ["aa"] } })).toBe(
       "Not in the word list: AA.",
