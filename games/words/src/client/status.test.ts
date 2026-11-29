@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { errorText, linesOf, shownCount, STATUS_LINES, wordsLine } from "./text.js";
+import { errorParts, errorText, linesOf, shownCount, STATUS_LINES, wordsLine } from "./text.js";
 
 describe("the score line", () => {
   it("names the first two words and counts the rest", () => {
@@ -68,5 +68,30 @@ describe("what fits the block", () => {
   it("counts the lines an error already takes", () => {
     expect(shownCount(["a", "b"], 2)).toBe(1);
     expect(shownCount(["a", "b"], 3)).toBe(0);
+  });
+});
+
+describe("the refusal's full list (A29-P-11)", () => {
+  const words = ["aa", "bb", "cc", "dd", "ee"].map((w) => w.repeat(8));
+  const detail = { words };
+
+  it("keeps every word in the full text when the shown text is shortened", () => {
+    const { text, full } = errorParts({ code: "INVALID_WORDS", detail });
+    expect(text).toContain("and more");
+    expect(full).toBe(`Not in the word list: ${words.map((w) => w.toUpperCase()).join(", ")}.`);
+  });
+
+  it("has one text when nothing was left out", () => {
+    const { text, full } = errorParts({ code: "INVALID_WORDS", detail: { words: ["aa"] } });
+    expect(full).toBe(text);
+    const other = errorParts({ code: "STALE_GAME" });
+    expect(other.full).toBe(other.text);
+  });
+
+  it("is what the e2e puts in the block as the longest refusal: two 14-letter words", () => {
+    const two = { words: ["w".repeat(14), "w".repeat(14), "w".repeat(14)] };
+    const text = errorText({ code: "INVALID_WORDS", detail: two });
+    expect(text).toBe(`Not in the word list: ${"W".repeat(14)}, ${"W".repeat(14)} and more.`);
+    expect(linesOf(text)).toBeLessThanOrEqual(3);
   });
 });

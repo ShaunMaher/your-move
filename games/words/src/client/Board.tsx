@@ -59,7 +59,16 @@ import {
   type Target,
   type Tentative,
 } from "./tentative.js";
-import { errorText, linesOf, plural, seatNames, shown, shownCount, wordsLine } from "./text.js";
+import {
+  errorParts,
+  errorText,
+  linesOf,
+  plural,
+  seatNames,
+  shown,
+  shownCount,
+  wordsLine,
+} from "./text.js";
 import { Unsupported } from "./Unsupported.js";
 
 type Props = BoardProps<Action, View, PreviewResult>;
@@ -133,7 +142,7 @@ function Table(
   const [dialog, setDialog] = useState<"swap" | "pass" | null>(null);
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ text: string; full: string } | null>(null);
   const [answers, setAnswers] = useState<ReadonlyMap<string, Answer>>(new Map());
   const [ghost, setGhost] = useState<{
     tile: string;
@@ -427,11 +436,11 @@ function Table(
         setSent(true);
         setDialog(null);
       } else {
-        setMessage(errorText(outcome.error));
+        setMessage(errorParts(outcome.error));
         setDialog(null);
       }
     } catch {
-      setMessage(SUBMIT_FAILED);
+      setMessage({ text: SUBMIT_FAILED, full: SUBMIT_FAILED });
     } finally {
       setBusy(false);
     }
@@ -507,13 +516,13 @@ function Table(
           <div className="ym-w-statusbox">
             {message !== null && (
               <p role="alert" className="ym-w-alert" data-tone="bad">
-                {message}
+                <TextWithFull {...message} />
               </p>
             )}
             <div className="ym-w-status" aria-live="polite" aria-atomic="true">
               <Status
                 note={note}
-                reserved={message === null ? 0 : linesOf(message)}
+                reserved={message === null ? 0 : linesOf(message.text)}
                 analysis={analysis}
                 answer={answer}
                 held={held}
@@ -700,10 +709,26 @@ function turnLine(game: Props["game"], names: readonly string[]): string | null 
   return acting.length === 1 ? `${acting[0] ?? ""}'s turn` : `Waiting for ${acting.join(" and ")}`;
 }
 
+/**
+ * A message whose shown form may be shortened: the shortened text is hidden from assistive
+ * technology and the full text is read instead, visually hidden (07 §2).
+ */
+function TextWithFull(props: { readonly text: string; readonly full: string }): ReactElement {
+  if (props.full === props.text) return <>{props.text}</>;
+  return (
+    <>
+      <span aria-hidden="true">{props.text}</span>
+      <span className="ym-w-vh">{props.full}</span>
+    </>
+  );
+}
+
 /** One thing the status block says. */
 interface Entry {
   readonly key: string;
   readonly text: string;
+  /** Everything there is to say, when `text` is a shortened form of it. */
+  readonly full?: string;
   readonly node?: ReactElement;
   readonly tone?: "bad" | "ok";
   readonly meta?: boolean;
@@ -774,7 +799,10 @@ function statusEntries(props: {
       meta: true,
     });
   }
-  if (refusal !== null) entries.push({ key: "check", text: errorText(refusal), tone: "bad" });
+  if (refusal !== null) {
+    const { text, full } = errorParts(refusal);
+    entries.push({ key: "check", text, full, tone: "bad" });
+  }
   if (result !== null) {
     entries.push({ key: "check", text: "All words are in the word list.", tone: "ok" });
   }
@@ -804,7 +832,7 @@ function Status(
           className={i >= count ? "ym-w-vh" : entry.meta === true ? "ym-w-meta" : undefined}
           data-tone={entry.tone}
         >
-          {entry.node ?? entry.text}
+          {entry.node ?? <TextWithFull text={entry.text} full={entry.full ?? entry.text} />}
         </span>
       ))}
     </>
