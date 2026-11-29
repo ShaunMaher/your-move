@@ -25,7 +25,9 @@ async function scoresOf(page: Page): Promise<number[]> {
     .getByRole("list", { name: "Scores" })
     .getByRole("listitem")
     .allTextContents();
-  return entries.map((entry) => Number(/(\d+)$/u.exec(entry.trim())?.[1] ?? Number.NaN));
+  return entries.map((entry) =>
+    Number(/(\d+)(?: \((?:your|their) turn\))?$/u.exec(entry.trim())?.[1] ?? Number.NaN),
+  );
 }
 
 test("two people play a words game on phones and one resigns", async ({
@@ -218,10 +220,22 @@ test("a game can be resigned straight after it starts", async ({ page: ann, frie
   await expect(ann.getByRole("region", { name: "Words board" })).toBeVisible(FAR);
 
   // Whose turn it is is plain, and a tile placed off turn is marked as a plan (07 §2).
-  const [waiting, acting] =
-    (await ann.locator('.ym-w-turn[data-yours="true"]').count()) === 0 ? [ann, bob] : [bob, ann];
-  await expect(acting.locator('.ym-w-turn[data-yours="true"]')).toHaveText("Your turn");
-  await expect(waiting.locator('.ym-w-turn[data-yours="false"]')).toContainText(/'s turn$/u);
+  // There is no turn line: the highlighted seat carries it (filled, underlined, and "(your turn)"
+  // or "(their turn)" in its text), and one hidden live region says it once.
+  const [waiting, acting] = (await isMyTurn(ann)) ? [bob, ann] : [ann, bob];
+  await expect(
+    acting.locator('.ym-w-scores li[aria-current="true"][data-you="true"]'),
+  ).toContainText("(your turn)");
+  await expect(acting.locator(".ym-w-vh[role=status]")).toHaveText("Your turn");
+  await expect(
+    waiting.locator('.ym-w-scores li[aria-current="true"][data-you="false"]'),
+  ).toContainText("(their turn)");
+  await expect(waiting.locator(".ym-w-vh[role=status]")).toHaveText(/'s turn$/u);
+  await expect(acting.locator(".ym-w-turn")).toHaveCount(0);
+  const underline = await acting
+    .locator('.ym-w-scores li[aria-current="true"]')
+    .evaluate((el) => getComputedStyle(el).textDecorationLine);
+  expect(underline).toBe("underline");
   // Not a blank: placing one would open the letter picker.
   await waiting
     .getByRole("group", { name: "Your rack" })
@@ -260,7 +274,9 @@ test("a game can be resigned straight after it starts", async ({ page: ann, frie
   expect((await board.boundingBox())?.y ?? Number.POSITIVE_INFINITY).toBeLessThan(568);
   const firstSquare = ann.locator("[data-square]").first();
   expect((await firstSquare.boundingBox())?.y ?? Number.POSITIVE_INFINITY).toBeLessThan(568);
-  await ann.getByRole("link", { name: "Games", exact: true }).click();
+  // The frame has no header bar: the menu's first links go home (07 §1).
+  await ann.getByRole("button", { name: "Menu" }).click();
+  await ann.getByRole("dialog", { name: "Menu" }).getByRole("link", { name: "Your games" }).click();
   await expect(ann.getByRole("region", { name: /Your turn|Waiting/u })).toBeVisible();
   await expectAccessible(ann);
   await shot(ann, "home-in-progress");

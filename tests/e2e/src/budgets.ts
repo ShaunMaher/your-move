@@ -125,3 +125,21 @@ export const PAIRS_TEST_TIMEOUT_MS = 180_000;
  * same provisional status as `PAIRS_TEST_TIMEOUT_MS`.
  */
 export const PAIRS_LAYOUT_TEST_TIMEOUT_MS = 240_000;
+
+/**
+ * The thumb-zone layout tests (thumb-layout.spec.ts, alpha A29, 07 §5): each signs in two people,
+ * creates and starts a game by address, then measures the bottom controls in two viewports over
+ * dozens of taps, each followed by a few box reads. The words game's two-person steps, so the
+ * same 120 s as `GAME_TEST_TIMEOUT_MS`. PROVISIONAL: a margin over local runs, to be re-measured
+ * on the CI runner from the first pipeline that runs it, and then set from that.
+ */
+export const THUMB_LAYOUT_TEST_TIMEOUT_MS = 120_000;
+
+/**
+ * The eight-player paths layout test (thumb-layout.spec.ts, alpha A29): eight sign-ins, a join
+ * link used seven times, Start, eight markers placed in turn (each checked on every page), then
+ * the layout measured. The paths game's four-person steps with four more people and four more
+ * markers, so 240 s against its 150 s. PROVISIONAL: a margin over local runs, to be re-measured on
+ * the CI runner from the first pipeline that runs it, and then set from that.
+ */
+export const EIGHT_PLAYERS_TEST_TIMEOUT_MS = 240_000;
