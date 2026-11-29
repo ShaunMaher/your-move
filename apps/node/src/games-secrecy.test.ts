@@ -30,9 +30,10 @@ const DICTIONARIES = new URL("../../../packages/dictionary/generated/served", im
 
 /**
  * The budget for the tests that play a full game or a long route scenario over a real SQLite file
- * (11 §4: sized deliberately, not retried). Each takes under 1 s unloaded, and one of the scenario
- * tests took 5.2 s on the shared CI runner under load (MR !22 pipeline 82969), past Vitest's 5 s
- * default.
+ * (11 §4: sized deliberately, not retried). Unloaded on a laptop (measured 2026-11-29) the email
+ * invite and join-link scenarios take about 0.3 s and the link-game one about 0.55 s; under load on
+ * the shared CI runner the link-game one took 5.2 s (MR !22 pipeline 82969), past Vitest's 5 s
+ * default. 30 s is about six times that. The name predates the scenarios; it covers both.
  */
 const FULL_GAME_TIMEOUT_MS = 30_000;
 
