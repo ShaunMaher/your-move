@@ -418,7 +418,7 @@ that remembers for you spoil the game for everyone else, who can't tell.
 - **Layout**, top to bottom: the players, the board, a live status line, and under it a hint line.
   There is no turn line: the board owns the players and the turn (02 §3) by highlighting the
   player to act (filled, bold and underlined, so never colour alone; `aria-current`; and visually
-  hidden "(your turn)" or "(their turn)" in the name). The status line says who is to play when
+  hidden "Current turn: " before the name). The status line says who is to play when
   it isn't you ("Sam to play."), and the hint line, only on your turn, says what to do ("Your
   turn: turn over a card.", "… a second card.") and, near the limit, "N moves left." (below).
   Nothing above the cards changes height during a game, so the cards never move between taps:

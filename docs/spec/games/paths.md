@@ -236,7 +236,7 @@ Options = {
   status block, then the hand and its two buttons, or in the marker phase the notch picker. There
   is no turn line: the board owns the players and the turn (02 §3) by highlighting the acting
   player (07 §2: filled and underlined, so never colour alone; `aria-current`; and visually
-  hidden "(your turn)" or "(their turn)" in the name), with one visually hidden polite live region
+  hidden "Current turn: " before the name), with one visually hidden polite live region
   that says "Your turn: choose a tile.", "Bo's turn." or "Bo is placing their marker." when the
   turn changes. The hand-hold rule (07 §5) shapes the page: what changes is in the top half and
   the controls in the bottom half don't move.
@@ -244,8 +244,8 @@ Options = {
     the tile count or why they are out), so 8 players take four lines. The first row keeps the
     frame's menu button clear (07 §1): the second and fourth players' cells (the right-hand cells of
     the first two rows, which the 44 px button reaches) stop short of the corner.
-  - **The status block has a fixed size**: four lines of text at 320 px, whatever it says. Its
-    messages are short enough to fit: an error (at most two lines) stands alone; the verdict on the
+  - **The status block has a fixed size** (the four lines 07 §5 gives Paths at 320 px), whatever it says. Its
+    messages are short enough to fit: an error (at most two lines) ranks just below a warning that you'd be out, which is never hidden; the verdict on the
     chosen tile is one paragraph of at most three lines ("Your marker would stay on the board.",
     "Warning: your marker would run off the board and you'd be out.", "Warning: you'd be out.
     Another tile or turn keeps you in, so you can't play this one.", "Warning: you'd be out. Every
@@ -257,7 +257,7 @@ Options = {
     more than two markers are counted ("3 markers ran off the board."); the players list always
     has the whole name. Lines are ranked, and a line that wouldn't fit is hidden from the eye (the
     visually hidden style, never `overflow: hidden`) but stays in the live region, so it is
-    announced; text is never clipped. Choosing or turning a tile clears an error.
+    announced; text is never clipped. Choosing or turning a tile, by tap or by key, clears an error. Names in it are cut by grapheme first and told apart after, so two long names that start alike still carry their marker's look.
   - **Nothing below the board moves** while tiles are chosen and turned: the hand tiles, the ↻
     Rotate button and Place keep exactly their places (the e2e measures their boxes before and
     after several turns).

@@ -131,7 +131,8 @@ export const PAIRS_LAYOUT_TEST_TIMEOUT_MS = 240_000;
  * creates and starts a game by address, then measures the bottom controls in two viewports over
  * dozens of taps, each followed by a few box reads. The words game's two-person steps, so the
  * same 120 s as `GAME_TEST_TIMEOUT_MS`. PROVISIONAL: a margin over local runs, to be re-measured
- * on the CI runner from the first pipeline that runs it, and then set from that.
+ * on the CI runner from the first pipeline that runs it, and then set from that. Local runs in the
+ * pinned image (2026-11-29): paths two players 7.6 s Chromium, 9.1 s WebKit; words 3.0 s, 4.7 s.
  */
 export const THUMB_LAYOUT_TEST_TIMEOUT_MS = 120_000;
 
@@ -140,6 +141,7 @@ export const THUMB_LAYOUT_TEST_TIMEOUT_MS = 120_000;
  * link used seven times, Start, eight markers placed in turn (each checked on every page), then
  * the layout measured. The paths game's four-person steps with four more people and four more
  * markers, so 240 s against its 150 s. PROVISIONAL: a margin over local runs, to be re-measured on
- * the CI runner from the first pipeline that runs it, and then set from that.
+ * the CI runner from the first pipeline that runs it, and then set from that. Local runs in the
+ * pinned image (2026-11-29): 14.7 s WebKit, 10.4 s Chromium.
  */
 export const EIGHT_PLAYERS_TEST_TIMEOUT_MS = 240_000;

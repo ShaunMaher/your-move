@@ -114,7 +114,7 @@ describe("the table", () => {
     expect(screen.getByRole("region", { name: "Pairs board" })).toBeTruthy();
     const players = within(screen.getByRole("list", { name: "Players" })).getAllByRole("listitem");
     expect(players.map((li) => li.textContent)).toEqual(
-      ["Player 1Ann, you (your turn)· 1 pair", "Player 2Sam· 1 pair"].map((text) => text),
+      ["Player 1Current turn: Ann, you· 1 pair", "Player 2Sam· 1 pair"].map((text) => text),
     );
     // Whose turn it is: the highlighted player, named for assistive technology, and no turn line.
     expect(players.map((li) => li.getAttribute("aria-current"))).toEqual(["true", "false"]);
@@ -200,7 +200,7 @@ describe("the table", () => {
     setup(game(), { names: ["Ann", "Ann"] });
     const players = within(screen.getByRole("list", { name: "Players" })).getAllByRole("listitem");
     expect(players.map((li) => li.querySelector(".ym-pr-who")?.textContent)).toEqual([
-      "Ann (player 1), you (your turn)",
+      "Current turn: Ann (player 1), you",
       "Ann (player 2)",
     ]);
   });
@@ -473,7 +473,7 @@ describe("turning a card (pairs §9)", () => {
     expect(status()).toBe("Sam to play.");
     const players = within(screen.getByRole("list", { name: "Players" })).getAllByRole("listitem");
     expect(players.map((li) => li.getAttribute("aria-current"))).toEqual(["false", "true"]);
-    expect(players[1]?.textContent).toContain("(their turn)");
+    expect(players[1]?.textContent).toContain("Current turn: ");
     expect(status()).toBe("Sam to play.");
   });
 

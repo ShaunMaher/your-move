@@ -185,13 +185,15 @@ export const test = base.extend<
     testInfo,
   ) => {
     const device = { baseURL, viewport, userAgent, deviceScaleFactor, isMobile, hasTouch };
-    const players = [];
-    for (let i = 0; i < 6; i += 1) players.push(await openPlayer(browser, device, testInfo));
-    await use(players.map((player) => player.page));
+    const players: Awaited<ReturnType<typeof openPlayer>>[] = [];
     const found: Violation[][] = [];
-    for (const player of players) {
-      found.push(await player.violations());
-      await player.close().catch(() => undefined);
+    try {
+      for (let i = 0; i < 6; i += 1) players.push(await openPlayer(browser, device, testInfo));
+      await use(players.map((player) => player.page));
+      for (const player of players) found.push(await player.violations());
+    } finally {
+      // Whatever went wrong, every context opened is closed.
+      for (const player of players) await player.close().catch(() => undefined);
     }
     expect(found.flat(), "Content-Security-Policy violations (the six more players)").toEqual([]);
   },

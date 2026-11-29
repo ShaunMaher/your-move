@@ -47,7 +47,11 @@ details (name, word list, players), Rules, History, Report a problem and, when i
 Resign, and Close. The game's name is in the menu's details and in the screen's visually hidden
 `h1`. Only the game frame loses its header; every other screen keeps the page bar. The frame's
 own players and turn line, drawn only while there is no board (loading, unsupported version),
-stay as they are.
+stay as they are. The corner is reserved at scroll position 0, and the game screens are sized to
+fit without scrolling in the main play phases (§5), so the button covering the top right of the
+content after the page has been scrolled is accepted. The reserve holds at every width where the
+page's column reaches the button (up to 575 px), and the e2e checks it at 320 px for the Paths
+players with 8 seats, the Words scores, the Pairs players and the frame's notice.
 
 **AI labels** (02 §9.2, 08 T31): wherever a player's name appears — game list, lobby, header,
 history, finished screen, invitations, the join page — an AI account shows "<owner>'s AI <name>"
@@ -210,8 +214,9 @@ game, §1.)
 - **Whose turn it is is plain at a glance** (alpha A10, changed by A29). There is no separate turn
   line: the seat or seats to act are a filled chip in the score list, with the underline as a
   second cue so it is never colour alone (WCAG 1.4.1), and `aria-current` names them to assistive
-  technology; the chip also carries visually hidden text, "(your turn)" on the viewer's own seat and
-  "(their turn)" on another, so a screen reader reading the list hears it. One visually hidden
+  technology; the chip also carries visually hidden text "Current turn: " *before* the name (the
+  app's own marker, which a display name can't imitate by ending in "(your turn)"), so a screen
+  reader reading the list hears it; `aria-current` is the source of truth. One visually hidden
   polite live region (`role="status"`, filled in place so the change is read when it happens, not
   on every render) says "Your turn", "Sam's turn" or, for several seats, "Waiting for Sam and
   Alex", and is empty when the game isn't under way or nobody is to act; it is the board's one
@@ -229,9 +234,12 @@ game, §1.)
   QXZ, JJ." naming at most three); off turn "Not your turn yet. Tiles you place now are only a
   plan."; and the selected tile ("Tile A selected. Choose a square."). What doesn't fit the three
   lines is hidden from the eye but stays in the live region, so it is announced; text is never
-  clipped. The rack is always one row of tiles that share the width (at least 40 pt wide at 320 pt,
-  the tile's height stays 44 pt), with "Return" (named "Return tile to rack") beside them while a
-  tile on the board is selected.
+  clipped. The rack is always one row of **slots**, one for each tile the rack held, each as wide
+  as the row allows up to 44 CSS px (at least 40 at 320 px, 44 from 360 px) and 44 high. A tile
+  placed on the board leaves its slot empty and the other tiles keep their places (so tapping tile
+  after tile never moves the next one); while a tile on the board is selected, "↩" (named "Return
+  tile to rack") takes the first empty slot. The row has no side padding (the page's gutters are
+  enough) so seven tiles fit at 320 px.
 - **Planning off turn** (alpha A10). With a rack in an active game a player may place tiles while
   it is not their turn. Such tiles are a plan, not a move: they are drawn as **planned tiles** (a
   paler tile with a dashed outline; the letter keeps its own contrast pair, never reduced
@@ -514,8 +522,11 @@ contradict, and Play still goes through `submit`, where the server remains autho
   1. **Controls in the bottom half never move between taps**, as a keyboard whose keys moved
      between keystrokes would be unusable. Whatever sits above a control and can change (a status
      or preview line) lives in a block of **fixed size**: its height is reserved for its longest
-     possible message at a 320 px wide viewport, the messages are written to fit two lines, and
-     text is never clipped or hidden by overflow. A state change (selecting a tile, rotating it,
+     possible message at a 320 px wide viewport, and text is never clipped or hidden by overflow
+     (long words break instead). Each game states its line count here, once: **Paths 4 lines,
+     Words 3 lines**; Pairs needs none (nothing above its cards changes height), and the messages are
+     written, and tested at 320 px, to fit them. What doesn't fit is hidden from the eye and kept
+     in the live region (a warning that you'd be put out is never hidden). A state change (selecting a tile, rotating it,
      placing a tile on the board) may change what the block says and nothing else's position. Moving
      the live line above the board is not the answer: it moves the board instead.
   2. **They are reachable without scrolling**: the controls of the main action (a hand, a rack and
@@ -524,7 +535,8 @@ contradict, and Play still goes through `submit`, where the server remains autho
      the space around the board (tighter player lists, no header bar), never by shrinking a touch
      target below 44 × 44 CSS px (below 40 where a spec already says so).
   The e2e measures both: the bounding boxes of the controls before and after taps, and their
-  places in the viewport.
+  places in the viewport. As tested, rule 1 covers the Paths tile phase and the Words rack and
+  buttons; the Paths marker phase's notch picker and the Pairs cards are not yet measured (backlog).
 
 ## 6. Accessibility
 

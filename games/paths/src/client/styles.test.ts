@@ -177,7 +177,8 @@ describe("the board's colours", () => {
     expect(STYLE_TEXT).toContain("--p-status: 4.5rem");
     expect(STYLE_TEXT).toMatch(/\.ym-p-status \{ height: var\(--p-status\);/u);
     const rule = /\.ym-p-status \{([^}]*)\}/u.exec(STYLE_TEXT)?.[1] ?? "";
-    expect(rule).not.toContain("overflow");
+    expect(rule).not.toMatch(/overflow(-x|-y)?:/u);
+    expect(rule).toContain("overflow-wrap: anywhere");
     expect(STYLE_TEXT).not.toContain(".ym-p-turn");
   });
 

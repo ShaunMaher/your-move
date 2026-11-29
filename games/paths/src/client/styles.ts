@@ -101,7 +101,8 @@ const vars = (tokens: Tokens): string =>
 const CSS = `
 .ym-p { ${vars(LIGHT)} --p-halo-dark: ${HALO.dark}; --p-halo-light: ${HALO.light};
   --p-hand: 4rem; --p-status: 4.5rem; --p-rows: 2; color-scheme: light;
-  --p-players: max(1.9rem, calc(var(--p-rows) * 1.75rem + (var(--p-rows) - 1) * 0.25rem));
+  --p-row: 1.75rem;
+  --p-players: max(1.9rem, calc(var(--p-rows) * var(--p-row) + (var(--p-rows) - 1) * 0.25rem));
   --p-chrome: calc(1rem + var(--p-players) + var(--p-status) + var(--p-hand) + 6.25rem
     + env(safe-area-inset-top) + env(safe-area-inset-bottom));
   color-scheme: light;
@@ -124,10 +125,9 @@ const CSS = `
   clip-path: inset(50%); white-space: nowrap; border: 0; }
 .ym-p-players { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.25rem 0.5rem;
   margin: 0; padding: 0; list-style: none; }
-.ym-p-players li { display: flex; align-items: center; gap: 0.3rem; min-width: 0; min-height: 1.75rem;
+.ym-p-players li { display: flex; align-items: center; gap: 0.3rem; min-width: 0; min-height: var(--p-row);
   font-weight: 600; font-size: 0.9rem; padding: 0.05rem 0.5rem 0.05rem 0.25rem;
   border: 2px solid transparent; border-radius: 999px; }
-.ym-p-players { padding-right: 0; }
 .ym-p-players li:nth-child(2), .ym-p-players li:nth-child(4) { margin-right: var(--frame-reserve, 0px); }
 .ym-p-who { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ym-p-detail { flex: none; font-size: 0.8rem; }
@@ -170,7 +170,7 @@ const CSS = `
 .ym-p-notch-dot[data-free="true"] { fill: var(--p-halo-light); stroke: var(--p-halo-dark); }
 .ym-p-notch-dot[data-aim="true"] { fill: var(--p-accent); stroke: var(--p-halo-dark); stroke-width: 4; }
 .ym-p-status { height: var(--p-status); margin: 0; display: flex; flex-direction: column;
-  font-size: 0.9rem; line-height: 1.25; }
+  font-size: 0.9rem; line-height: 1.25; overflow-wrap: anywhere; }
 .ym-p-status [data-tone="bad"] { color: var(--p-bad); font-weight: 700; }
 .ym-p-status [data-tone="ok"] { color: var(--p-ok); }
 .ym-p-hand { display: flex; gap: 0.5rem; justify-content: center; margin: 0; padding: 0; border: 0; }

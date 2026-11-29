@@ -49,7 +49,7 @@ import {
   plural,
   PROMPT,
   seatNames,
-  shortName,
+  statusNames,
   verdictText,
   type StatusLine,
 } from "./text.js";
@@ -77,7 +77,7 @@ function reducedMotion(): boolean {
 
 /** One line saying what a replayed move did, for the board's live status. */
 function moveNote(replay: Replay, names: readonly string[]): string {
-  const who = replay.mover === null ? "Someone" : shortName(names[replay.mover] ?? "Someone");
+  const who = replay.mover === null ? "Someone" : (names[replay.mover] ?? "Someone");
   const named = (seats: readonly number[]): string[] => seats.map((seat) => names[seat] ?? "");
   const { eliminated, collided } = replay.movement;
   const crashed = new Set(collided.flat());
@@ -128,6 +128,8 @@ interface Anim {
 function Table(props: Props & { readonly options: Options }): ReactElement {
   const { game, view, options } = props;
   const names = seatNames(game, view.markers.length);
+  // For the fixed status block: cut, then told apart (S-1).
+  const brief = statusNames(game, view.markers.length);
   const seat: Seat | null = game.yourSeat;
   const hand = view.yourHand ?? NO_TILES;
   const active = game.status === "active";
@@ -157,9 +159,9 @@ function Table(props: Props & { readonly options: Options }): ReactElement {
     setAim(null);
     setNote(
       replay !== null
-        ? moveNote(replay, names)
+        ? moveNote(replay, brief)
         : marked && seen.view.toAct[0] !== undefined
-          ? `${names[seen.view.toAct[0]] ?? "Someone"} placed their marker.`
+          ? `${brief[seen.view.toAct[0]] ?? "Someone"} placed their marker.`
           : null,
     );
     const all = replay === null || reducedMotion() ? null : walks(replay);
@@ -255,6 +257,7 @@ function Table(props: Props & { readonly options: Options }): ReactElement {
   function choose(index: number): void {
     const tileId = hand[(index + hand.length) % hand.length];
     if (tileId === undefined) return;
+    setMessage(null);
     setSelected(tileId);
     tiles.current[(index + hand.length) % hand.length]?.focus();
   }
@@ -281,19 +284,22 @@ function Table(props: Props & { readonly options: Options }): ReactElement {
         // Enter places the tile in hand (07 §6); Space still selects and turns it, as a tap does.
         event.preventDefault();
         if (chosen === tileId) place();
-        else setSelected(tileId);
+        else {
+          setMessage(null);
+          setSelected(tileId);
+        }
         break;
       default:
     }
   }
 
   // The status block is a fixed size (07 §5), four lines at 320 px, so what it says is ranked: an
-  // error first, then the verdict on the chosen tile, then the prompts, and last what just
+  // warning of being put out first, then an error, then the other verdicts, then the prompts, and last what just
   // happened. What doesn't fit is hidden from the eye but stays in the live region, so it is still
   // announced. In the page the note comes first, as it was said first.
   const lines: StatusLine[] = [];
   if (note !== null) lines.push({ rank: 4, text: note });
-  if (message !== null) lines.push({ rank: 0, tone: "bad", text: message });
+  if (message !== null) lines.push({ rank: 1, tone: "bad", text: message });
   if (view.phase === "markers" && active && canAct && picked === null) {
     lines.push({ rank: 3, text: MARKER_PROMPT });
   }
@@ -305,13 +311,14 @@ function Table(props: Props & { readonly options: Options }): ReactElement {
     if (preview !== null) {
       const others = preview.movement.eliminated.filter((who) => who !== seat);
       lines.push({
-        rank: 2,
+        // The warning that you'd be out is never hidden, whatever else is shown (A29-S-3).
+        rank: preview.eliminatesYou ? 0 : 2,
         tone: preview.eliminatesYou ? "bad" : "ok",
         text: verdictText({
           eliminatesYou: preview.eliminatesYou,
           blocked: verdict?.blocked === true,
           avoid,
-          others: alsoOut(others.map((who) => names[who] ?? "")),
+          others: alsoOut(others.map((who) => brief[who] ?? "")),
         }),
       });
     }
@@ -353,16 +360,10 @@ function Table(props: Props & { readonly options: Options }): ReactElement {
             >
               <MarkerIcon seat={who} />
               <span className="ym-p-who">
+                {game.toAct.includes(who) && <span className="ym-p-vh">Current turn: </span>}
                 {name}
                 {who === seat ? " (you)" : ""}
-                <span className="ym-p-vh">
-                  , {lookName(who)} marker
-                  {game.toAct.includes(who)
-                    ? who === seat
-                      ? " (your turn)"
-                      : " (their turn)"
-                    : ""}
-                </span>
+                <span className="ym-p-vh">, {lookName(who)} marker</span>
               </span>
               <span className="ym-p-detail">
                 {reason !== undefined

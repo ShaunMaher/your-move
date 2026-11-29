@@ -75,8 +75,11 @@ export function errorText(error: { readonly code: string; readonly detail?: unkn
     case "INVALID_WORDS": {
       const words = wordsIn(error.detail);
       if (words.length === 0) return "Not in the word list.";
-      const named = words.slice(0, 3).join(", ");
-      return `Not in the word list: ${named}${words.length > 3 ? " and more" : ""}.`;
+      // As many as fit three lines in capitals: at least one, and "and more" for the rest.
+      let shown = 1;
+      while (shown < words.length && words.slice(0, shown + 1).join(", ").length <= 30) shown += 1;
+      const named = words.slice(0, shown).join(", ");
+      return `Not in the word list: ${named}${words.length > shown ? " and more" : ""}.`;
     }
     case "SWAP_NOT_ALLOWED":
       return error.detail === "BAG_TOO_SMALL"
@@ -103,7 +106,14 @@ const LINE_CHARS = 34;
 
 /** How many lines of the status block a text takes, never fewer than one. */
 export function linesOf(text: string): number {
-  return Math.max(1, Math.ceil(text.length / LINE_CHARS));
+  return Math.max(1, Math.ceil(weight(text) / LINE_CHARS));
+}
+
+/** A text's width in lower-case characters: capitals and digits are wider, a long word is no shorter. */
+function weight(text: string): number {
+  let width = 0;
+  for (const char of text) width += /[\p{Lu}\p{N}]/u.test(char) ? 1.5 : 1;
+  return width;
 }
 
 /**

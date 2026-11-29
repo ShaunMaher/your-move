@@ -16,6 +16,7 @@ import {
   PROMPT,
   shortName,
   STATUS_LINES,
+  statusNames,
   verdictText,
 } from "./text.js";
 
@@ -105,5 +106,30 @@ describe("what the block hides from the eye", () => {
     const long = line(0, "q".repeat(300));
     const next = line(1, "r");
     expect([...hiddenLines([long, next])]).toEqual([next]);
+  });
+});
+
+describe("the names the status block uses (A29-S-1)", () => {
+  const game = (names: readonly string[]) =>
+    ({
+      players: names.map((displayName, seat) => ({ seat, displayName })),
+    }) as unknown as Parameters<typeof statusNames>[0];
+
+  it("cuts by grapheme, not by code unit", () => {
+    const family = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}";
+    expect(shortName(family.repeat(12))).toBe(family.repeat(12));
+    expect(shortName(family.repeat(13))).toBe(`${family.repeat(11)}…`);
+  });
+
+  it("tells two names that start alike apart after the cut, by the marker's look", () => {
+    const names = statusNames(game(["Bartholomew Alpha", "Bartholomew Beta", "Ann"]), 3);
+    expect(names[0]).toBe("Bartholomew… (blue circle)");
+    expect(names[1]).toBe("Bartholomew… (orange square)");
+    expect(names[2]).toBe("Ann");
+  });
+
+  it("tells two identical names apart too", () => {
+    const names = statusNames(game(["Ann", "Ann"]), 2);
+    expect(names).toEqual(["Ann (blue circle)", "Ann (orange square)"]);
   });
 });
