@@ -243,10 +243,12 @@ test:
   # Measured, not guessed (ADR 0004): `test` took 1414 s on the shared amd64 runner with the
   # workerd tests and the words game's full kit (pipeline 82901), and 2048 s once the paths game's
   # full kit joined it (82904). The full kit now runs in test:games, so this job is `pnpm test`
-  # alone, under 1414 s; 40 minutes keeps over 40 % headroom over that bound. Re-measure it from
-  # the first pipeline that runs it. (The runner did not stop earlier jobs at the 20-minute
-  # default, so its enforcement is looser than the setting.) docs/deploy.md "CI runners".
-  timeout: 40 minutes
+  # alone: 1454 s on its own (pipeline 82932, after a retry). It runs beside the test:games shards,
+  # and under that contention it ran past 40 minutes twice with pairs installed (82932 and 82946,
+  # killed at 2400 s while still passing), so 55 minutes. Re-measure it if the runner gains CPUs.
+  # (The runner did not stop earlier jobs at the 20-minute default, so its enforcement is looser
+  # than the setting.) docs/deploy.md "CI runners".
+  timeout: 55 minutes
   variables:
     # Wrangler's own log file goes where the artifacts can keep it.
     WRANGLER_LOG_PATH: $CI_PROJECT_DIR/reports/wrangler-logs
