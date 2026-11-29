@@ -1,7 +1,7 @@
 import type { ApiClient } from "@your-move/api-client";
 
 import type { Me } from "../auth-api.js";
-import { FEEDBACK_PATH, feedbackState } from "../feedback-entry.js";
+import { FEEDBACK_PATH, feedbackState, SCREEN } from "../feedback-entry.js";
 import { Link } from "../router.js";
 import { GameList } from "./GameList.js";
 import { Page } from "./Page.js";
@@ -30,7 +30,7 @@ export function Home({ api, appName, me, pushKey, onMeChanged, onSessionLost }: 
       </Link>
       <GameList api={api} reminder={{ me, pushKey, onMeChanged }} onSessionLost={onSessionLost} />
       <p>
-        <Link to={FEEDBACK_PATH} state={feedbackState("/")}>
+        <Link to={FEEDBACK_PATH} state={feedbackState(SCREEN.home)}>
           Send feedback
         </Link>
       </p>

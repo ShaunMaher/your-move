@@ -140,7 +140,6 @@ export function Feedback({ api, appName, onSessionLost }: FeedbackProps) {
               Send more feedback
             </button>
           </div>
-          <p>{back}</p>
         </section>
       ) : (
         <form className="stack" noValidate onSubmit={(event) => void send(event)}>
@@ -182,7 +181,8 @@ export function Feedback({ api, appName, onSessionLost }: FeedbackProps) {
             </p>
           </div>
           <p className="hint">
-            We&apos;ll also send the app version, the screen you came from and your browser type.
+            We&apos;ll also send the app version, the screen you came from and your browser and
+            device type.
           </p>
           <Problem id="feedback-problem" message={error} />
           <div className="row">

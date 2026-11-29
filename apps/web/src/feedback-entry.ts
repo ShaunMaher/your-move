@@ -6,6 +6,12 @@
 
 export const FEEDBACK_PATH = "/feedback";
 
+/**
+ * The route patterns of the screens that open feedback (07 §1), one place for each: a game's
+ * screen is `/g/<id>` (App's routing), sent with its id left out (review A28-P-5).
+ */
+export const SCREEN = { home: "/", settings: "/settings", game: "/g/:id" } as const;
+
 /** What a screen may say it is: the same grammar the server accepts (05 §Feedback). */
 const PATTERN = /^\/$|^(?:\/:?[a-z][a-z-]{0,23}){1,4}$/u;
 

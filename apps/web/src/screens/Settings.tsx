@@ -1,9 +1,9 @@
 /**
  * The parts of `/settings` (07 §1) built so far: who is signed in, notifications on this device
  * (07 §4, alpha A8), the email nudges toggle (03 §7, alpha A6), the theme choice (07 §5, alpha A9),
- * the blocked players (alpha A23), the way to send feedback (alpha A28), sign out, and sign out everywhere
- * with the choice to revoke API tokens too (06 §4). The rest of the screen arrives with its
- * features.
+ * the blocked players (alpha A23), the way to send feedback (alpha A28), sign out, and sign out
+ * everywhere with the choice to revoke API tokens too (06 §4). The rest of the screen arrives with
+ * its features.
  */
 import type { ApiClient } from "@your-move/api-client";
 import { useEffect, useRef, useState } from "react";
@@ -15,7 +15,7 @@ import {
   saveTheme,
   signOutEverywhere,
 } from "../auth-api.js";
-import { FEEDBACK_PATH, feedbackState } from "../feedback-entry.js";
+import { FEEDBACK_PATH, feedbackState, SCREEN } from "../feedback-entry.js";
 import { type PushChange, pushState, type PushState, turnOffPush, turnOnPush } from "../push.js";
 import { Link } from "../router.js";
 import { PUSH_PROBLEMS, settingProblem } from "../setting-problems.js";
@@ -352,7 +352,7 @@ export function Settings({
         <h2 id="feedback-heading">Feedback</h2>
         <p>Found a problem, or have an idea to make {appName} better?</p>
         <p>
-          <Link to={FEEDBACK_PATH} state={feedbackState("/settings")}>
+          <Link to={FEEDBACK_PATH} state={feedbackState(SCREEN.settings)}>
             Send feedback
           </Link>
         </p>

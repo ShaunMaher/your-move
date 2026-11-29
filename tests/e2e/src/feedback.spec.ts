@@ -58,6 +58,6 @@ test("a signed-in player sends an idea from the game list, sees the thanks, and 
   expect(row?.["user_agent"]).toEqual(expect.stringContaining("Mozilla/5.0"));
 
   // Back goes to where it was opened from.
-  await page.getByRole("link", { name: "Back" }).first().click();
+  await page.getByRole("link", { name: "Back", exact: true }).click();
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Hi, Fay");
 });

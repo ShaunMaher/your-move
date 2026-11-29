@@ -69,9 +69,11 @@ export function Privacy({ config, back }: PrivacyProps) {
           </li>
           <li>
             If you send feedback: what you write, your account, the app version, the screen you came
-            from and your browser type, so we can fix problems and improve {appName}. Other players
-            never see it. The operator may copy it, without your name or email address, into the
-            project&apos;s private issue tracker.
+            from and your browser&apos;s user agent (browser, version and device type), so we can
+            fix problems and improve {appName}. Other players never see it. It is kept until you
+            delete your account. The operator may copy it, without your name or email address, into
+            an issue tracker that only the people who run {appName} can read; those copies are kept
+            after you delete your account.
           </li>
         </ul>
       </section>

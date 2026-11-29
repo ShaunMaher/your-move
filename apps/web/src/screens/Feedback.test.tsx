@@ -65,7 +65,7 @@ describe("the feedback form", () => {
     expect(document.getElementById("feedback-count")?.textContent).toBe("5 of 2,000 characters");
     expect(
       screen.getByText(
-        "We'll also send the app version, the screen you came from and your browser type.",
+        "We'll also send the app version, the screen you came from and your browser and device type.",
       ),
     ).toBeDefined();
     expect(document.body.textContent).toContain("Tell the people who run Family Games");
@@ -84,6 +84,8 @@ describe("the feedback form", () => {
     expect(posts(calls).map((call) => call.body)).toEqual([
       { kind: "idea", text: "A rematch button on the list?", screen: "/" },
     ]);
+    // One way back, the bar's (A28-P-4).
+    expect(screen.getAllByRole("link", { name: /^Back/u })).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Send more feedback" }));
     expect(message().value).toBe("");
     expect(radio("An idea").checked).toBe(false);
