@@ -6,6 +6,15 @@ import { threadCpuClock } from "./cpu-clock.js";
 import { runKit, type KitOptions, type KitReport } from "./kit.js";
 import { asEngines, brokenFixtures, toyGame, toyManifest } from "./test-support.js";
 
+/**
+ * The budget for the two groups below whose tests play several kit runs (11 §4: sized, not
+ * retried). Their slowest, "measures against the given CPU budget" and "plays exactly the whole
+ * run's games, split between the shards", take about 1.5 s on a developer laptop and took 6.9 and
+ * 5.3 s on the shared CI runner under load (pipeline 82946), past Vitest's 5 s default; 30 s is
+ * over four times the slowest seen.
+ */
+const KIT_RUNS_TIMEOUT_MS = 30_000;
+
 /** A dictionary that knows every word: the "reads resources in setup" fixture needs one. */
 const resources: Resources = { dictionary: { id: "all", version: 1, has: () => true } };
 /** The CPU budget is timed in this thread's CPU time, as every Node caller of the kit does. */
@@ -58,7 +67,7 @@ describe("runKit without stopping at the first failure", () => {
   });
 });
 
-describe("runKit's static checks", () => {
+describe("runKit's static checks", { timeout: KIT_RUNS_TIMEOUT_MS }, () => {
   it("reports a manifest that disagrees with the engine", () => {
     const report = runKit(asEngines(toyGame()), {
       ...fast,
@@ -786,7 +795,7 @@ describe("how runKit checks views (02 §6.1)", () => {
   });
 });
 
-describe("sharding a full run (02 §6)", () => {
+describe("sharding a full run (02 §6)", { timeout: KIT_RUNS_TIMEOUT_MS }, () => {
   /** The toy, recording every `apply` it is asked to make and its answer. */
   const recorded = (change: (toy: ReturnType<typeof toyGame>) => typeof toy = (toy) => toy) => {
     const calls: string[] = [];

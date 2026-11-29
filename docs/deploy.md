@@ -417,11 +417,16 @@ is still 2–3× a laptop's (re-measured after its CPU model changed to `host-pa
 hypervisor takes away may still be charged to the running thread. The value stays 20 ms;
 revisit it when the runner changes.
 
-The `test` job has an explicit `timeout` of 40 minutes (ADR 0004): on the shared amd64 runner it
+The `test` job has an explicit `timeout` of 55 minutes (ADR 0004). On the shared amd64 runner it
 took 1414 s with the workerd tests and the words game's full kit, and 2048 s once the paths game's
-full kit joined `games:verify` (2026-11-29). The full kit has since moved to `test:games`, so
-`test` runs `pnpm test` alone, under the 1414 s bound; re-measure it from the first pipeline that
-runs it. The job's first step fails at once with a clear message if the runner's CPU lacks SSE4.2.
+full kit joined `games:verify` (2026-11-29). The full kit has since moved to `test:games`, so `test`
+runs `pnpm test` alone: 1,951 s in pipeline 82926, and 1,454 s in 82932's retry, which ran largely
+after the shards. With pairs installed it runs beside the eight shards, and under that contention the
+runner stopped it at a 40-minute timeout twice (82932's first try and the first `main` pipeline after
+it, 82946, both at 2,400 s and still passing). No run under that contention has completed, so 55
+minutes (about 2.3 times 1,454 s) is provisional: set it from the first such run that finishes, or
+re-measure it when the runner gains CPUs.
+The job's first step fails at once with a clear message if the runner's CPU lacks SSE4.2.
 
 **`test:games`** runs `pnpm games:verify` (the full game kit and every other check on each
 installed game, 02 §6) in `parallel:` shards, `--shard "$CI_NODE_INDEX/$CI_NODE_TOTAL"`. Shard `i`
@@ -451,9 +456,7 @@ runs them (ADR 0004). Each shard also pays the fixed cost, so more shards give d
 unproven and is the operator's runner setting (`concurrent` in its `config.toml`); with fewer slots
 the shards queue and the wall time grows to about 8 ÷ slots × 20 minutes. About 4 or more is advisable
 for this 4-core VM. Re-measure when a game is installed: keep the slowest local shard near 200 s or
-less. The `test` job itself took 1,951 s in pipeline 82926, without `games:verify`, inside its
-40-minute timeout. The jobs keep `TMPDIR` on tmpfs
-as `test` does, and the publish jobs need every shard.
+less. The jobs keep `TMPDIR` on tmpfs as `test` does, and the publish jobs need every shard.
 
 The `test` job keeps its scratch files (temporary SQLite databases,
 bundles) on tmpfs: `TMPDIR` points into `/dev/shm`. On the shared amd64 runner the disk is shared

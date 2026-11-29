@@ -17,6 +17,7 @@ import {
 } from "../auth-api.js";
 import { type PushChange, pushState, type PushState, turnOffPush, turnOnPush } from "../push.js";
 import { Link } from "../router.js";
+import { PUSH_PROBLEMS, settingProblem } from "../setting-problems.js";
 import { applyTheme, type Theme } from "../theme.js";
 import { useSignOut } from "../use-sign-out.js";
 import { BlockedPlayers } from "./BlockedPlayers.js";
@@ -62,11 +63,7 @@ function useSettingSave<T>(
       onSessionLost();
       return false;
     }
-    setError(
-      outcome.failure === "offline"
-        ? "You seem to be offline. Your setting wasn't saved. Try again."
-        : "Your setting wasn't saved. Please try again.",
-    );
+    setError(settingProblem(outcome.failure));
     return false;
   }
   return { pending, error, change };
@@ -180,11 +177,6 @@ function Appearance({
     </fieldset>
   );
 }
-
-const PUSH_PROBLEMS: Partial<Record<PushChange, string>> = {
-  offline: "You seem to be offline. Notifications weren't changed. Try again.",
-  failed: "Notifications couldn't be changed on this device. Please try again.",
-};
 
 /**
  * Notifications on this device (07 §4): a toggle where push can work, and otherwise what stands in

@@ -293,7 +293,16 @@ export function App({ api }: AppProps) {
       />
     );
   } else if (place === "/") {
-    screen = <Home api={api} appName={boot.config.appName} me={me} onSessionLost={sessionLost} />;
+    screen = (
+      <Home
+        api={api}
+        appName={boot.config.appName}
+        me={me}
+        pushKey={pushKey}
+        onMeChanged={updateMe}
+        onSessionLost={sessionLost}
+      />
+    );
   } else if (place === "/new") {
     screen = (
       <NewGame
