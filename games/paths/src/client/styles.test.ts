@@ -158,15 +158,17 @@ describe("the board's colours", () => {
   });
 
   it("sizes the board by the spec: squares of at most 56 pt that fit the screen", () => {
-    expect(STYLE_TEXT).toMatch(
-      /\.ym-p-stage \{[^}]*width: min\(100%, calc\(6 \* 56pt\), max\(calc\(6 \* 2\.75rem\)/u,
-    );
+    expect(STYLE_TEXT).toMatch(/\.ym-p-stage \{[^}]*width: min\(100%, calc\(6 \* 56pt\)\)/u);
   });
 
   it("makes the board give way to the controls on a short screen, never below 44 px a square (07 §5)", () => {
     // The stage is also at most the height left once the rest of the page is counted, and
     // `max(6 * 2.75rem, …)` keeps every square a touch target.
-    expect(STYLE_TEXT).toMatch(/\.ym-p-stage \{[^}]*calc\(100dvh - var\(--p-chrome\)\)/u);
+    // Only in the tile phase, where the squares are not tapped: the marker phase's edge squares keep
+    // the width formula's 48 px at 320.
+    expect(STYLE_TEXT).toMatch(
+      /\.ym-p\[data-phase="tiles"\] \.ym-p-stage \{[^}]*max\(calc\(6 \* 2\.75rem\), calc\(100dvh - var\(--p-chrome\)\)\)/u,
+    );
     expect(STYLE_TEXT).toContain("--p-chrome: calc(1rem + var(--p-players) + var(--p-status)");
     expect(STYLE_TEXT).toContain('.ym-p[data-rows="4"] { --p-rows: 4; }');
   });
@@ -187,7 +189,7 @@ describe("the board's colours", () => {
 
   it("keeps the first row of players clear of the frame's menu button", () => {
     expect(STYLE_TEXT).toContain(
-      ".ym-p-players li:nth-child(2) { margin-right: var(--frame-reserve, 0px); }",
+      ".ym-p-players li:nth-child(2), .ym-p-players li:nth-child(4) { margin-right: var(--frame-reserve, 0px); }",
     );
   });
 

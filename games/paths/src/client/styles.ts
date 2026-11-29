@@ -101,7 +101,7 @@ const vars = (tokens: Tokens): string =>
 const CSS = `
 .ym-p { ${vars(LIGHT)} --p-halo-dark: ${HALO.dark}; --p-halo-light: ${HALO.light};
   --p-hand: 4rem; --p-status: 4.5rem; --p-rows: 2; color-scheme: light;
-  --p-players: calc(var(--p-rows) * 1.75rem + (var(--p-rows) - 1) * 0.25rem);
+  --p-players: max(1.9rem, calc(var(--p-rows) * 1.75rem + (var(--p-rows) - 1) * 0.25rem));
   --p-chrome: calc(1rem + var(--p-players) + var(--p-status) + var(--p-hand) + 6.25rem
     + env(safe-area-inset-top) + env(safe-area-inset-bottom));
   color-scheme: light;
@@ -128,7 +128,7 @@ const CSS = `
   font-weight: 600; font-size: 0.9rem; padding: 0.05rem 0.5rem 0.05rem 0.25rem;
   border: 2px solid transparent; border-radius: 999px; }
 .ym-p-players { padding-right: 0; }
-.ym-p-players li:nth-child(2) { margin-right: var(--frame-reserve, 0px); }
+.ym-p-players li:nth-child(2), .ym-p-players li:nth-child(4) { margin-right: var(--frame-reserve, 0px); }
 .ym-p-who { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ym-p-detail { flex: none; font-size: 0.8rem; }
 .ym-p-players [aria-current="true"] { background: var(--p-ink); color: var(--p-paper);
@@ -138,8 +138,8 @@ const CSS = `
 .ym-p-players [data-out="true"][aria-current="true"] { color: var(--p-paper); }
 .ym-p-icon { flex: none; width: 1.25rem; height: 1.25rem; }
 .ym-p-meta { margin: 0; color: var(--p-muted); font-size: 0.875rem; }
-.ym-p-stage { position: relative; width: min(100%, calc(6 * 56pt), max(calc(6 * 2.75rem), calc(100dvh - var(--p-chrome))));
-  margin: 0 auto; }
+.ym-p-stage { position: relative; width: min(100%, calc(6 * 56pt)); margin: 0 auto; }
+.ym-p[data-phase="tiles"] .ym-p-stage { width: min(100%, calc(6 * 56pt), max(calc(6 * 2.75rem), calc(100dvh - var(--p-chrome)))); }
 .ym-p-grid { display: grid; grid-template-columns: repeat(6, 1fr); aspect-ratio: 1; width: 100%;
   box-shadow: 0 0 0 2px var(--p-ink); background: var(--p-cell); }
 .ym-p .ym-p-sq { position: relative; display: block; min-width: 0; min-height: 0; padding: 0;

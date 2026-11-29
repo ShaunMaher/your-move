@@ -242,7 +242,8 @@ Options = {
   the controls in the bottom half don't move.
   - **Players**: a grid of two columns, one line a player (marker, name cut with an ellipsis, then
     the tile count or why they are out), so 8 players take four lines. The first row keeps the
-    frame's menu button clear (07 §1): the second player's cell stops short of the corner.
+    frame's menu button clear (07 §1): the second and fourth players' cells (the right-hand cells of
+    the first two rows, which the 44 px button reaches) stop short of the corner.
   - **The status block has a fixed size**: four lines of text at 320 px, whatever it says. Its
     messages are short enough to fit: an error (at most two lines) stands alone; the verdict on the
     chosen tile is one paragraph of at most three lines ("Your marker would stay on the board.",
@@ -264,8 +265,10 @@ Options = {
     360 × 640 and a 390 × 664 viewport in the tile phase, with 2 players and with 8. The board
     gives way to make this so: it is at most `100dvh` less the height of everything else (the
     players' rows, the status block, the hand, the buttons and the page's padding, all known), but
-    never narrower than 6 × 44 CSS px, so a square is always a touch target. Where the screen is
-    taller than that, the board is the width formula above.
+    never narrower than 6 × 44 CSS px, so a square is always a touch target. This is the tile
+    phase only, where the squares are not tapped; the marker phase keeps the width formula, so its
+    edge squares are 48 px at 320, and where the screen is taller than the rest needs the board is
+    the width formula in both.
 - Your hand shows below the board. Tap a tile to select it, tap it again (or use the ↻ button) to
   rotate. The target square is always highlighted. A ghost overlay shows the tile and the resulting
   path traces for every marker that would move, with a clear warning when your own marker would be

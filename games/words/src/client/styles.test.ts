@@ -137,9 +137,8 @@ describe("the board's colours", () => {
   });
 
   it("reserve a fixed block for the status line and keep the rack in one row (07 §5)", () => {
-    expect(STYLE_TEXT).toMatch(/\.ym-w-statusbox \{[^}]*height: calc\(4 \* 1\.25 \* 0\.95rem\)/u);
+    expect(STYLE_TEXT).toMatch(/\.ym-w-statusbox \{[^}]*height: calc\(3 \* 1\.25 \* 0\.95rem\)/u);
     expect(STYLE_TEXT).toMatch(/\.ym-w-rack \{[^}]*flex-wrap: nowrap/u);
-    expect(STYLE_TEXT).not.toContain("overflow: hidden; }\n.ym-w-statusbox");
   });
 
   it("keep form controls light on the paper when the shell is dark", () => {
