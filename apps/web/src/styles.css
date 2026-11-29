@@ -452,7 +452,9 @@ summary {
  */
 .shell.frame {
   --frame-menu: 2.75rem;
-  --frame-reserve: calc(var(--frame-menu) + 0.5rem);
+  /* How far the content stops short of the right edge: the button, its 0.25rem offset and 0.25rem of
+     air, less the page's own gutter, which is already clear of it. */
+  --frame-reserve: calc(var(--frame-menu) + 0.5rem - var(--space));
   padding-top: calc(0.5rem + env(safe-area-inset-top));
   padding-bottom: calc(0.5rem + env(safe-area-inset-bottom));
 }
