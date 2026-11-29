@@ -1,6 +1,6 @@
 /**
  * The frame around every game (07 §1, 02 §3): the header, the menu (rules, history, game info,
- * resign), the results of a finished game, and the module's own board. The board reaches the
+ * report a problem, resign), the results of a finished game, and the module's own board. The board reaches the
  * server only through the `submit` and `preview` it is given.
  *
  * Who draws what: while a board is on screen it draws the scores and whose turn it is (and its own
@@ -14,9 +14,10 @@ import type { BoardProps, GameClientModule } from "@your-move/sdk/client";
 import { useEffect, useRef, useState } from "react";
 
 import { Dialog } from "../Dialog.js";
+import { FEEDBACK_PATH, feedbackState } from "../feedback-entry.js";
 import type { GameEnvelope, Player } from "../game-api.js";
 import { DELETED_PLAYER, endReasonText, seatLabel } from "../game-text.js";
-import { Link } from "../router.js";
+import { Link, navigate } from "../router.js";
 import { History } from "./History.js";
 import { Problem } from "./Problem.js";
 
@@ -501,6 +502,16 @@ export function Frame(props: FrameProps) {
               }}
             >
               History
+            </button>
+            <button
+              type="button"
+              className="button secondary"
+              onClick={() => {
+                // Where problems are noticed: "Something's not working" chosen already (07 §1).
+                navigate(FEEDBACK_PATH, { state: feedbackState("/g/:id", true) });
+              }}
+            >
+              Report a problem
             </button>
             {canResign ? (
               <button

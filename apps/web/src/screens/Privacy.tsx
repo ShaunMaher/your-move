@@ -67,6 +67,12 @@ export function Privacy({ config, back }: PrivacyProps) {
             new account was deleted for being under the minimum age, kept so we don&apos;t email it
             invitations again.
           </li>
+          <li>
+            If you send feedback: what you write, your account, the app version, the screen you came
+            from and your browser type, so we can fix problems and improve {appName}. Other players
+            never see it. The operator may copy it, without your name or email address, into the
+            project&apos;s private issue tracker.
+          </li>
         </ul>
       </section>
 

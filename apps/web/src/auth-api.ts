@@ -133,6 +133,20 @@ export async function saveTheme(api: ApiClient, theme: Theme): Promise<Outcome<M
     : { ok: true, data: outcome.data };
 }
 
+export type FeedbackRequest = Schema<"FeedbackRequest">;
+
+/** Sends a problem report or an idea to the operator (05 §Feedback); answers its id. */
+export async function sendFeedback(
+  api: ApiClient,
+  body: FeedbackRequest,
+): Promise<Outcome<{ readonly id: string }>> {
+  const outcome = await settle(api.POST("/api/v1/feedback", { body }));
+  if (!outcome.ok) return outcome;
+  return outcome.data === undefined
+    ? { ok: false, failure: "failed" }
+    : { ok: true, data: outcome.data };
+}
+
 export async function signOut(api: ApiClient): Promise<Outcome<undefined>> {
   return settle(api.POST("/api/v1/auth/logout", { body: {} }));
 }

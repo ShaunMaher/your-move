@@ -64,7 +64,8 @@ menu (backlog).
 
 **Feedback** (alpha A28, 05 §Feedback). `/feedback` is a signed-in, onboarded screen (a
 signed-out visit is remembered and restored like any other) titled "Send feedback", for reporting
-problems and suggesting ideas to the operator. It has:
+problems and suggesting ideas to the operator. Under its heading it says "Tell the people who run
+<APP_NAME> about a problem, or an idea to make it better." It has:
 
 - a radio group, legend "What is it about?", with "Something's not working" (`kind: "bug"`) and
   "An idea" (`kind: "idea"`); nothing is chosen at first unless the screen was opened from a game
@@ -78,15 +79,16 @@ problems and suggesting ideas to the operator. It has:
   the form's problem line ("Choose what it's about." / "Write something first.") and sends nothing.
   A refusal is shown in the same line, in the app's usual words (offline: "You seem to be offline.
   Check your connection and try again."; `429`: "You've sent a lot of feedback recently. Please
-  try again later."; anything else: "Something went wrong. Please try again."), and what was
+  try again later."; `400`: "Your message couldn't be sent as it is. Remove any unusual characters
+  and try again."; anything else: "Something went wrong. Please try again."), and what was
   written stays; a `401` ends the session as everywhere else.
-- On `201` the form gives way to a status line, "Thanks — sent.", which takes focus, and a way
-  back: "Back" to where the person came from (the browser's history, when the screen was reached
-  inside the app) or "Back to games" (`/`) otherwise, plus "Send more feedback", which shows an
-  empty form again.
+- On `201` the form gives way to a status line, "Thanks — sent.", which takes focus, "Send more
+  feedback", which shows an empty form again (focus to the heading), and a way back. The way back
+  is also the screen's bar link: "Back" to where the person came from (the browser's history,
+  when the screen was reached inside the app) or "Back to games" (`/`) otherwise.
 
-Entry points: the game list's "Send feedback" link, a "Feedback" section in Settings with the same
-link, and **Report a problem** in a game's menu (the frame's Menu dialog), which opens the screen
+Entry points: the game list's "Send feedback" link (below the list), a "Feedback" section in
+Settings with the same link, and **Report a problem** in a game's menu (the frame's Menu dialog), which opens the screen
 with "Something's not working" already chosen, since that is where problems are noticed. The
 screen the person came from goes with them as its **route pattern** (`/`, `/settings`, `/g/:id`),
 in the history entry's state (`history.state`), never in the URL, so no game id, query or join-link

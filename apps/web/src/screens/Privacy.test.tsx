@@ -55,6 +55,13 @@ describe("the privacy page (08 §5)", () => {
     expect(text()).toContain("the invitation email we send them shows your address");
   });
 
+  it("says what feedback keeps, why, and that it may be copied without name or address (alpha A28)", () => {
+    render(<Privacy back="/" config={CONFIG} />);
+    expect(text()).toContain(
+      "If you send feedback: what you write, your account, the app version, the screen you came from and your browser type, so we can fix problems and improve Family Games. Other players never see it. The operator may copy it, without your name or email address, into the project's private issue tracker.",
+    );
+  });
+
   it("Back goes where it is told", () => {
     render(<Privacy back="/signin" config={CONFIG} />);
     expect(screen.getByRole("link", { name: "Back" }).getAttribute("href")).toBe("/signin");

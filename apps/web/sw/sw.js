@@ -75,6 +75,10 @@ self.addEventListener("activate", (event) => {
 
 self.addEventListener("message", (event) => {
   if (event.data === "SKIP_WAITING") void self.skipWaiting();
+  // The build's version, for feedback (07 §4, alpha A28): only on the port the page sent.
+  else if (event.data === "VERSION" && event.ports && event.ports[0]) {
+    event.ports[0].postMessage(BUILD.version);
+  }
 });
 
 self.addEventListener("fetch", (event) => {
