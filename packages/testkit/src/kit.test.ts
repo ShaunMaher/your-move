@@ -1,10 +1,15 @@
 import type { Resources } from "@your-move/sdk";
 import { z } from "@your-move/sdk/schema";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { threadCpuClock } from "./cpu-clock.js";
 import { runKit, type KitOptions, type KitReport } from "./kit.js";
 import { asEngines, brokenFixtures, toyGame, toyManifest } from "./test-support.js";
+
+// These tests run the kit itself. The slowest take about 1.5 s on a developer laptop and took 5.3
+// and 6.9 s on the shared CI runner beside the test:games shards (pipeline 82946), past Vitest's
+// 5 s default, so 30 s: over four times the slowest seen (11 §4: sized, not retried).
+vi.setConfig({ testTimeout: 30_000 });
 
 /** A dictionary that knows every word: the "reads resources in setup" fixture needs one. */
 const resources: Resources = { dictionary: { id: "all", version: 1, has: () => true } };
