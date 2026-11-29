@@ -321,6 +321,26 @@ docker compose -f apps/node/docker-compose.tunnel.yml --env-file /path/to/tunnel
 `--players` is the number of active players, which the log cannot tell. Retention is whatever
 Docker keeps, so a short log gives rough rates.
 
+**Reading feedback.** What players send from the app's _Send feedback_ screen (problems and ideas,
+alpha A28) is stored in the database's `feedback` table. Read it from a **copy** of the database,
+for example last night's backup, never the live file:
+
+```sh
+pnpm ops:feedback /path/to/backup/app.sqlite                      # everything, oldest first
+pnpm ops:feedback /path/to/backup/app.sqlite --since 2026-11-28T00:00:00Z
+pnpm ops:feedback /path/to/backup/app.sqlite --since <feedback id> --json   # one JSON object a line
+```
+
+It opens the file read-only and writes nothing beside it (it works on a read-only backup
+directory too), so it can neither change nor migrate it, and prints each item's id,
+time, kind (`bug` or `idea`), the screen pattern it was sent from (e.g. `/g/:id`), the app version,
+the browser's user agent, the text, and a **reporter reference**: a short hash that is the same for
+every item one person sends and names no one. It never prints an email address or display name, and
+escapes control and direction-changing characters in the text so a message can't play tricks on
+your terminal. `--since` takes an ISO time, or the id of the last item you have already handled
+(an id it doesn't know is an error). Copy items into your issue tracker without anything that
+identifies the sender; that is what the privacy page tells players.
+
 **Check it** (the acceptance checks for this deployment; the settings they rely on are also tests in CI,
 `apps/node/src/tunnel-compose.test.ts`):
 

@@ -419,6 +419,17 @@ Both count toward "any authenticated write per user" (`LIMIT_WRITES_USER_MINUTE`
 client takes the VAPID public key (`applicationServerKey`) from `GET /api/v1/config`'s
 `vapidPublicKey`, which is absent when the instance sends no pushes (alpha A8).
 
+## Feedback
+
+Alpha A28. Session only (§Token scopes). A signed-in person reports a problem or suggests an idea
+from inside the app (07 §1 `/feedback`); the operator reads what was sent with `pnpm ops:feedback`
+(09 §1.2). No route returns feedback: it is never shown to another user, and the sender gets back
+only its id. People who are signed out use the operator contact on the privacy page instead.
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/api/v1/feedback` | `{ kind, text, screen?, appVersion? }`, strict. `kind`: `"bug"` or `"idea"`. `text`: trimmed, then 1–2,000 characters (UTF-16 code units, as a `textarea`'s `maxlength` counts them), with no control character other than tab and line feed. `screen`: the app's **route pattern** the person came from, never a URL: `/`, or one to four segments each a lowercase word (`a`–`z` and `-`, starting with a letter, at most 24) optionally written as a `:param`, at most 64 characters in all, e.g. `/g/:id` (`^/$\|^(/:?[a-z][a-z-]{0,23}){1,4}$`). The grammar admits no digit, capital, `.`, `%`, `?`, `#`, `@` or scheme, so no id, address, query string or join-link token (06 §6.8) can be stored there. `appVersion`: the client's build identifier, 1–32 of `A`–`Z`, `a`–`z`, `0`–`9`, `.`, `_`, `+`, `-` (the web app sends its service worker's build version, 07 §4). Anything else is `400 BAD_REQUEST`. The server adds the time, the account and the request's `User-Agent` header, cut to its first 256 characters (04 `feedback`). `201 { id }`. `403 ONBOARDING_REQUIRED` while onboarding is incomplete or re-prompted (06 §5). Counts toward the per-user write limit and the feedback limits (08 §4), `429 RATE_LIMITED`; a refused request stores nothing |
+
 ## Email links (unsubscribe)
 
 Every invite and nudge email links to `PUBLIC_URL/api/v1/email/unsubscribe?t=<token>`, and carries the
@@ -472,7 +483,7 @@ token gets `403 INSUFFICIENT_SCOPE`. "Agent" says whether an AI account's token 
 | `POST /api/v1/games/:id/actions`, `…/resign`, `…/seen`, and `…/decline` by a `playing` seat before its first action | session or `play` (for seats the token's user already holds) | yes |
 | `POST /api/v1/games`, `…/start`, `…/cancel`, `…/remove-seat`, `…/join-link` (POST/DELETE), `…/add-player`, `…/rematch`, `GET /api/v1/players/recent` | session or `games:create` (tokens: no email invitees; a `…/rematch` that would accept an invitation also needs `join`) | no |
 | `POST /api/v1/join/lookup`, `POST /api/v1/join`, `…/accept`, `…/leave`, and `…/decline` of a lobby invitation or lobby seat | session or `join` | no |
-| `PATCH /api/v1/me`, `POST /api/v1/me/under-age`, `/api/v1/me/delete/otp`, `DELETE /api/v1/me`, `/api/v1/me/sessions*`, `/api/v1/me/tokens*`, `/api/v1/me/step-up/otp`, `/api/v1/me/agents*`, `/api/v1/auth/logout*`, `/api/v1/blocks*`, `/api/v1/push/*`, `/api/v1/dictionaries*` | session | no |
+| `PATCH /api/v1/me`, `POST /api/v1/me/under-age`, `/api/v1/me/delete/otp`, `DELETE /api/v1/me`, `/api/v1/me/sessions*`, `/api/v1/me/tokens*`, `/api/v1/me/step-up/otp`, `/api/v1/me/agents*`, `/api/v1/auth/logout*`, `/api/v1/blocks*`, `/api/v1/push/*`, `/api/v1/feedback`, `/api/v1/dictionaries*` | session | no |
 | `GET /api/v1/ws` | session (cookie) only; bearer tokens are rejected | no |
 | `/api/v1/admin/*` | an `admin` token only (§Admin API) | no |
 
@@ -521,6 +532,7 @@ administrative task is an endpoint; the `pnpm admin:*` commands are thin clients
 | GET | `/api/v1/admin/email-suppressions` | `?cursor=` | `{ emailId, reason, createdAt }[]` — HMACs only, never addresses |
 | DELETE | `/api/v1/admin/email-suppressions` | `{ email }` | `204`; removes the suppression for that exact address (e.g. a user asked to receive invites again) |
 | GET | `/api/v1/admin/audit` | `?cursor=` | `admin_audit` rows, newest first |
+| GET | `/api/v1/admin/feedback` | `?since=&cursor=` | Feedback (§Feedback, 04 `feedback`), oldest first, with the fields and the pseudonymous reporter reference of `pnpm ops:feedback` (09 §1.2); never an email address or display name. Planned with the rest of the Admin API (M3), for Workers, where there is no database file to read |
 
 ## Errors
 

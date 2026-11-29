@@ -91,6 +91,26 @@ surface beyond config. Commands: `admin:status`, `admin:user:lookup`,
 `admin:user:suspend`, `admin:user:unsuspend`, `admin:user:delete`, `admin:game:cancel`,
 `admin:dict:add`, `admin:dict:delete`, `admin:suppression:remove`, `admin:audit`.
 
+**Reading feedback** (alpha A28). What people send from the app's *Send feedback* screen (05
+§Feedback, 04 `feedback`) is read on Docker with `pnpm ops:feedback <sqlite-file> [--since <ISO
+time | feedback id>] [--json]`, run from a checkout against a **copy** of the database (a backup,
+§4), never the live file. It opens the file read-only and immutable (`node:sqlite` with
+`readOnly`, through a `file:` URL with `immutable=1`), so it writes nothing, not even the `-wal`
+and `-shm` files beside it, and never migrates it (pointed at a live file anyway, it would miss
+writes still in the WAL, and change nothing); a file without the table is an error. It prints each item oldest first: id, time, kind, screen, app version, user
+agent, a pseudonymous reporter reference and the text, or one JSON object per line with `--json`
+for tooling. `--since` keeps the items after a time, or after the item with that id (an unknown id
+is an error, never "everything"). The reporter reference is the first 12 hex characters of
+SHA-256 of `feedback-reporter/v1:` and the user id: stable, so one person's reports can be told
+apart, but neither the user id players see in games nor anything that names them; the command
+never reads an email address or display name. In text output every control, format, line- or
+paragraph-separator and bidi character is escaped as `\u{…}` (tab and line feed in `text` kept),
+so a message can't drive the operator's terminal (08 T32). Turning items into issues in a tracker
+is the operator's own tooling, outside this repository. On Workers, which has no file to read, it
+becomes an Admin API endpoint, `GET /api/v1/admin/feedback` (with a `since` cursor and the same
+fields), when the Admin API arrives with admin tokens in M3; until then a Workers operator reads
+the table with `wrangler d1 execute`.
+
 ### 1.3 Installing games
 
 The installed games are listed in `instance.config.ts` (02 §7.3). To add a third-party game:

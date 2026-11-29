@@ -4,7 +4,8 @@ SQLite dialect (D1 and `node:sqlite`). Defined once in Drizzle (`packages/server
 with generated SQL migrations in `packages/server/migrations/` (`pnpm --filter @your-move/server
 db:generate <name>`, reviewed and committed), applied by `wrangler d1 migrations apply` on
 Cloudflare and by the Node runtime on startup; §Migrations below has the rules. Every table below
-is created by the first migration, before the milestones that use it.
+is created by the first migration, before the milestones that use it, except `feedback`, which
+migration `0003_feedback` adds (alpha A28).
 
 Conventions:
 
@@ -246,6 +247,26 @@ blocks apply (02 §9.2).
 
 Index on `owner_id`.
 
+### `feedback` (alpha A28)
+What signed-in people send from the app's *Send feedback* screen (05 §Feedback, 07 §1): a problem
+report or an idea, for the operator to read and turn into issues in the project's tracker. Written
+only by `POST /api/v1/feedback`; no API route reads it. The operator reads it with
+`pnpm ops:feedback` (09 §1.2), which opens a copy of the database read-only and names the sender
+only by a pseudonymous reference, never their email address or display name (08 T32).
+
+| Column | Type | Notes |
+|---|---|---|
+| id | TEXT PK | |
+| user_id | TEXT NOT NULL FK → users ON DELETE CASCADE | the sender; deleted with their account (§Account deletion step 3) |
+| kind | TEXT NOT NULL | `bug` · `idea` |
+| text | TEXT NOT NULL | what they wrote, as 05 §Feedback accepts it (trimmed, 1–2,000 characters, no control character but tab and line feed) |
+| screen | TEXT NULL | the route **pattern** they came from (e.g. `/g/:id`), never a URL, id or token (05) |
+| app_version | TEXT NULL | the client's build identifier (05; the web app's service-worker build version, 07 §4) |
+| user_agent | TEXT NULL | the request's `User-Agent`, its first 256 characters |
+| created_at | INTEGER NOT NULL | |
+
+Indexes: `feedback(user_id)` (account deletion), `feedback(created_at)` (the export's `--since`).
+
 ### `rate_limits`
 | key | TEXT | e.g. `otp:email:<hash>`, `otp:ip:<hash>`, `invite:user:<id>`, and the fixed keys `all` (instance-wide sends) and `silent` (requests, or typed addresses, that sent or counted nothing; written, never read, 06 §3.2, §6.6, §6.7) |
 | window_start | INTEGER | |
@@ -296,7 +317,8 @@ The schema (`schema.ts`) also makes these choices, which the tables above leave 
   `games.game_version`, `games.status`, `game_players.game_id`, `game_players.state`,
   `game_actions` (`game_id`, `seq`, `seat`, `kind`, `created_at`), `game_resources` (`kind`,
   `resource_id`), `invites` (`game_id`, `inviter_id`, `email_hash`, `expires_at`),
-  `email_suppressions` (`reason`, `created_at`), `blocks.created_at`, `push_subscriptions`
+  `email_suppressions` (`reason`, `created_at`), `blocks.created_at`, `feedback` (`user_id`, `kind`,
+  `text`, `created_at`), `push_subscriptions`
   (`endpoint`, `p256dh`, `auth`, `created_at`), `dictionaries` (`kind`, `word_count`,
   `size_bytes`, `created_at`), `rate_limits` (`window_start`, `count`), `api_tokens.created_at`
   and `expires_at`, `admin_audit.created_at`, `auth_events` (`type`, `created_at`), and every
@@ -307,7 +329,8 @@ The schema (`schema.ts`) also makes these choices, which the tables above leave 
 - **Extra indexes** for sweeps, cascades and lookups: `users(owner_user_id)`,
   `otp_challenges(email, purpose)`, `games(status, game_type)`, `games(created_by)`,
   `past_opponents(user_id, last_finished_at)` and `(other_id)`, `invites` (`game_id`, `inviter_id`,
-  `email_hash`), `blocks(blocked_id)`, `push_subscriptions` (`user_id`, `session_id`),
+  `email_hash`), `blocks(blocked_id)`, `feedback` (`user_id`, `created_at`),
+  `push_subscriptions` (`user_id`, `session_id`),
   `rate_limits(window_start)`, `api_tokens(created_by)`, `admin_audit` (`created_at`,
   `actor_user_id`), `auth_events` (`user_id`, `created_at`).
 - **`auth_events.user_id`** is a foreign key with `ON DELETE SET NULL` (account deletion step 4).
@@ -465,7 +488,8 @@ deleted first, so the account is unusable from the moment deletion starts.
      user, with the same `404` as every other refusal (alpha A18);
    - other `lobby` games: a real `leave` (or decline, if `invited`) transition, so no orphaned
      `joined` seat can auto-start a game.
-3. Delete OTP challenges for the email, blocks and `past_opponents` rows in both directions. Mark the
+3. Delete OTP challenges for the email, blocks and `past_opponents` rows in both directions, and the
+   user's `feedback` rows (alpha A28; the foreign key also cascades when the users row goes). Mark the
    user's uploaded dictionaries deleted (`deleted_at`); the sweep purges their blobs once
    unreferenced.
 4. `auth_events`: write the `account_deleted` event now, while the user row still exists (an
