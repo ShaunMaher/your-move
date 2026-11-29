@@ -191,6 +191,46 @@ describe("POST /api/v1/feedback", () => {
     expect(stored(ada.id)).toHaveLength(10);
   });
 
+  it("takes 200 a day across the instance, alerting once, and refused requests don't use it up (A28-S-2)", async () => {
+    h = createHarness({ ...PROD_ENV, LIMIT_FEEDBACK_GLOBAL_DAY: "3" });
+    const [ada, bea, cy] = [await signUp(h, "Ada"), await signUp(h, "Bea"), await signUp(h, "Cy")];
+    // Ada's sixth in the hour is refused by her own limit and doesn't count toward the cap.
+    expect((await call(h, ada, "POST", "/api/v1/feedback", IDEA)).status).toBe(201);
+    expect((await call(h, bea, "POST", "/api/v1/feedback", IDEA)).status).toBe(201);
+    h.exec("UPDATE rate_limits SET count = 99 WHERE key = ?", `FEEDBACK_USER_HOUR:${ada.id}`);
+    expect((await call(h, ada, "POST", "/api/v1/feedback", IDEA)).status).toBe(429);
+    expect((await call(h, cy, "POST", "/api/v1/feedback", IDEA)).status).toBe(201);
+    const alerts = () =>
+      h.logs.filter((line) => line["alert"] === "FEEDBACK_GLOBAL_DAY").map((line) => line["level"]);
+    expect(alerts()).toEqual([]);
+    const over = await call(h, cy, "POST", "/api/v1/feedback", IDEA);
+    expect(over.status).toBe(429);
+    expect(code(over.body)).toBe("RATE_LIMITED");
+    expect((await call(h, bea, "POST", "/api/v1/feedback", IDEA)).status).toBe(429);
+    expect(alerts()).toEqual(["error"]);
+    expect(h.query("SELECT 1 FROM feedback")).toHaveLength(3);
+  });
+
+  it("answers 401 and stores nothing when the account went between the session check and the insert (A28-P-3)", async () => {
+    h = createHarness(PROD_ENV, {
+      wrapRepos: (repos) => ({ ...repos, feedback: { add: () => Promise.resolve(false) } }),
+    });
+    const ada = await signUp(h, "Ada");
+    const result = await call(h, ada, "POST", "/api/v1/feedback", IDEA);
+    expect(result.status).toBe(401);
+    expect(code(result.body)).toBe("UNAUTHENTICATED");
+  });
+
+  it("refuses a suspended account with 403 SUSPENDED", async () => {
+    h = createHarness();
+    const ada = await signUp(h, "Ada");
+    h.exec("UPDATE users SET suspended_at = 1 WHERE id = ?", ada.id);
+    const result = await call(h, ada, "POST", "/api/v1/feedback", IDEA);
+    expect(result.status).toBe(403);
+    expect(code(result.body)).toBe("SUSPENDED");
+    expect(stored(ada.id)).toEqual([]);
+  });
+
   it("counts toward the per-user write limit", async () => {
     h = createHarness({ ...PROD_ENV, LIMIT_WRITES_USER_MINUTE: "3" });
     // Signing up wrote once already (its PATCH /api/v1/me).

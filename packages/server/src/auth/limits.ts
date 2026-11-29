@@ -69,6 +69,8 @@ const LIMITS = {
   // Feedback sent from the app (alpha A28, 05 §Feedback): per user, a burst and a day.
   FEEDBACK_USER_HOUR: { limit: 5, windowMs: HOUR },
   FEEDBACK_USER_DAY: { limit: 10, windowMs: DAY },
+  // And instance-wide, so many accounts together can't fill the database (review A28-S-2).
+  FEEDBACK_GLOBAL_DAY: { limit: 200, windowMs: DAY },
 } as const satisfies Record<string, LimitRule>;
 
 export type LimitName = keyof typeof LIMITS;
