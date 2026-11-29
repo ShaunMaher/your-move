@@ -83,6 +83,7 @@ describe("GET /api/v1/openapi.json", () => {
       "/api/v1/blocks/{userId}",
       "/api/v1/catalog",
       "/api/v1/config",
+      "/api/v1/feedback",
       "/api/v1/games",
       "/api/v1/games/types/{type}/rules",
       "/api/v1/games/{id}",

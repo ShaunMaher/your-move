@@ -19,13 +19,14 @@ are no app-only endpoints.
 |---|---|
 | `/signin` | Email entry → code entry (same screen, two steps) |
 | `/welcome` | Onboarding (only when `needsOnboarding`, 06 §5 — for a new account, or a re-prompt after a `MIN_AGE` rise, which shows only the age step): display name with the "don't use your full name" warning, the age confirmation, and an explicit "I'm under `MIN_AGE`" choice (shows the parent/carer message; deletes a new account, but for a re-prompted account only signs out this session). The re-prompt is addressed to the account holder. A step already done is not asked again: the name step shows only while `displayName` is null, the age step while `ageAttested` is false (alpha A21) |
-| `/` | Game list across all game types (each row: game icon, players, `summary`, last action): *Your turn* · *Invitations* (accept/decline/block) · *Waiting* (their turn, lobbies) · *Finished* (collapsed, with the end reason) · *Hidden invitations* (collapsed, no badge, fetched separately with `?invitations=hidden`, 06 §6.7); "New game" button |
+| `/` | Game list across all game types (each row: game icon, players, `summary`, last action): *Your turn* · *Invitations* (accept/decline/block) · *Waiting* (their turn, lobbies) · *Finished* (collapsed, with the end reason) · *Hidden invitations* (collapsed, no badge, fetched separately with `?invitations=hidden`, 06 §6.7); "New game" button; a "Send feedback" link at the bottom (alpha A28) |
 | `/new` | New game flow (§1.1) |
 | `/g/:id` | Lobby (status `lobby`: seats and their states, turn timeout, seat order, word list and other resources; rows never joined show the creator the typed address (or the picked past opponent's name) only while invited, and otherwise only their state ("Invited", "Declined", "Removed"), which is all everyone else ever sees; for the creator: join-link share sheet (making a new link or turning it off while one works is confirmed first), Remove per seat, a status of how many of the seats have joined, Start/Cancel; for an invitation: Accept/Decline/Block; for others: Leave) or the game frame + module `Board`. The history drawer pages through `GET /api/v1/games/:id/history`. The finished screen shows ranks (or "Declined — no result") and, for the creator, "Add <name> to your players?" for each person in the envelope's `canAddPlayers` (02 §4, alpha A19), with **Add** (`POST /api/v1/games/:id/add-player`; on `204` the question gives way to "Added <name> to your players.", the same whether or not a block stopped the pair, since that `204` is silent, and the screen refetches) and **Not now** (hides the question on this screen only: it comes back on the next visit, or when Rematch is refused for want of the people listed). While anyone is still asked on this screen (neither added nor hidden by Not now) and the button reads "Rematch", a line under it says what a rematch needs ("To rematch, first add <names> to your players."); after Not now it says nothing of the kind. Rematch refused with `INVALID_INVITEES` while anyone listed is still to add then says "Add them to your players first, then press Rematch again." instead of the general text below, and asks again. For a player who isn't the creator, `INVALID_INVITEES` says "You can't start this rematch yet. Ask <creator> to start it, or to add you to their players." (the creator's name from `players`; "the game's creator" without one): they may have joined by link and not been added, and only the creator can add them (06 §6.11). Beside "Back to games", a finished game (status `finished` only) shows one rematch button from the envelope's `rematch` (05): "Rematch" while it is null (also once a rematch ended unplayed, which may be replaced), "Accept rematch" when you hold an invitation in it, "Go to rematch" when you've joined it, and none when you're in it no longer (alpha A15). Each calls `POST /api/v1/games/:id/rematch` (it is disabled while the call runs, reading "Starting rematch…", "Joining rematch…" or "Opening rematch…" respectively) and opens the game it answers; a refusal is shown under the buttons: the limits with the new-game flow's texts (§1.1), and the rest with texts of their own, since there is no form to go back to ("Someone from this game can't be added any more. Start a new game with the people you can play." for the creator; "This game's options aren't available to you. Start a new game instead."; `REMATCH_UNAVAILABLE`: "Too few players from this game are left to play it again."). After a `404` or `409` the screen refetches the finished game, so the button matches what the server now says |
 | `/join#<token>` | Join-link landing page: game type, options (the word list; a module options summary is future work), turn timeout, turn order, creator and joined players; an explicit "Join" button, or for someone already in the game "You're in this game" with Open (the lookup's `youAreIn`), and "Not now", which forgets the link. On load it reads the fragment and replaces the URL with plain `/join` (`history.replaceState`). Signed-out visitors sign in first (and someone signed in who hasn't finished onboarding onboards first); the path and fragment are kept in `sessionStorage` (same-origin `/join` only), restored afterwards, and cleared after a join or a `404` (06 §6.8): the fragment in an entry of its own, which only a well-formed `/join#<token>` fills, while the sign-in screens' return path is plain `/join`, so the token never returns to the address bar or the history; the entry also goes when the session ends in the tab. Never joins automatically. Shows the AI-assistance setting and, before Join, that the game waits for its creator to start it |
-| `/settings` | Display name, **who can add me to games** (06 §6.2), notifications toggle, email nudges, devices/sessions, sign out, sign out everywhere (with "also revoke all API tokens", checked by default), blocked players, delete account, about/licence/source link |
+| `/settings` | Display name, **who can add me to games** (06 §6.2), notifications toggle, email nudges, devices/sessions, sign out, sign out everywhere (with "also revoke all API tokens", checked by default), blocked players, delete account, send feedback (alpha A28), about/licence/source link |
+| `/feedback` | **Send feedback** (alpha A28, 05 §Feedback): below |
 | `/settings/api` | **API tokens** (06 §8): list (name, scopes, acts as, created, expires, last used), create (name, scopes — `read` + `play` pre-selected, `games:create` and `join` behind an "advanced" toggle that explains an assistant never needs them; expiry; acting as me or one of my AI accounts; asks for a `token_create` step-up code; shows the token **once** with a copy button and a warning), revoke. Admin tokens aren't created here: admins use the same screen's separate "Admin token" form (exclusive scope, ≤ 30 days, its own step-up code). **AI accounts** (02 §9.2): create (display name), rename, delete, see their games. Links to the OpenAPI document (`/api/v1/openapi.json`) and the MCP guide |
-| `/privacy` | Privacy page (08 §5), operator contact from config; says the service is for people aged `MIN_AGE`+ and that children play through a parent's account, and that the email provider keeps copies of sent emails (sign-in codes, invitations) and for how long (operator-configured text, `PRIVACY_RETENTION`, 09 §1). Readable by anyone: signed out, during onboarding and signed in, without changing the remembered return path; linked from the sign-in screen's email step (the code step would lose the typed address), onboarding (which keeps the typed name) and Settings; its Back goes to sign-in, onboarding or home, whichever the person is at, never through `/` (alpha A21, review P-1, P-8). Turnstile is disclosed there once its enforcement ships; until then startup refuses its keys and the page doesn't mention it (review P-6) |
+| `/privacy` | Privacy page (08 §5), operator contact from config; says the service is for people aged `MIN_AGE`+ and that children play through a parent's account, and that the email provider keeps copies of sent emails (sign-in codes, invitations) and for how long (operator-configured text, `PRIVACY_RETENTION`, 09 §1); what feedback keeps (what you write, your account, the app version, the screen you came from, your browser's user agent), why, that it is kept until the account is deleted, and that the operator may copy it, without your name or email address, into an issue tracker only the people who run the instance can read, where those copies outlive the account (alpha A28, review S-3). Readable by anyone: signed out, during onboarding and signed in, without changing the remembered return path; linked from the sign-in screen's email step (the code step would lose the typed address), onboarding (which keeps the typed name) and Settings; its Back goes to sign-in, onboarding or home, whichever the person is at, never through `/` (alpha A21, review P-1, P-8). Turnstile is disclosed there once its enforcement ships; until then startup refuses its keys and the page doesn't mention it (review P-6) |
 | `/settings/word-lists` | My uploaded word lists: upload (file picker → name, language, rights checkbox → progress), list with "in use by N games", delete |
 | `/help/word-lists` | "Where can I get a word list?" (words §9.5): official sources only, licence reminder, accepted file format |
 | `/install` | Short illustrated "Add to Home Screen" guide (shown as a dismissible banner on iOS Safari when not standalone) |
@@ -60,6 +61,41 @@ list, says "Unblocked <name>." in a status line and moves focus to the section's
 blocks it says "You haven't blocked anyone.". Nothing a blocked person sees ever mentions a block.
 Blocking from a finished game's players is not offered yet: the finished screen has no per-player
 menu (backlog).
+
+**Feedback** (alpha A28, 05 §Feedback). `/feedback` is a signed-in, onboarded screen (a
+signed-out visit is remembered and restored like any other) titled "Send feedback", for reporting
+problems and suggesting ideas to the operator. Under its heading it says "Tell the people who run
+<APP_NAME> about a problem, or an idea to make it better." It has:
+
+- a radio group, legend "What is it about?", with "Something's not working" (`kind: "bug"`) and
+  "An idea" (`kind: "idea"`); nothing is chosen at first unless the screen was opened from a game
+  (below);
+- a `textarea` labelled "Your message", `maxlength` 2,000, with a count under it that follows the
+  typing ("120 of 2,000 characters", tied to the field with `aria-describedby`, not a live region,
+  so a screen reader isn't interrupted at every key);
+- above the Send button, the line "We'll also send the app version, the screen you came from and
+  your browser and device type." (the server keeps the browser's user agent, 05);
+- **Send**, disabled while sending ("Sending…"). Without a choice or with only spaces it says so in
+  the form's problem line ("Choose what it's about." / "Write something first.") and sends nothing.
+  A refusal is shown in the same line, in the app's usual words (offline: "You seem to be offline.
+  Check your connection and try again."; `429`: "You've sent a lot of feedback recently. Please
+  try again later."; `400`: "Your message couldn't be sent as it is. Remove any unusual characters
+  and try again."; anything else: "Something went wrong. Please try again."), and what was
+  written stays; a `401` ends the session as everywhere else.
+- On `201` the form gives way to a status line, "Thanks — sent.", which takes focus, and "Send more
+  feedback", which shows an empty form again (focus to the heading). The way back is the
+  screen's bar link, the only one (review A28-P-4): "Back" to where the person came from (the
+  browser's history, when the screen was reached inside the app) or "Back to games" (`/`)
+  otherwise.
+
+Entry points: the game list's "Send feedback" link (below the list), a "Feedback" section in
+Settings with the same link, and **Report a problem** in a game's menu (the frame's Menu dialog), which opens the screen
+with "Something's not working" already chosen, since that is where problems are noticed. The
+screen the person came from goes with them as its **route pattern** (`/`, `/settings`, `/g/:id`),
+in the history entry's state (`history.state`), never in the URL, so no game id, query or join-link
+token is sent; a screen reached by typing its address sends no `screen`. `appVersion` is the
+service worker's build version (§4), asked of the worker controlling the page; without one (a
+development build, or no worker in control yet) none is sent.
 
 There is no admin UI in v1; operators use the Admin API and its command-line client (09 §1.2).
 
@@ -339,6 +375,11 @@ contradict, and Play still goes through `submit`, where the server remains autho
   - Precache the app shell (`/`) and every file the build emitted except source maps. The build
     hashes the content of each precached file (the HTML and the public files too) into the cache
     name, so a change to any of them is a new version.
+  - **Build version** (alpha A28): the worker answers the page's message `"VERSION"`, sent with a
+    `MessagePort`, by posting `BUILD.version` (the 12 hex characters of that hash) on the port; it
+    answers nothing else that way. The page asks only the worker that controls it, which is the one
+    whose cache it was loaded from, and waits at most a second; feedback sends the answer as
+    `appVersion` (§1).
   - Hashed assets: cache first, else the network. The worker adds nothing to its own cache at
     runtime. The **word-list cache** (`dictionaries-v1`, the 3 most recently *added* lists, in the
     order Cache Storage keeps its keys; the lists of the game being opened are never evicted for

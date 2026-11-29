@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { type ClientConfig, type Me, loadConfig, loadSession } from "./auth-api.js";
 import { applyAppName } from "./document-meta.js";
+import { FEEDBACK_PATH } from "./feedback-entry.js";
 import { InstallBanner } from "./InstallBanner.js";
 import { dropPushSubscription, resyncPush } from "./push.js";
 import {
@@ -12,6 +13,7 @@ import {
   rememberReturnPath,
 } from "./return-path.js";
 import { navigate, usePath } from "./router.js";
+import { Feedback } from "./screens/Feedback.js";
 import { Game } from "./screens/Game.js";
 import { Home } from "./screens/Home.js";
 import { Install } from "./screens/Install.js";
@@ -327,6 +329,8 @@ export function App({ api }: AppProps) {
   } else if (place === "/join") {
     // A join link's landing page; signed out, the sign-in screens come first and return here.
     screen = <Join api={api} appName={boot.config.appName} onSessionLost={sessionLost} />;
+  } else if (place === FEEDBACK_PATH) {
+    screen = <Feedback api={api} appName={boot.config.appName} onSessionLost={sessionLost} />;
   } else if (place === "/install") {
     screen = <Install appName={boot.config.appName} />;
   } else if (place === "/settings") {

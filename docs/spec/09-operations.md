@@ -37,7 +37,7 @@ equal.
 | `PORT` | no | `8080` | Node only |
 | `DATABASE_PATH` | Node | `/data/app.sqlite` | An absolute file path; `:memory:` and relative paths are refused outside local-dev mode. The file is created 0600 in a 0700 directory, with its single-instance lock beside it (`<DATABASE_PATH>.lock`, 03 §5.3). An existing directory keeps its mode, and startup logs a warning if group or others have any permission on it |
 | `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET` | no | | Enables Turnstile on OTP request (manually or via the circuit breaker). On Cloudflare the web build also needs `TURNSTILE_ENABLED=true` for the static CSP (03 §9). Not built yet: setting either refuses to start (10, M4) |
-| `LIMIT_*` | no | see 08 §4 | Overrides for rate limits / instance-wide caps, as positive whole numbers. Each `LIMIT_<NAME>` is listed here; an unknown name refuses to start. Sign-in (M2): `LIMIT_OTP_REQUEST_EMAIL_HOUR` (5), `LIMIT_OTP_REQUEST_EMAIL_DAY` (10), `LIMIT_OTP_REQUEST_IP_HOUR` (20), `LIMIT_OTP_VERIFY_FAIL_EMAIL_HOUR` (10), `LIMIT_OTP_VERIFY_IP_HOUR` (50), `LIMIT_OTP_EMAIL_GLOBAL_HOUR` (200), `LIMIT_OTP_EMAIL_GLOBAL_DAY` (500), `LIMIT_OTP_VERIFY_FAIL_GLOBAL_HOUR` (500), `LIMIT_NEW_ACCOUNTS_IP_DAY` (10), `LIMIT_DISPLAY_NAME_CHANGES_30D` (3), `LIMIT_STEP_UP_USER_HOUR` (5), `LIMIT_STEP_UP_USER_DAY` (10). Games (alpha A2): `LIMIT_WRITES_USER_MINUTE` (300, every game write), `LIMIT_MOVES_USER_MINUTE` (120), `LIMIT_PREVIEWS_USER_MINUTE` (300), `LIMIT_GAMES_CREATED_USER_DAY` (30), `LIMIT_GAMES_CREATED_PAIR_DAY` (5), `LIMIT_EMAIL_INVITEES_USER_HOUR` (5), `LIMIT_EMAIL_INVITEES_USER_DAY` (10), and the inbound invitation cap `LIMIT_INVITATIONS_RECEIVED_PAIR_DAY` (1, per target and creator) and `LIMIT_INVITATIONS_RECEIVED_DAY` (3, per target). Email nudges (alpha A6): `LIMIT_NUDGE_EMAILS_PER_DAY` (150, instance-wide) and `LIMIT_NUDGE_EMAILS_PER_USER_PER_DAY` (10, per recipient). Invite emails (alpha A17): `LIMIT_INVITE_EMAILS_INVITER_DAY` (5), `LIMIT_INVITE_EMAILS_INVITER_30D` (20), `LIMIT_INVITE_EMAILS_NEW_INVITER_DAY` (2, an account younger than 7 days that hasn't completed a game, 06 §6.6), `LIMIT_INVITE_EMAILS_TARGET_30D` (3, per address) and `LIMIT_INVITE_EMAILS_GLOBAL_DAY` (100, instance-wide). Join links (alpha A18): `LIMIT_JOIN_LINK_USER_HOUR` (30, lookups and joins per user), `LIMIT_JOIN_LINK_IP_HOUR` (60, lookups and joins per IP bucket) and `LIMIT_JOIN_LINKS_CREATED_USER_DAY` (20, creations and rotations per user). IP limits scale 4× and 10× for the wider IPv6 buckets (08 §4.1). The three instance-wide email day caps (`LIMIT_OTP_EMAIL_GLOBAL_DAY`, `LIMIT_INVITE_EMAILS_GLOBAL_DAY`, `LIMIT_NUDGE_EMAILS_PER_DAY`) must fit `EMAIL_DAILY_QUOTA` (08 §4.2). Also `LIMIT_DICT_TOTAL_BYTES` (below). Later milestones add the rest of 08 §4 |
+| `LIMIT_*` | no | see 08 §4 | Overrides for rate limits / instance-wide caps, as positive whole numbers. Each `LIMIT_<NAME>` is listed here; an unknown name refuses to start. Sign-in (M2): `LIMIT_OTP_REQUEST_EMAIL_HOUR` (5), `LIMIT_OTP_REQUEST_EMAIL_DAY` (10), `LIMIT_OTP_REQUEST_IP_HOUR` (20), `LIMIT_OTP_VERIFY_FAIL_EMAIL_HOUR` (10), `LIMIT_OTP_VERIFY_IP_HOUR` (50), `LIMIT_OTP_EMAIL_GLOBAL_HOUR` (200), `LIMIT_OTP_EMAIL_GLOBAL_DAY` (500), `LIMIT_OTP_VERIFY_FAIL_GLOBAL_HOUR` (500), `LIMIT_NEW_ACCOUNTS_IP_DAY` (10), `LIMIT_DISPLAY_NAME_CHANGES_30D` (3), `LIMIT_STEP_UP_USER_HOUR` (5), `LIMIT_STEP_UP_USER_DAY` (10). Games (alpha A2): `LIMIT_WRITES_USER_MINUTE` (300, every game write), `LIMIT_MOVES_USER_MINUTE` (120), `LIMIT_PREVIEWS_USER_MINUTE` (300), `LIMIT_GAMES_CREATED_USER_DAY` (30), `LIMIT_GAMES_CREATED_PAIR_DAY` (5), `LIMIT_EMAIL_INVITEES_USER_HOUR` (5), `LIMIT_EMAIL_INVITEES_USER_DAY` (10), and the inbound invitation cap `LIMIT_INVITATIONS_RECEIVED_PAIR_DAY` (1, per target and creator) and `LIMIT_INVITATIONS_RECEIVED_DAY` (3, per target). Email nudges (alpha A6): `LIMIT_NUDGE_EMAILS_PER_DAY` (150, instance-wide) and `LIMIT_NUDGE_EMAILS_PER_USER_PER_DAY` (10, per recipient). Invite emails (alpha A17): `LIMIT_INVITE_EMAILS_INVITER_DAY` (5), `LIMIT_INVITE_EMAILS_INVITER_30D` (20), `LIMIT_INVITE_EMAILS_NEW_INVITER_DAY` (2, an account younger than 7 days that hasn't completed a game, 06 §6.6), `LIMIT_INVITE_EMAILS_TARGET_30D` (3, per address) and `LIMIT_INVITE_EMAILS_GLOBAL_DAY` (100, instance-wide). Join links (alpha A18): `LIMIT_JOIN_LINK_USER_HOUR` (30, lookups and joins per user), `LIMIT_JOIN_LINK_IP_HOUR` (60, lookups and joins per IP bucket) and `LIMIT_JOIN_LINKS_CREATED_USER_DAY` (20, creations and rotations per user). Feedback (alpha A28): `LIMIT_FEEDBACK_USER_HOUR` (5), `LIMIT_FEEDBACK_USER_DAY` (10) and `LIMIT_FEEDBACK_GLOBAL_DAY` (200, instance-wide). IP limits scale 4× and 10× for the wider IPv6 buckets (08 §4.1). The three instance-wide email day caps (`LIMIT_OTP_EMAIL_GLOBAL_DAY`, `LIMIT_INVITE_EMAILS_GLOBAL_DAY`, `LIMIT_NUDGE_EMAILS_PER_DAY`) must fit `EMAIL_DAILY_QUOTA` (08 §4.2). Also `LIMIT_DICT_TOTAL_BYTES` (below). Later milestones add the rest of 08 §4 |
 | `ENABLED_GAMES` | no | every installed package not marked `enabled: false` in `instance.config.ts` | Comma-separated game types offered for **new** games (02 §7.3). Must name installed types only (refuse to start otherwise). Type ids match `^[a-z][a-z0-9]{1,31}$` |
 | `ADMIN_EMAILS` | no | (none) | Comma-separated addresses of admins (05 §Admin API). Matched against the normalised email of the human an admin token belongs to, on every admin request (admin access is by admin token only); an empty list disables the Admin API |
 | `ALLOW_ORPHAN_GAMES` | no | (none) | Node only: the 12-character digest the refusal to start printed for the `lobby`/`active` games of removed game types or rules versions; it accepts orphaning exactly that set (02 §7.3) and matches no other. Otherwise the server refuses to start while any exist |
@@ -90,6 +90,46 @@ Admin API and these commands arrive with API tokens in M3 (10); before that, M2 
 surface beyond config. Commands: `admin:status`, `admin:user:lookup`,
 `admin:user:suspend`, `admin:user:unsuspend`, `admin:user:delete`, `admin:game:cancel`,
 `admin:dict:add`, `admin:dict:delete`, `admin:suppression:remove`, `admin:audit`.
+
+**Reading feedback** (alpha A28). What people send from the app's *Send feedback* screen (05
+§Feedback, 04 `feedback`) is read on Docker with `pnpm ops:feedback <sqlite-file>
+--reporter-key-file <path> [--since <ISO time | feedback id>] [--json]`, run from a checkout
+against a **fresh copy** of the database, taken just before with SQLite's backup API (`sqlite3
+app.sqlite ".backup copy.sqlite"`, or `VACUUM INTO 'copy.sqlite'`), never the live file and never
+an old backup: an old one can bring back feedback whose sender has since deleted their account
+(review A28-S-4). It opens the file read-only and immutable (`node:sqlite` with `readOnly`,
+through a `file:` URL with `immutable=1`), so it writes nothing, not even the `-wal` and `-shm`
+files beside it, and never migrates it; a file without the table is an error. A non-empty `-wal`
+file beside the copy (a copy made by copying files rather than through the backup API) holds
+writes the immutable open doesn't read, so the command warns on stderr and carries on (review
+A28-P-2). It prints each item oldest first: id, time, kind, screen, app version, user agent, a
+reporter reference and the text, or one JSON object per line with `--json` for tooling.
+`--since` keeps the items from a time on (an ISO date, or a date and time with its zone), or
+after the item with that id (an unknown id is an error, never "everything").
+
+The **reporter reference** is the first 12 hex characters of HMAC-SHA256, under the operator's
+**reporter key**, of `feedback-reporter/v1:` and the user id (review A28-P-1, S-1). It is stable
+for one key, so one person's reports can be grouped, and pseudonymous to anyone without the key:
+user ids are visible to the people someone plays with (game envelopes, 05), so an unkeyed hash
+would let anyone who reads the tracker and plays tie a report to a player. The key is the
+operator's alone, kept outside the repository and the deployment (the server never needs it):
+a file holding base64 of at least 32 random bytes (`openssl rand -base64 32 > reporter.key`,
+then `chmod 600 reporter.key`), passed as `--reporter-key-file` or `FEEDBACK_REPORTER_KEY_FILE`.
+The command refuses to run without it, with a key that decodes to fewer than 32 bytes or isn't
+base64, or with a file that group or others may read or write. Keep the key for as long as
+references in the tracker should keep matching new ones; a new key starts new references. The
+command never reads an email address or display name. In text output every control, format,
+line- or paragraph-separator and bidi character is escaped as `\u{…}` (tab and line feed in
+`text` kept, and a zero-width joiner only between two emoji), as is every combining mark in a run
+of more than three, and a backslash is doubled; `--json` writes the same characters (every
+joiner included) as JSON `\u` escapes. So a message can't drive or disguise itself on the
+operator's terminal (08 T32, review A28-S-5). Turning items into issues in a tracker is the
+operator's own tooling, outside this repository. On Workers, which has no file to read, it
+becomes an Admin API endpoint, `GET /api/v1/admin/feedback` (with a `since` cursor and the same
+fields), when the Admin API arrives with admin tokens in M3; its reporter references must be
+keyed the same way with a key only the operator holds, never one derived from `APP_SECRET` or
+stored with the data. Until then a Workers operator reads the table with `wrangler d1 execute`
+and keys references by hand.
 
 ### 1.3 Installing games
 
@@ -271,6 +311,9 @@ that work on both runtimes, plus SMTP for Node only.
     runs out of statements leaves only some lobby effects unwritten, which the lobby's next Start or
     Accept writes (02 §4 step 1) and a repeat of the block retries, idempotently. Node changes up
     to 50 lobbies per call.
+- `POST /api/v1/feedback` (alpha A28): about 10 statements (the session, 1, and its refresh when
+  due, 1; the sender's three limits in one batch, 6; the instance-wide cap in a batch of its own,
+  2, run only once the sender's limits passed; the insert, 1), inside the Free plan's 50.
 - Web Push (alpha A8) runs in the `waitUntil` of the request whose transition it reports: one
   subrequest per subscription, at most 40 per transition (inside the Free plan's 50 subrequests
   per invocation), and four D1 statements however many devices (the subscriptions, the names,

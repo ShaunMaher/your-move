@@ -238,6 +238,37 @@ export function contractSuite(name: string, target: () => Target): void {
       expect((played.data?.record as { type: string }).type).toBe("play");
     });
 
+    it("POST /api/v1/feedback stores an onboarded player's feedback (05 §Feedback, alpha A28)", async () => {
+      const repos = await target().repos();
+      const now = Date.now();
+      const id = crypto.randomUUID();
+      const email = normaliseAddress(`contract-${id}@example.org`);
+      if (email === null) throw new Error("not an address");
+      await repos.users.createOrGetByEmail({
+        id,
+        email,
+        displayName: "Ada",
+        onboardedAt: now,
+        ageAttestedAt: now,
+        ageAttestedMinAge: 13,
+        createdAt: now,
+        updatedAt: now,
+      });
+      const token = await createSession(repos, id, now, undefined);
+      const headers = { Cookie: `__Host-sid=${token}`, Origin: CONTRACT_ORIGIN };
+      const sent = await client().POST("/api/v1/feedback", {
+        body: { kind: "idea", text: "More games, please.", screen: "/" },
+        headers,
+      });
+      expect(sent.response.status).toBe(201);
+      expect(sent.data?.id).toMatch(/^[0-9a-f-]{36}$/u);
+      const refused = await client().POST("/api/v1/feedback", {
+        body: { kind: "idea", text: "x", screen: "/new?type=words" },
+        headers,
+      });
+      expect(refused.response.status).toBe(400);
+    });
+
     it("GET /api/v1/openapi.json serves the committed document", async () => {
       const response = await raw("/api/v1/openapi.json");
       expect(response.status).toBe(200);

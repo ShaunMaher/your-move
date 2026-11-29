@@ -38,6 +38,7 @@ export {
   type ErrorCode,
   type ErrorResponse,
 } from "./errors.js";
+export { FeedbackBodySchema, FeedbackCreatedSchema, sendFeedbackRoute } from "./feedback.js";
 export {
   acceptInvitationRoute,
   ActionResultSchema,

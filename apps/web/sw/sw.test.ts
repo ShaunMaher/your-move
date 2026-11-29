@@ -165,6 +165,19 @@ describe("message", () => {
     worker.listeners.get("message")?.({ data: "SKIP_WAITING" });
     expect(worker.self.skipWaiting).toHaveBeenCalledOnce();
   });
+
+  it("answers VERSION with the build's version on the port it came with, and nothing else (alpha A28)", () => {
+    const worker = load();
+    const port = { postMessage: vi.fn() };
+    worker.listeners.get("message")?.({ data: "VERSION", ports: [port] });
+    expect(port.postMessage).toHaveBeenCalledExactlyOnceWith("abc");
+    // Without a port there is nowhere to answer; another message gets no answer on its port.
+    worker.listeners.get("message")?.({ data: "VERSION", ports: [] });
+    worker.listeners.get("message")?.({ data: "VERSIONS", ports: [port] });
+    worker.listeners.get("message")?.({ data: "SKIP_WAITING", ports: [port] });
+    expect(port.postMessage).toHaveBeenCalledOnce();
+    expect(worker.self.skipWaiting).toHaveBeenCalledOnce();
+  });
 });
 
 describe("fetch ignores what is not the shell's", () => {

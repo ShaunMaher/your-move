@@ -23,6 +23,7 @@ const TABLES = [
   "blocks",
   "dictionaries",
   "email_suppressions",
+  "feedback",
   "game_actions",
   "game_players",
   "game_resources",
