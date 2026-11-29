@@ -28,7 +28,12 @@ import { type Harness, HOUR, MINUTE } from "./test-harness.js";
 const DICTIONARIES = new URL("../../../packages/dictionary/generated/served", import.meta.url)
   .pathname;
 
-/** The budget for the one test that plays a full game (11 §4: sized deliberately, not retried). */
+/**
+ * The budget for the tests that play a full game or a long route scenario over a real SQLite file
+ * (11 §4: sized deliberately, not retried). Each takes under 1 s unloaded, and one of the scenario
+ * tests took 5.2 s on the shared CI runner under load (MR !22 pipeline 82969), past Vitest's 5 s
+ * default.
+ */
 const FULL_GAME_TIMEOUT_MS = 30_000;
 
 let h: Harness;
@@ -940,208 +945,226 @@ describe("route-wide secrecy (04 invariant 4)", () => {
     },
   );
 
-  it("an email invite claimed at onboarding (alpha A17): the lobby before and after, then the game", async () => {
-    const a = await signUp(h, "Ada");
-    const stranger = await signUp(h, "Stranger");
-    // An address with no account yet: an email-invite seat, its typed address the creator's only.
-    const address = `newcomer-${crypto.randomUUID().slice(0, 8)}@example.org`;
-    const game = await created(a, { gameType: "example", invitees: [{ email: address }] });
-    await readEverything(game, [a], stranger);
-    const before = await reads(game, a);
+  it(
+    "an email invite claimed at onboarding (alpha A17): the lobby before and after, then the game",
+    { timeout: FULL_GAME_TIMEOUT_MS },
+    async () => {
+      const a = await signUp(h, "Ada");
+      const stranger = await signUp(h, "Stranger");
+      // An address with no account yet: an email-invite seat, its typed address the creator's only.
+      const address = `newcomer-${crypto.randomUUID().slice(0, 8)}@example.org`;
+      const game = await created(a, { gameType: "example", invitees: [{ email: address }] });
+      await readEverything(game, [a], stranger);
+      const before = await reads(game, a);
 
-    // Onboarding with that address claims the seat; nothing the creator reads changes (02 §4).
-    const newcomer = await signUp(h, "Newcomer", address);
-    const players = [a, newcomer];
-    expect(await reads(game, a)).toEqual(before);
-    await readEverything(game, players, stranger);
-    expect((await hit(newcomer, "GET", "/api/v1/games/:id", { id: game })).json.game?.status).toBe(
-      "lobby",
-    );
-
-    // Accepting starts it; every read of the game is checked and perturbed as it is played.
-    expect((await transition(game, newcomer, "accept")).json.game?.status).toBe("active");
-    for (let step = 0; step < 3 && stored(game).status === "active"; step++) {
+      // Onboarding with that address claims the seat; nothing the creator reads changes (02 §4).
+      const newcomer = await signUp(h, "Newcomer", address);
+      const players = [a, newcomer];
+      expect(await reads(game, a)).toEqual(before);
       await readEverything(game, players, stranger);
-      expect(await unchangedByHiddenState(game, players)).toBe(2);
-      const now = (await hit(a, "GET", "/api/v1/games/:id", { id: game })).json;
-      const seat = now.game?.toAct[0];
-      const player = playerAt(now, seat, players);
-      const { view } = (await hit(player, "GET", "/api/v1/games/:id", { id: game })).json;
-      const card = (view as ExampleView).seats[seat ?? 0]?.hand?.[0];
-      const moved = await hit(
-        player,
-        "POST",
-        "/api/v1/games/:id/actions",
-        { id: game },
-        { expectedVersion: now.game?.version, action: { card } },
-      );
-      expect(moved.status, moved.text).toBe(200);
-    }
-    await readEverything(game, players, stranger);
-  });
+      expect(
+        (await hit(newcomer, "GET", "/api/v1/games/:id", { id: game })).json.game?.status,
+      ).toBe("lobby");
 
-  it("an email invite claimed in a three-seat lobby: another joined member reads the same before and after (review A17-S-10)", async () => {
-    const [a, b] = [await signUp(h, "Ada"), await signUp(h, "Bo")];
-    const stranger = await signUp(h, "Stranger");
-    const address = `newcomer-${crypto.randomUUID().slice(0, 8)}@example.org`;
-    const game = await created(a, {
-      gameType: "example",
-      seats: 3,
-      invitees: [{ email: b.email }, { email: address }],
-    });
-    expect((await transition(game, b, "accept")).json.game?.status).toBe("lobby");
-    const before = { a: await reads(game, a), b: await reads(game, b) };
+      // Accepting starts it; every read of the game is checked and perturbed as it is played.
+      expect((await transition(game, newcomer, "accept")).json.game?.status).toBe("active");
+      for (let step = 0; step < 3 && stored(game).status === "active"; step++) {
+        await readEverything(game, players, stranger);
+        expect(await unchangedByHiddenState(game, players)).toBe(2);
+        const now = (await hit(a, "GET", "/api/v1/games/:id", { id: game })).json;
+        const seat = now.game?.toAct[0];
+        const player = playerAt(now, seat, players);
+        const { view } = (await hit(player, "GET", "/api/v1/games/:id", { id: game })).json;
+        const card = (view as ExampleView).seats[seat ?? 0]?.hand?.[0];
+        const moved = await hit(
+          player,
+          "POST",
+          "/api/v1/games/:id/actions",
+          { id: game },
+          { expectedVersion: now.game?.version, action: { card } },
+        );
+        expect(moved.status, moved.text).toBe(200);
+      }
+      await readEverything(game, players, stranger);
+    },
+  );
 
-    const newcomer = await signUp(h, "Newcomer", address);
-    expect(await reads(game, a)).toEqual(before.a);
-    expect(await reads(game, b)).toEqual(before.b);
-    await readEverything(game, [a, b, newcomer], stranger);
-
-    // Accepting fills the last seat and starts the game; every read is checked and perturbed.
-    expect((await transition(game, newcomer, "accept")).json.game?.status).toBe("active");
-    await readEverything(game, [a, b, newcomer], stranger);
-    expect(await unchangedByHiddenState(game, [a, b, newcomer])).toBe(3);
-  });
-
-  it("a join link (alpha A18): the lookup, joins, a rotation, a removal and a revoke, then the game", async () => {
-    const a = await signUp(h, "Ada");
-    const [b, c] = [await signUp(h, "Bo"), await signUp(h, "Cy")];
-    const stranger = await signUp(h, "Stranger");
-    const address = `typed-${crypto.randomUUID().slice(0, 8)}@example.org`;
-    const made = await hit(
-      a,
-      "POST",
-      "/api/v1/games",
-      {},
-      {
+  it(
+    "an email invite claimed in a three-seat lobby: another joined member reads the same before and after (review A17-S-10)",
+    { timeout: FULL_GAME_TIMEOUT_MS },
+    async () => {
+      const [a, b] = [await signUp(h, "Ada"), await signUp(h, "Bo")];
+      const stranger = await signUp(h, "Stranger");
+      const address = `newcomer-${crypto.randomUUID().slice(0, 8)}@example.org`;
+      const game = await created(a, {
         gameType: "example",
         seats: 3,
-        invitees: [{ email: address }],
-        joinLink: true,
-      },
-    );
-    expect(made.status, made.text).toBe(201);
-    const game = made.json.game?.id ?? "";
-    gamesInPlay.push(game);
-    const tokenOf = (text: string) => /#([A-Za-z0-9_-]{22})"/u.exec(text)?.[1] ?? "";
-    let token = tokenOf(made.text);
-    const lookup = (who: Player) => hit(who, "POST", "/api/v1/join/lookup", {}, { token });
-    const join = (who: Player) => hit(who, "POST", "/api/v1/join", {}, { token });
-    expect((await lookup(b)).status).toBe(200);
-    expect((await join(b)).status).toBe(200);
-    await readEverything(game, [a, b], stranger);
+        invitees: [{ email: b.email }, { email: address }],
+      });
+      expect((await transition(game, b, "accept")).json.game?.status).toBe("lobby");
+      const before = { a: await reads(game, a), b: await reads(game, b) };
 
-    // A removal keeps b out, through this link and a rotated one; c takes the seat instead.
-    const row = h.query(
-      "SELECT id FROM game_players WHERE game_id = ? AND user_id = ?",
-      game,
-      b.id,
-    );
-    const removed = await hit(
-      a,
-      "POST",
-      "/api/v1/games/:id/remove-seat",
-      { id: game },
-      {
-        expectedVersion: await version(game, a),
-        playerId: row[0]?.["id"],
-      },
-    );
-    expect(removed.status, removed.text).toBe(200);
-    expect((await join(b)).status).toBe(404);
-    h.advance(MINUTE);
-    const rotated = await hit(a, "POST", "/api/v1/games/:id/join-link", { id: game }, {});
-    expect(rotated.status).toBe(200);
-    token = tokenOf(rotated.text);
-    expect((await join(b)).status).toBe(404);
-    expect((await join(c)).status).toBe(200);
-    await readEverything(game, [a, c], stranger);
+      const newcomer = await signUp(h, "Newcomer", address);
+      expect(await reads(game, a)).toEqual(before.a);
+      expect(await reads(game, b)).toEqual(before.b);
+      await readEverything(game, [a, b, newcomer], stranger);
 
-    // Revoked: the typed address's seat stays, and the creator starts the game with who joined.
-    expect((await hit(a, "DELETE", "/api/v1/games/:id/join-link", { id: game })).status).toBe(204);
-    expect((await lookup(b)).status).toBe(404);
-    expect((await transition(game, a, "start")).json.game?.status).toBe("active");
-    const players = [a, c];
-    for (let step = 0; step < 3 && stored(game).status === "active"; step++) {
-      await readEverything(game, players, stranger);
-      expect(await unchangedByHiddenState(game, players)).toBe(2);
-      const now = (await hit(a, "GET", "/api/v1/games/:id", { id: game })).json;
-      const seat = now.game?.toAct[0];
-      const player = playerAt(now, seat, players);
-      const { view } = (await hit(player, "GET", "/api/v1/games/:id", { id: game })).json;
-      const card = (view as ExampleView).seats[seat ?? 0]?.hand?.[0];
-      const moved = await hit(
-        player,
+      // Accepting fills the last seat and starts the game; every read is checked and perturbed.
+      expect((await transition(game, newcomer, "accept")).json.game?.status).toBe("active");
+      await readEverything(game, [a, b, newcomer], stranger);
+      expect(await unchangedByHiddenState(game, [a, b, newcomer])).toBe(3);
+    },
+  );
+
+  it(
+    "a join link (alpha A18): the lookup, joins, a rotation, a removal and a revoke, then the game",
+    { timeout: FULL_GAME_TIMEOUT_MS },
+    async () => {
+      const a = await signUp(h, "Ada");
+      const [b, c] = [await signUp(h, "Bo"), await signUp(h, "Cy")];
+      const stranger = await signUp(h, "Stranger");
+      const address = `typed-${crypto.randomUUID().slice(0, 8)}@example.org`;
+      const made = await hit(
+        a,
         "POST",
-        "/api/v1/games/:id/actions",
-        { id: game },
-        { expectedVersion: now.game?.version, action: { card } },
+        "/api/v1/games",
+        {},
+        {
+          gameType: "example",
+          seats: 3,
+          invitees: [{ email: address }],
+          joinLink: true,
+        },
       );
-      expect(moved.status, moved.text).toBe(200);
-    }
-    await readEverything(game, players, stranger);
-  });
+      expect(made.status, made.text).toBe(201);
+      const game = made.json.game?.id ?? "";
+      gamesInPlay.push(game);
+      const tokenOf = (text: string) => /#([A-Za-z0-9_-]{22})"/u.exec(text)?.[1] ?? "";
+      let token = tokenOf(made.text);
+      const lookup = (who: Player) => hit(who, "POST", "/api/v1/join/lookup", {}, { token });
+      const join = (who: Player) => hit(who, "POST", "/api/v1/join", {}, { token });
+      expect((await lookup(b)).status).toBe(200);
+      expect((await join(b)).status).toBe(200);
+      await readEverything(game, [a, b], stranger);
 
-  it("a link game finished (alpha A19): the creator's question, the add and the rematch after it", async () => {
-    const a = await signUp(h, "Ada");
-    const b = await signUp(h, "Bo");
-    const stranger = await signUp(h, "Stranger");
-    const made = await hit(
-      a,
-      "POST",
-      "/api/v1/games",
-      {},
-      { gameType: "example", invitees: [], joinLink: true },
-    );
-    expect(made.status, made.text).toBe(201);
-    const game = made.json.game?.id ?? "";
-    gamesInPlay.push(game);
-    const token = /#([A-Za-z0-9_-]{22})"/u.exec(made.text)?.[1] ?? "";
-    expect((await hit(b, "POST", "/api/v1/join", {}, { token })).status).toBe(200);
-    expect((await transition(game, a, "start")).json.game?.status).toBe("active");
-    const players = [a, b];
-    for (let step = 0; step < 200 && stored(game).status === "active"; step++) {
-      await readEverything(game, players, stranger);
-      expect(await unchangedByHiddenState(game, players)).toBe(2);
-      const now = (await hit(a, "GET", "/api/v1/games/:id", { id: game })).json;
-      const seat = now.game?.toAct[0];
-      const player = playerAt(now, seat, players);
-      const { view } = (await hit(player, "GET", "/api/v1/games/:id", { id: game })).json;
-      const card = (view as ExampleView).seats[seat ?? 0]?.hand?.[0];
-      const moved = await hit(
-        player,
-        "POST",
-        "/api/v1/games/:id/actions",
-        { id: game },
-        { expectedVersion: now.game?.version, action: { card } },
+      // A removal keeps b out, through this link and a rotated one; c takes the seat instead.
+      const row = h.query(
+        "SELECT id FROM game_players WHERE game_id = ? AND user_id = ?",
+        game,
+        b.id,
       );
-      expect(moved.status, moved.text).toBe(200);
-    }
-    expect(stored(game).status).toBe("finished");
-    await readEverything(game, players, stranger);
-    // Only the creator is asked, and the answer is a bare 204.
-    const asked = await hit(a, "GET", "/api/v1/games/:id", { id: game });
-    expect(asked.text).toContain(`"canAddPlayers":[{"userId":"${b.id}","displayName":"Bo"}]`);
-    expect((await hit(b, "GET", "/api/v1/games/:id", { id: game })).text).not.toContain(
-      "canAddPlayers",
-    );
-    const added = await hit(
-      a,
-      "POST",
-      "/api/v1/games/:id/add-player",
-      { id: game },
-      { userId: b.id },
-    );
-    expect([added.status, added.text]).toEqual([204, ""]);
-    await readEverything(game, players, stranger);
-    h.advance(HOUR);
-    const again = await hit(a, "POST", "/api/v1/games/:id/rematch", { id: game }, {});
-    expect(again.status, again.text).toBe(201);
-    const next = again.json.game?.id ?? "";
-    gamesInPlay.push(next);
-    await readEverything(next, players, stranger);
-    expect(await unchangedByHiddenState(next, players)).toBe(2);
-  });
+      const removed = await hit(
+        a,
+        "POST",
+        "/api/v1/games/:id/remove-seat",
+        { id: game },
+        {
+          expectedVersion: await version(game, a),
+          playerId: row[0]?.["id"],
+        },
+      );
+      expect(removed.status, removed.text).toBe(200);
+      expect((await join(b)).status).toBe(404);
+      h.advance(MINUTE);
+      const rotated = await hit(a, "POST", "/api/v1/games/:id/join-link", { id: game }, {});
+      expect(rotated.status).toBe(200);
+      token = tokenOf(rotated.text);
+      expect((await join(b)).status).toBe(404);
+      expect((await join(c)).status).toBe(200);
+      await readEverything(game, [a, c], stranger);
+
+      // Revoked: the typed address's seat stays, and the creator starts the game with who joined.
+      expect((await hit(a, "DELETE", "/api/v1/games/:id/join-link", { id: game })).status).toBe(
+        204,
+      );
+      expect((await lookup(b)).status).toBe(404);
+      expect((await transition(game, a, "start")).json.game?.status).toBe("active");
+      const players = [a, c];
+      for (let step = 0; step < 3 && stored(game).status === "active"; step++) {
+        await readEverything(game, players, stranger);
+        expect(await unchangedByHiddenState(game, players)).toBe(2);
+        const now = (await hit(a, "GET", "/api/v1/games/:id", { id: game })).json;
+        const seat = now.game?.toAct[0];
+        const player = playerAt(now, seat, players);
+        const { view } = (await hit(player, "GET", "/api/v1/games/:id", { id: game })).json;
+        const card = (view as ExampleView).seats[seat ?? 0]?.hand?.[0];
+        const moved = await hit(
+          player,
+          "POST",
+          "/api/v1/games/:id/actions",
+          { id: game },
+          { expectedVersion: now.game?.version, action: { card } },
+        );
+        expect(moved.status, moved.text).toBe(200);
+      }
+      await readEverything(game, players, stranger);
+    },
+  );
+
+  it(
+    "a link game finished (alpha A19): the creator's question, the add and the rematch after it",
+    { timeout: FULL_GAME_TIMEOUT_MS },
+    async () => {
+      const a = await signUp(h, "Ada");
+      const b = await signUp(h, "Bo");
+      const stranger = await signUp(h, "Stranger");
+      const made = await hit(
+        a,
+        "POST",
+        "/api/v1/games",
+        {},
+        { gameType: "example", invitees: [], joinLink: true },
+      );
+      expect(made.status, made.text).toBe(201);
+      const game = made.json.game?.id ?? "";
+      gamesInPlay.push(game);
+      const token = /#([A-Za-z0-9_-]{22})"/u.exec(made.text)?.[1] ?? "";
+      expect((await hit(b, "POST", "/api/v1/join", {}, { token })).status).toBe(200);
+      expect((await transition(game, a, "start")).json.game?.status).toBe("active");
+      const players = [a, b];
+      for (let step = 0; step < 200 && stored(game).status === "active"; step++) {
+        await readEverything(game, players, stranger);
+        expect(await unchangedByHiddenState(game, players)).toBe(2);
+        const now = (await hit(a, "GET", "/api/v1/games/:id", { id: game })).json;
+        const seat = now.game?.toAct[0];
+        const player = playerAt(now, seat, players);
+        const { view } = (await hit(player, "GET", "/api/v1/games/:id", { id: game })).json;
+        const card = (view as ExampleView).seats[seat ?? 0]?.hand?.[0];
+        const moved = await hit(
+          player,
+          "POST",
+          "/api/v1/games/:id/actions",
+          { id: game },
+          { expectedVersion: now.game?.version, action: { card } },
+        );
+        expect(moved.status, moved.text).toBe(200);
+      }
+      expect(stored(game).status).toBe("finished");
+      await readEverything(game, players, stranger);
+      // Only the creator is asked, and the answer is a bare 204.
+      const asked = await hit(a, "GET", "/api/v1/games/:id", { id: game });
+      expect(asked.text).toContain(`"canAddPlayers":[{"userId":"${b.id}","displayName":"Bo"}]`);
+      expect((await hit(b, "GET", "/api/v1/games/:id", { id: game })).text).not.toContain(
+        "canAddPlayers",
+      );
+      const added = await hit(
+        a,
+        "POST",
+        "/api/v1/games/:id/add-player",
+        { id: game },
+        { userId: b.id },
+      );
+      expect([added.status, added.text]).toEqual([204, ""]);
+      await readEverything(game, players, stranger);
+      h.advance(HOUR);
+      const again = await hit(a, "POST", "/api/v1/games/:id/rematch", { id: game }, {});
+      expect(again.status, again.text).toBe(201);
+      const next = again.json.game?.id ?? "";
+      gamesInPlay.push(next);
+      await readEverything(next, players, stranger);
+      expect(await unchangedByHiddenState(next, players)).toBe(2);
+    },
+  );
 
   it("perturbation can fail: a body that showed one hidden tile would differ", async () => {
     const players = [await signUp(h, "Ada"), await signUp(h, "Bo")];
