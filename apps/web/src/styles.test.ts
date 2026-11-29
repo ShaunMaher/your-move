@@ -30,3 +30,30 @@ describe("the dark theme's tokens (07 §5, A9-P-3)", () => {
     expect(Object.keys(tokens(':root[data-theme="dark"]')).sort()).toEqual(light.sort());
   });
 });
+
+describe("the game frame's menu button (07 §1, alpha A29)", () => {
+  const rule = (selector: string): string => {
+    const start = css.indexOf(`\n${selector} {`);
+    expect(start, selector).toBeGreaterThanOrEqual(0);
+    return css.slice(css.indexOf("{", start) + 1, css.indexOf("}", start));
+  };
+
+  it("floats at the top right inside the safe area, at least 44 px square", () => {
+    const button = rule(".frame-menu");
+    expect(button).toContain("position: fixed");
+    expect(button).toContain("env(safe-area-inset-top)");
+    expect(button).toContain("env(safe-area-inset-right)");
+    expect(button).toContain("width: var(--frame-menu)");
+    expect(button).toContain("height: var(--frame-menu)");
+    expect(rule(".shell.frame")).toContain("--frame-menu: 2.75rem");
+  });
+
+  it("is reserved room, so it never covers the first row of the game", () => {
+    expect(css).toContain("padding-right: var(--frame-reserve)");
+    expect(rule(".shell.frame")).toMatch(/--frame-reserve: calc\(var\(--frame-menu\) \+ /u);
+  });
+
+  it("has no header bar left in the frame", () => {
+    expect(css).not.toContain(".frame-bar");
+  });
+});
