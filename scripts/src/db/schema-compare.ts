@@ -23,7 +23,7 @@ import { BREAKPOINT, type SqlToken, tokenizeSql } from "./sql.js";
 export type SchemaDescription = ReadonlyMap<string, string>;
 
 /** Applies every migration in `folder`'s journal, in order, to `sqlite`. */
-function applyMigrationFolder(sqlite: DatabaseSync, folder: string): void {
+export function applyMigrationFolder(sqlite: DatabaseSync, folder: string): void {
   const journal = journalSchema.parse(
     JSON.parse(readFileSync(join(folder, "meta", "_journal.json"), "utf8")),
   );
