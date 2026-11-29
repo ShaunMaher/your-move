@@ -185,7 +185,7 @@ const CSS = `
 .ym-w-toolbar span { margin-inline-end: auto; }
 .ym-w-toolbar button { min-width: 2.75rem; min-height: 2.75rem; border: 1px solid var(--w-ink);
   border-radius: 8px; background: var(--w-paper); font-weight: 700; }
-.ym-w-statusbox { height: calc(4 * 1.25 * 0.95rem); font-size: 0.95rem; line-height: 1.25; }
+.ym-w-statusbox { height: calc(3 * 1.25 * 0.95rem); font-size: 0.95rem; line-height: 1.25; }
 .ym-w-status, .ym-w-alert { margin: 0; display: flex; flex-direction: column; }
 .ym-w-alert { color: var(--w-bad); }
 .ym-w-status [data-tone="bad"], .ym-w-alert[data-tone="bad"] { color: var(--w-bad); }

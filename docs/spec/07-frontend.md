@@ -221,13 +221,13 @@ game, §1.)
   "Your turn", "Sam's turn" for one waiting seat, "Waiting for Sam and Alex" for several. A dialog
   open on the board closes when a new version of the game arrives or the turn passes, and nothing
   is sent off turn.
-- **The line above the rack is a block of fixed size** (alpha A29, §5): four lines at 320 px, so
+- **The line above the rack is a block of fixed size** (alpha A29, §5): three lines at 320 px, so
   the rack and the five buttons below it never move while tiles are placed and the preview changes.
   What it says, most important first: the refusal of a play or a failed request (at most three
-  lines); the live preview ("+24 QUIZ 24", with at most the first two words and "and 2 more"); the
+  lines, and then nothing else shows); the live preview ("+24 QUIZ 24", with at most the first two words and "and 2 more"); the
   word check ("Checking the words…", "All words are in the word list.", or "Not in the word list:
   QXZ, JJ." naming at most three); off turn "Not your turn yet. Tiles you place now are only a
-  plan."; and the selected tile ("Tile A selected. Choose a square."). What doesn't fit the four
+  plan."; and the selected tile ("Tile A selected. Choose a square."). What doesn't fit the three
   lines is hidden from the eye but stays in the live region, so it is announced; text is never
   clipped. The rack is always one row of tiles that share the width (at least 40 pt wide at 320 pt,
   the tile's height stays 44 pt), with "Return" (named "Return tile to rack") beside them while a

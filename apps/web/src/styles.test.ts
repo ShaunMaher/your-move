@@ -50,6 +50,7 @@ describe("the game frame's menu button (07 §1, alpha A29)", () => {
 
   it("is reserved room, so it never covers the first row of the game", () => {
     expect(css).toContain("padding-right: var(--frame-reserve)");
+    expect(css).toContain("min-height: 1.9rem");
     expect(rule(".shell.frame")).toMatch(/--frame-reserve: calc\(var\(--frame-menu\) \+ /u);
   });
 

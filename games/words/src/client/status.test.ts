@@ -52,17 +52,17 @@ describe("the refusal's word list", () => {
 describe("what fits the block", () => {
   it("shows every entry while they fit, in order", () => {
     expect(shownCount(["+24 QUIZ 24", "Checking the words…"])).toBe(2);
-    expect(STATUS_LINES).toBe(4);
+    expect(STATUS_LINES).toBe(3);
   });
 
   it("stops at the first entry that would overflow, and always shows the first", () => {
     const two = "x".repeat(60);
-    expect(shownCount([two, two, "short"])).toBe(2);
+    expect(shownCount([two, "x", "short"])).toBe(2);
     expect(shownCount(["q".repeat(300), "short"])).toBe(1);
   });
 
   it("counts the lines an error already takes", () => {
-    expect(shownCount(["a", "b"], 3)).toBe(1);
-    expect(shownCount(["a", "b"], 4)).toBe(0);
+    expect(shownCount(["a", "b"], 2)).toBe(1);
+    expect(shownCount(["a", "b"], 3)).toBe(0);
   });
 });

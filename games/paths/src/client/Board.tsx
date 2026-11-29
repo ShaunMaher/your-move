@@ -334,7 +334,12 @@ function Table(props: Props & { readonly options: Options }): ReactElement {
   const pickedNotches = picked === null ? [] : edgeNotchesOf(view.boardSize, picked.r, picked.c);
 
   return (
-    <section className="ym-p" aria-label="Paths board" data-rows={Math.ceil(names.length / 2)}>
+    <section
+      className="ym-p"
+      aria-label="Paths board"
+      data-rows={Math.ceil(names.length / 2)}
+      data-phase={view.phase}
+    >
       <ul className="ym-p-players" aria-label="Players">
         {names.map((name, who) => {
           const marker = view.markers[who];

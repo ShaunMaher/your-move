@@ -97,7 +97,7 @@ export function errorText(error: { readonly code: string; readonly detail?: unkn
 }
 
 /** Lines the status block holds at 320 px (07 §5): its height is reserved for this many. */
-export const STATUS_LINES = 4;
+export const STATUS_LINES = 3;
 /** A line of the status block at 320 px holds at least this many characters (kept low on purpose). */
 const LINE_CHARS = 34;
 
