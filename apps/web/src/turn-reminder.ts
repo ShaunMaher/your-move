@@ -22,7 +22,15 @@ function read(): Dismissals {
     const parsed: unknown = JSON.parse(window.localStorage.getItem(KEY) ?? "null");
     if (typeof parsed === "object" && parsed !== null) {
       const { count, last } = parsed as { count?: unknown; last?: unknown };
-      if (typeof count === "number" && typeof last === "number") return { count, last };
+      if (
+        typeof count === "number" &&
+        Number.isInteger(count) &&
+        count >= 0 &&
+        typeof last === "number" &&
+        Number.isFinite(last)
+      ) {
+        return { count, last };
+      }
     }
   } catch {
     // Storage unavailable or not ours: nothing recorded.
@@ -35,7 +43,8 @@ export function reminderAllowed(now: number): boolean {
   const { count, last } = read();
   if (count === 0) return true;
   if (count >= REMINDER_MAX_DISMISSALS) return false;
-  return now - last >= REMINDER_PAUSE_MS;
+  // A `last` in the future (a clock set back) counts as elapsed: nothing may hold it back for good.
+  return last > now || now - last >= REMINDER_PAUSE_MS;
 }
 
 /** Records a dismissal at `now`. */

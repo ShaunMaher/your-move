@@ -2,9 +2,10 @@ import type { ApiClient } from "@your-move/api-client";
 import { useEffect, useRef, useState } from "react";
 
 import { type Me, saveEmailNudges } from "./auth-api.js";
-import { type PushChange, pushState, type PushState, turnOnPush } from "./push.js";
+import { pushState, type PushState, turnOnPush } from "./push.js";
 import { Link } from "./router.js";
 import { Problem } from "./screens/Problem.js";
+import { PUSH_PROBLEMS, settingProblem } from "./setting-problems.js";
 import { dismissReminder, reminderAllowed, settleReminder } from "./turn-reminder.js";
 
 interface TurnReminderProps {
@@ -16,16 +17,6 @@ interface TurnReminderProps {
   readonly hasTurn: boolean;
   readonly onMeChanged: (me: Me) => void;
   readonly onSessionLost: () => void;
-}
-
-const PUSH_PROBLEMS: Partial<Record<PushChange, string>> = {
-  offline: "You seem to be offline. Try again.",
-  failed: "Couldn't turn notifications on. Please try again.",
-};
-
-/** Focus goes to the screen's heading when the button that had it is gone (07 §4). */
-function focusHeading(): void {
-  document.querySelector("h1")?.focus({ preventScroll: true });
 }
 
 /**
@@ -63,10 +54,19 @@ export function TurnReminder({
     };
   }, [pushKey]);
 
+  const heading = useRef<HTMLHeadingElement>(null);
+  const confirmed = useRef<HTMLDivElement>(null);
+  // The button that had focus is gone after these, so focus goes to what replaces it (07 §4).
+  const [focusNext, setFocusNext] = useState<"heading" | "confirmation" | null>(null);
+  useEffect(() => {
+    if (focusNext === "heading") heading.current?.focus({ preventScroll: true });
+    if (focusNext === "confirmation") confirmed.current?.focus({ preventScroll: true });
+  }, [focusNext]);
+
   const confirm = (text: string) => {
     settleReminder(Date.now());
     setConfirmation(text);
-    focusHeading();
+    setFocusNext("confirmation");
   };
 
   function enablePush() {
@@ -81,8 +81,10 @@ export function TurnReminder({
       else if (change === "on") {
         setPush("on");
         confirm("Notifications are on for this device. We'll tell you when it's your turn.");
-      } else if (change === "denied") setPush("denied");
-      else setError(PUSH_PROBLEMS[change] ?? null);
+      } else if (change === "denied") {
+        setPush("denied");
+        setFocusNext("heading");
+      } else setError(PUSH_PROBLEMS[change] ?? null);
     });
   }
 
@@ -100,11 +102,7 @@ export function TurnReminder({
         );
       } else if (outcome.failure === "unauthenticated") onSessionLost();
       else {
-        setError(
-          outcome.failure === "offline"
-            ? "You seem to be offline. Your setting wasn't saved. Try again."
-            : "Your setting wasn't saved. Please try again.",
-        );
+        setError(settingProblem(outcome.failure));
       }
     });
   }
@@ -112,7 +110,7 @@ export function TurnReminder({
   function notNow() {
     dismissReminder(Date.now());
     setAllowed(false);
-    focusHeading();
+    document.querySelector("h1")?.focus({ preventScroll: true });
   }
 
   const show =
@@ -126,12 +124,19 @@ export function TurnReminder({
 
   return (
     <>
-      <div role="status" className={confirmation === null ? undefined : "card"}>
+      <div
+        role="status"
+        ref={confirmed}
+        tabIndex={-1}
+        className={confirmation === null ? undefined : "card"}
+      >
         {confirmation}
       </div>
       {show ? (
-        <aside className="card stack turn-reminder" aria-labelledby="turn-reminder-heading">
-          <h3 id="turn-reminder-heading">You won&apos;t hear when it&apos;s your turn</h3>
+        <aside className="card stack" aria-labelledby="turn-reminder-heading">
+          <h3 id="turn-reminder-heading" ref={heading} tabIndex={-1}>
+            You won&apos;t hear when it&apos;s your turn
+          </h3>
           <p>
             You have a game waiting for you, and nothing will tell you when the next one is. Pick a
             way to hear about it.
@@ -151,7 +156,13 @@ export function TurnReminder({
               </Link>
             ) : null}
             {me.email === null ? null : (
-              <button type="button" className="button" disabled={pending} onClick={enableEmail}>
+              <button
+                type="button"
+                className="button"
+                disabled={pending}
+                aria-describedby="turn-reminder-email-help"
+                onClick={enableEmail}
+              >
                 Email me instead
               </button>
             )}
@@ -160,7 +171,7 @@ export function TurnReminder({
             </button>
           </div>
           {me.email === null ? null : (
-            <p className="hint">
+            <p id="turn-reminder-email-help" className="hint">
               Emails: about a new invitation, and when a game has waited a day for your move, at
               most once a day for each game. Every email has a link to turn this off.
             </p>

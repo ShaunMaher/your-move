@@ -64,6 +64,11 @@ function mount({ me = ME, hasTurn = true, routes = {}, ...rest }: Setup = {}) {
 }
 
 const shown = () => screen.findByRole("complementary", { name: HEADING });
+/** Lets the push check finish: a macrotask passes, after every promise it started. */
+const settled = () =>
+  act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
 const gone = async () => {
   await waitFor(() => {
     expect(screen.queryByRole("complementary")).toBeNull();
@@ -83,36 +88,37 @@ describe("when the reminder shows", () => {
     expect(document.activeElement).toBe(document.body);
   });
 
-  it("is not shown without a turn waiting", async () => {
-    fakePush();
-    mount({ hasTurn: false });
-    await Promise.resolve();
-    await gone();
-  });
-
-  it("is not shown when the account already has email nudges on", async () => {
-    fakePush();
-    mount({ me: WITH_NUDGES });
-    await gone();
-  });
-
-  it("is not shown before onboarding", async () => {
-    fakePush();
-    mount({ me: { ...ME, needsOnboarding: true } });
-    await gone();
-  });
-
-  it("is not shown when this device already has a working subscription", async () => {
-    fakePush({ permission: "granted", subscribedWith: PUSH_KEY });
-    mount();
-    await waitFor(() => {
-      expect(screen.queryByRole("complementary")).toBeNull();
-    });
-    // Let the push state settle first, so "absent" isn't just "still checking".
-    await act(async () => {
-      await Promise.resolve();
-    });
+  // Each absence is checked after the push check has settled (a macrotask passes, so every
+  // promise in `pushState` has run), and against a control: the same setup minus the one condition
+  // shows the notice, so the absence can only come from that condition.
+  it.each([
+    ["there is no turn waiting", { hasTurn: false }, {}],
+    ["the account already has email nudges on", { me: WITH_NUDGES }, {}],
+    ["the account is not onboarded", { me: { ...ME, needsOnboarding: true } }, {}],
+    [
+      "this device already has a working subscription",
+      {},
+      { permission: "granted", subscribedWith: PUSH_KEY } as const,
+    ],
+  ])("is not shown when %s, and is shown without it", async (_name, setup, push) => {
+    const device = fakePush(push);
+    const { calls } = mount(setup);
+    await settled();
     expect(screen.queryByRole("complementary")).toBeNull();
+    if ("subscribedWith" in push) expect(device.pushManager.getSubscription).toHaveBeenCalled();
+    expect(calls.filter((call) => call.method === "PATCH")).toEqual([]);
+    cleanup();
+    removeFakePush();
+    fakePush({ permission: "granted" });
+    mount();
+    await shown();
+  });
+
+  it("sends nothing on render", async () => {
+    fakePush();
+    const { calls } = mount();
+    await shown();
+    expect(calls).toEqual([]);
   });
 
   it("shows when permission was granted but there is no subscription for the key", async () => {
@@ -188,7 +194,7 @@ describe("turning notifications on", () => {
     expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([
       "POST /api/v1/push/subscriptions",
     ]);
-    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
+    expect(document.activeElement).toBe(screen.getByRole("status"));
     expect(stored()).toMatchObject({ count: 3 });
   });
 
@@ -199,6 +205,9 @@ describe("turning notifications on", () => {
     fireEvent.click(screen.getByRole("button", { name: "Turn on notifications" }));
     expect(await screen.findByText("Notifications are blocked for this site.")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Turn on notifications" })).toBeNull();
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole("heading", { name: HEADING }));
+    });
   });
 
   it("stays usable, with an error, when saving the subscription fails", async () => {
@@ -207,7 +216,7 @@ describe("turning notifications on", () => {
     await shown();
     fireEvent.click(screen.getByRole("button", { name: "Turn on notifications" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(
-      /Couldn't turn notifications on/u,
+      /couldn't be changed on this device/u,
     );
     expect(
       screen.getByRole<HTMLButtonElement>("button", { name: "Turn on notifications" }).disabled,
@@ -256,16 +265,17 @@ describe("email instead", () => {
     });
     expect(onMeChanged).toHaveBeenCalledWith(patched);
     expect(screen.getByRole("status").textContent).toMatch(/email you/u);
-    expect(document.activeElement).toBe(screen.getByRole("heading", { level: 1 }));
+    expect(document.activeElement).toBe(screen.getByRole("status"));
     expect(stored()).toMatchObject({ count: 3 });
   });
 
   it.each([
     ["a server error", problem(500, "INTERNAL"), /wasn't saved/u],
     ["offline", new Error("down"), /offline/u],
+    ["ONBOARDING_REQUIRED", problem(403, "ONBOARDING_REQUIRED"), /wasn't saved/u],
   ])("shows an error and stays usable after %s", async (_name, answer, text) => {
     fakePush();
-    const { onMeChanged } = mount({ routes: { "PATCH /api/v1/me": answer } });
+    const { onMeChanged, calls } = mount({ routes: { "PATCH /api/v1/me": answer } });
     await shown();
     fireEvent.click(screen.getByRole("button", { name: "Email me instead" }));
     expect((await screen.findByRole("alert")).textContent).toMatch(text);
@@ -275,6 +285,7 @@ describe("email instead", () => {
       screen.getByRole<HTMLButtonElement>("button", { name: "Email me instead" }).disabled,
     ).toBe(false);
     expect(stored()).toBeNull();
+    expect(calls.filter((call) => call.method === "PATCH")).toHaveLength(1);
   });
 
   it("ends the session on a 401", async () => {
@@ -311,10 +322,8 @@ describe("dismissal", () => {
       mount();
       if (expectShown) await shown();
       else {
-        await act(async () => {
-          await Promise.resolve();
-        });
-        await gone();
+        await settled();
+        expect(screen.queryByRole("complementary")).toBeNull();
       }
     };
     const day = 24 * 60 * 60 * 1000;
@@ -334,6 +343,25 @@ describe("dismissal", () => {
   it("treats a malformed record as none", async () => {
     fakePush();
     window.localStorage.setItem(KEY, "{nonsense");
+    mount();
+    await shown();
+  });
+
+  it.each([
+    ["a non-integer count", { count: 1.5, last: 0 }],
+    ["a negative count", { count: -1, last: 0 }],
+    ["a time that is not finite", { count: 1, last: null }],
+  ])("ignores a record with %s", async (_name, record) => {
+    fakePush();
+    window.localStorage.setItem(KEY, JSON.stringify(record));
+    mount();
+    await shown();
+  });
+
+  it("counts a dismissal time in the future as elapsed", async () => {
+    fakePush();
+    vi.spyOn(Date, "now").mockReturnValue(1_000);
+    window.localStorage.setItem(KEY, JSON.stringify({ count: 1, last: 5_000_000_000 }));
     mount();
     await shown();
   });
