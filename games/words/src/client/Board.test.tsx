@@ -134,13 +134,15 @@ describe("the table", () => {
       within(scores)
         .getAllByRole("listitem")
         .map((li) => li.textContent),
-    ).toEqual(["Ann (you) 12", "Bo 7"]);
+    ).toEqual(["Ann (you) 12 (your turn)", "Bo 7"]);
     expect(within(scores).getAllByRole("listitem")[0]?.getAttribute("aria-current")).toBe("true");
     expect(screen.getByText(/in the bag · Bo played CAT for 5/u)).toBeTruthy();
     expect(screen.getByText("Place tiles to make a word.")).toBeTruthy();
-    const chip = screen.getByRole("status");
-    expect(chip.textContent).toBe("Your turn");
-    expect(chip.getAttribute("data-yours")).toBe("true");
+    // The turn is said once, to assistive technology, and shown by the highlighted seat: there
+    // is no turn line.
+    expect(screen.getByRole("status").textContent).toBe("Your turn");
+    expect(document.querySelector(".ym-w-turn")).toBeNull();
+    expect(within(scores).getAllByRole("listitem")[0]?.getAttribute("data-you")).toBe("true");
   });
 
   it("labels every square: position, premium (its face text first), start, tile and last play", () => {
@@ -819,11 +821,12 @@ describe("when it isn't your turn", () => {
 
   it("names whose turn it is, quietly, and marks the acting seat", () => {
     setup(fresh({ turn: 1 }), { yourTurn: false });
-    const chip = screen.getByRole("status");
-    expect(chip.textContent).toBe("Bo's turn");
-    expect(chip.getAttribute("data-yours")).toBe("false");
+    expect(screen.getByRole("status").textContent).toBe("Bo's turn");
     const seats = within(screen.getByRole("list", { name: "Scores" })).getAllByRole("listitem");
     expect(seats.map((li) => li.getAttribute("aria-current"))).toEqual(["false", "true"]);
+    // Not by colour alone: the seat's text says it too, for a screen reader.
+    expect(seats[1]?.textContent).toContain("(their turn)");
+    expect(seats[0]?.textContent).not.toContain("turn");
     expect(screen.getByText(PLAN)).toBeTruthy();
   });
 
@@ -833,7 +836,7 @@ describe("when it isn't your turn", () => {
     const { rerender } = render(<Board game={game} view={view(s, 0)} {...props()} />);
     expect(screen.getByRole("status").textContent).toBe("Waiting for Ann and Bo");
     rerender(<Board game={{ ...game, toAct: [] }} view={view(s, 0)} {...props()} />);
-    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("status").textContent).toBe("");
   });
 
   it("draws and names placed tiles as planned, with the local score and no check or request", () => {
@@ -895,7 +898,6 @@ describe("when it isn't your turn", () => {
       />,
     );
     expect(screen.getByRole("status").textContent).toBe("Your turn");
-    expect(screen.getByRole("status").getAttribute("data-yours")).toBe("true");
     const label = square(SR, SC + 2).getAttribute("aria-label") ?? "";
     expect(label).toContain("your tile, not played yet");
     expect(label).not.toContain("Planned");

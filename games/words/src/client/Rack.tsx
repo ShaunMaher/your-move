@@ -50,8 +50,13 @@ export function Rack({
         );
       })}
       {props.canReturn && (
-        <button type="button" className="ym-w-return" onClick={props.onReturn}>
-          Return tile to rack
+        <button
+          type="button"
+          className="ym-w-return"
+          aria-label="Return tile to rack"
+          onClick={props.onReturn}
+        >
+          Return
         </button>
       )}
       {props.ids.length === 0 && !props.canReturn && (

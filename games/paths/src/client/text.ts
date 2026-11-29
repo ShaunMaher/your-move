@@ -37,10 +37,63 @@ export function plural(count: number, one: string, many: string): string {
   return `${String(count)} ${count === 1 ? one : many}`;
 }
 
-/** "A", "A and B", "A, B and C". */
-export function list(items: readonly string[]): string {
-  if (items.length <= 1) return items.join("");
-  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1] ?? ""}`;
+/** The refusal of a placement while another tile or turn keeps your marker on the board. */
+const BLOCKED = "Another tile or turn keeps you in, so you can't play this one.";
+
+/** Longest name the status block spells out; the players list always has the whole name. */
+const SHORT_NAME = 12;
+
+/** A name cut to fit the status block (07 §5): the first 11 characters and an ellipsis when long. */
+export function shortName(name: string): string {
+  const chars = Array.from(name);
+  return chars.length <= SHORT_NAME ? name : `${chars.slice(0, SHORT_NAME - 1).join("")}…`;
+}
+
+/**
+ * "A", "A and B", or "3 markers" when there are more than two: names in the status block stay
+ * short so its size can be fixed (07 §5).
+ */
+export function briefList(names: readonly string[]): string {
+  if (names.length === 0) return "";
+  const named = names.map(shortName).join(" and ");
+  return names.length > 2 || named.length > BRIEF_CHARS ? `${String(names.length)} markers` : named;
+}
+
+/** Names that take more room than this in a list are counted instead. */
+const BRIEF_CHARS = 20;
+
+/** The other markers a placement would put out, as the verdict's tail: "Ann and Bo", "3 others". */
+export function alsoOut(names: readonly string[]): string {
+  if (names.length === 0) return "";
+  const named = names.map(shortName).join(" and ");
+  return names.length > 2 || named.length > BRIEF_CHARS ? `${String(names.length)} others` : named;
+}
+
+/** The prompt at the start of a tile turn (paths §8). */
+export const PROMPT = "Choose a tile. Tap it again, or press Rotate, to turn it.";
+/** The prompt at the start of the marker phase (paths §8). */
+export const MARKER_PROMPT = "Tap an edge square, then choose a notch for your marker.";
+/** What the status says off turn, while a tile is chosen to plan with. */
+export const OFF_TURN = "Not your turn. Board may change.";
+
+/**
+ * What the chosen tile and turn would do, in words (paths §8): one short paragraph, at most three
+ * lines at 320 px, so the status block can be a fixed size. `others` is `alsoOut` of the other
+ * markers it would put out, or "".
+ */
+export function verdictText(v: {
+  readonly eliminatesYou: boolean;
+  readonly blocked: boolean;
+  readonly avoid: boolean;
+  readonly others: string;
+}): string {
+  if (v.eliminatesYou && v.blocked) return `Warning: you'd be out. ${BLOCKED}`;
+  const tail = v.others === "" ? "" : ` Also out: ${v.others}.`;
+  if (!v.eliminatesYou) return `Your marker would stay on the board.${tail}`;
+  const head = v.avoid
+    ? "Warning: you'd be out. Every choice does the same, so you must play one."
+    : "Warning: your marker would run off the board and you'd be out.";
+  return `${head}${tail}`;
 }
 
 /** The name of a square: "Row 2, column 5, empty, your marker faces this square" (paths §8). */
@@ -77,7 +130,7 @@ export function handTileName(
 export function errorText(error: { readonly code: string; readonly detail?: unknown }): string {
   switch (error.code) {
     case "SELF_ELIMINATION_AVOIDABLE":
-      return "Another tile or turn keeps your marker on the board, so you can't play this one.";
+      return BLOCKED;
     case "NOTCH_OCCUPIED":
       return "Another marker is already on that notch. Pick a different one.";
     case "NOT_IN_HAND":
@@ -95,4 +148,40 @@ export function errorText(error: { readonly code: string; readonly detail?: unkn
     default:
       return `That couldn't be done (${error.code}).`;
   }
+}
+
+/** One thing the status block says; the lower the rank, the more it matters. */
+export interface StatusLine {
+  readonly rank: number;
+  readonly tone?: "bad" | "ok";
+  readonly text: string;
+}
+
+/** Lines the status block holds at 320 px (07 §5): its height is reserved for this many. */
+export const STATUS_LINES = 4;
+/** A line of the status block at 320 px holds at least this many characters (kept low on purpose). */
+const LINE_CHARS = 34;
+
+/** How many lines of the status block a text takes, never fewer than one. */
+export function linesOf(text: string): number {
+  return Math.max(1, Math.ceil(text.length / LINE_CHARS));
+}
+
+/**
+ * The lines that don't fit the block, taking them by rank until the block is full. The board hides
+ * them from the eye and keeps them in the live region, so they are still announced. The most
+ * important line always shows.
+ */
+export function hiddenLines(lines: readonly StatusLine[]): ReadonlySet<StatusLine> {
+  const hidden = new Set<StatusLine>();
+  let used = 0;
+  let full = false;
+  for (const line of [...lines].sort((a, b) => a.rank - b.rank)) {
+    used += linesOf(line.text);
+    if (full || (used > STATUS_LINES && used > linesOf(line.text))) {
+      full = true;
+      hidden.add(line);
+    }
+  }
+  return hidden;
 }

@@ -1,0 +1,68 @@
+/**
+ * The status block above the rack is a fixed size (07 §5): what it says is bounded, and what
+ * doesn't fit is hidden from the eye, not dropped from the live region.
+ */
+import { describe, expect, it } from "vitest";
+
+import { errorText, linesOf, shownCount, STATUS_LINES, wordsLine } from "./text.js";
+
+describe("the score line", () => {
+  it("names the first two words and counts the rest", () => {
+    expect(wordsLine([{ word: "quiz", score: 40 }])).toBe("QUIZ 40");
+    expect(
+      wordsLine([
+        { word: "quiz", score: 40 },
+        { word: "quit", score: 24 },
+      ]),
+    ).toBe("QUIZ 40, QUIT 24");
+    expect(
+      wordsLine([
+        { word: "a", score: 1 },
+        { word: "b", score: 2 },
+        { word: "c", score: 3 },
+        { word: "d", score: 4 },
+      ]),
+    ).toBe("A 1, B 2 and 2 more");
+  });
+});
+
+describe("the refusal's word list", () => {
+  it("names at most three words", () => {
+    const detail = { words: ["aa", "bb", "cc", "dd", "ee"] };
+    expect(errorText({ code: "INVALID_WORDS", detail })).toBe(
+      "Not in the word list: AA, BB, CC and more.",
+    );
+    expect(errorText({ code: "INVALID_WORDS", detail: { words: ["aa"] } })).toBe(
+      "Not in the word list: AA.",
+    );
+  });
+
+  it("keeps every error within three lines", () => {
+    const longest = errorText({
+      code: "INVALID_WORDS",
+      detail: { words: ["x".repeat(15), "y".repeat(15), "z".repeat(15), "w"] },
+    });
+    expect(linesOf(longest)).toBeLessThanOrEqual(3);
+    for (const code of ["STALE_GAME", "RATE_LIMITED", "NOT_YOUR_TURN", "GAME_NOT_ACTIVE", "X"]) {
+      expect(linesOf(errorText({ code }))).toBeLessThanOrEqual(3);
+    }
+  });
+});
+
+describe("what fits the block", () => {
+  it("shows every entry while they fit, in order", () => {
+    expect(shownCount(["+24 QUIZ 24", "Checking the words…"])).toBe(2);
+    expect(STATUS_LINES).toBe(4);
+  });
+
+  it("stops at the first entry that would overflow, and always shows the first", () => {
+    const two = "x".repeat(60);
+    expect(shownCount([two, two, "short"])).toBe(2);
+    expect(shownCount(["q".repeat(300), "short"])).toBe(1);
+  });
+
+  it("counts the lines an error already takes", () => {
+    expect(shownCount(["a", "b"], 3)).toBe(1);
+    expect(shownCount(["a", "b"], 4)).toBe(0);
+  });
+});

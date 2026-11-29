@@ -29,8 +29,6 @@ export interface Tokens {
   readonly casing: string;
   readonly "primary-bg": string;
   readonly "primary-ink": string;
-  readonly "turn-bg": string;
-  readonly "turn-ink": string;
 }
 
 type Token = keyof Tokens;
@@ -50,8 +48,6 @@ export const LIGHT: Tokens = {
   casing: "#0d2b31",
   "primary-bg": "#1b2230",
   "primary-ink": "#f6f8fa",
-  "turn-bg": "#92400e",
-  "turn-ink": "#ffffff",
 };
 
 export const DARK: Tokens = {
@@ -69,8 +65,6 @@ export const DARK: Tokens = {
   casing: "#071a1e",
   "primary-bg": "#e8edf3",
   "primary-ink": "#12161c",
-  "turn-bg": "#f4b942",
-  "turn-ink": "#1b1405",
 };
 
 /** The marker outlines, the same in both themes: a dark ring and a light ring inside it. */
@@ -92,8 +86,6 @@ export const PAIRS: readonly Pair[] = [
   { what: "confirmation text", fg: "ok", bg: "paper", kind: "text" },
   { what: "the acting player's chip", fg: "paper", bg: "ink", kind: "text" },
   { what: "primary button label", fg: "primary-ink", bg: "primary-bg", kind: "text" },
-  { what: "your-turn line", fg: "turn-ink", bg: "turn-bg", kind: "text" },
-  { what: "your-turn line against the page", fg: "turn-bg", bg: "paper", kind: "non-text" },
   { what: "button and tile borders", fg: "muted", bg: "paper", kind: "non-text" },
   { what: "focus ring on the page", fg: "accent", bg: "paper", kind: "non-text" },
   { what: "focus and target ring on an empty square", fg: "accent", bg: "cell", kind: "non-text" },
@@ -108,14 +100,21 @@ const vars = (tokens: Tokens): string =>
 
 const CSS = `
 .ym-p { ${vars(LIGHT)} --p-halo-dark: ${HALO.dark}; --p-halo-light: ${HALO.light};
-  --p-hand: 4.5rem; color-scheme: light;
+  --p-hand: 4rem; --p-status: 4.5rem; --p-rows: 2; color-scheme: light;
+  --p-players: calc(var(--p-rows) * 1.75rem + (var(--p-rows) - 1) * 0.25rem);
+  --p-chrome: calc(1rem + var(--p-players) + var(--p-status) + var(--p-hand) + 6.25rem
+    + env(safe-area-inset-top) + env(safe-area-inset-bottom));
+  color-scheme: light;
   color: var(--p-ink); background: transparent; display: flex; flex-direction: column;
-  gap: 0.5rem; max-width: 34rem; margin: 0 auto; padding: 0.5rem 0 calc(0.5rem + env(safe-area-inset-bottom));
+  gap: 0.5rem; max-width: 34rem; margin: 0 auto; padding: 0;
   font-family: system-ui, -apple-system, sans-serif; font-size: 1rem; box-sizing: border-box; }
 :root[data-theme="dark"] .ym-p { ${vars(DARK)} color-scheme: dark; }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .ym-p { ${vars(DARK)} color-scheme: dark; }
 }
+.ym-p[data-rows="1"] { --p-rows: 1; }
+.ym-p[data-rows="3"] { --p-rows: 3; }
+.ym-p[data-rows="4"] { --p-rows: 4; }
 .ym-p *, .ym-p *::before, .ym-p *::after { box-sizing: border-box; }
 .ym-p :where(button) { font: inherit; color: inherit; cursor: pointer; }
 .ym-p :where(button:disabled) { cursor: default; opacity: 0.55; }
@@ -123,21 +122,24 @@ const CSS = `
 .ym-p :focus-visible { outline: 3px solid var(--p-accent); outline-offset: 2px; }
 .ym-p-vh { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
   clip-path: inset(50%); white-space: nowrap; border: 0; }
-.ym-p-players { display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; margin: 0; padding: 0; list-style: none; }
-.ym-p-players li { display: inline-flex; align-items: center; gap: 0.35rem; font-weight: 600;
-  padding: 0.1rem 0.6rem 0.1rem 0.3rem; border: 2px solid transparent; border-radius: 999px; }
+.ym-p-players { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.25rem 0.5rem;
+  margin: 0; padding: 0; list-style: none; }
+.ym-p-players li { display: flex; align-items: center; gap: 0.3rem; min-width: 0; min-height: 1.75rem;
+  font-weight: 600; font-size: 0.9rem; padding: 0.05rem 0.5rem 0.05rem 0.25rem;
+  border: 2px solid transparent; border-radius: 999px; }
+.ym-p-players { padding-right: 0; }
+.ym-p-players li:nth-child(2) { margin-right: var(--frame-reserve, 0px); }
+.ym-p-who { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ym-p-detail { flex: none; font-size: 0.8rem; }
 .ym-p-players [aria-current="true"] { background: var(--p-ink); color: var(--p-paper);
   border-color: var(--p-ink); text-decoration: underline; text-underline-offset: 0.25em; }
 .ym-p-players [aria-current="true"] .ym-p-detail { color: inherit; }
 .ym-p-players [data-out="true"] { font-style: italic; font-weight: 400; color: var(--p-muted); }
 .ym-p-players [data-out="true"][aria-current="true"] { color: var(--p-paper); }
-.ym-p-icon { flex: none; width: 1.5rem; height: 1.5rem; }
-.ym-p-turn { margin: 0; padding: 0.35rem 0.75rem; border: 2px solid var(--p-line);
-  border-radius: 8px; font-weight: 600; color: var(--p-muted); }
-.ym-p-turn[data-yours="true"] { background: var(--p-turn-bg); color: var(--p-turn-ink);
-  border-color: var(--p-turn-bg); font-weight: 800; font-size: 1.125rem; }
+.ym-p-icon { flex: none; width: 1.25rem; height: 1.25rem; }
 .ym-p-meta { margin: 0; color: var(--p-muted); font-size: 0.875rem; }
-.ym-p-stage { position: relative; width: min(100%, calc(6 * 56pt)); margin: 0 auto; }
+.ym-p-stage { position: relative; width: min(100%, calc(6 * 56pt), max(calc(6 * 2.75rem), calc(100dvh - var(--p-chrome))));
+  margin: 0 auto; }
 .ym-p-grid { display: grid; grid-template-columns: repeat(6, 1fr); aspect-ratio: 1; width: 100%;
   box-shadow: 0 0 0 2px var(--p-ink); background: var(--p-cell); }
 .ym-p .ym-p-sq { position: relative; display: block; min-width: 0; min-height: 0; padding: 0;
@@ -167,8 +169,8 @@ const CSS = `
 .ym-p-notch-dot { fill: none; stroke: var(--p-accent); stroke-width: 3; }
 .ym-p-notch-dot[data-free="true"] { fill: var(--p-halo-light); stroke: var(--p-halo-dark); }
 .ym-p-notch-dot[data-aim="true"] { fill: var(--p-accent); stroke: var(--p-halo-dark); stroke-width: 4; }
-.ym-p-status { min-height: 3.25rem; margin: 0; display: flex; flex-direction: column;
-  justify-content: center; font-size: 0.95rem; }
+.ym-p-status { height: var(--p-status); margin: 0; display: flex; flex-direction: column;
+  font-size: 0.9rem; line-height: 1.25; }
 .ym-p-status [data-tone="bad"] { color: var(--p-bad); font-weight: 700; }
 .ym-p-status [data-tone="ok"] { color: var(--p-ok); }
 .ym-p-hand { display: flex; gap: 0.5rem; justify-content: center; margin: 0; padding: 0; border: 0; }
@@ -206,7 +208,7 @@ const CSS = `
 .ym-p-card input { margin-top: 0.3rem; }
 .ym-p-rules h3 { margin: 0.75rem 0 0.25rem; font-size: 1.05rem; }
 .ym-p-detail { color: var(--p-muted); }
-@media (max-width: 359px) { .ym-p { --p-hand: 4rem; } }
+@media (max-width: 359px) { .ym-p { --p-hand: 3.75rem; } }
 `;
 
 /** The stylesheet text, for tests. */

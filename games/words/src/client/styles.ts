@@ -29,8 +29,6 @@ export const TOKENS = {
   "planned-tile": "#cfdaea",
   "planned-ink": "#1b2230",
   "planned-edge": "#243b55",
-  "turn-bg": "#92400e",
-  "turn-ink": "#ffffff",
   "blank-tile": "#eef2f7",
   "blank-ink": "#243b55",
   "dl-bg": "#cdebd6",
@@ -78,8 +76,6 @@ export const PAIRS: readonly Pair[] = [
     bg: "cell",
     kind: "non-text",
   },
-  { what: "your-turn chip", fg: "turn-ink", bg: "turn-bg", kind: "text" },
-  { what: "your-turn chip against the page", fg: "turn-bg", bg: "paper", kind: "non-text" },
   { what: "acting seat's chip in the score list", fg: "paper", bg: "ink", kind: "text" },
   { what: "letter on a blank tile", fg: "blank-ink", bg: "blank-tile", kind: "text" },
   { what: "label of a double letter square", fg: "dl-ink", bg: "dl-bg", kind: "text" },
@@ -134,10 +130,8 @@ const CSS = `
   border-radius: 999px; }
 .ym-w-scores [aria-current="true"] { background: var(--w-ink); color: var(--w-paper);
   border-color: var(--w-ink); text-decoration: underline; text-underline-offset: 0.25em; }
-.ym-w-turn { margin: 0; padding: 0.35rem 0.75rem; border: 2px solid var(--w-line);
-  border-radius: 8px; font-weight: 600; color: var(--w-muted); }
-.ym-w-turn[data-yours="true"] { background: var(--w-turn-bg); color: var(--w-turn-ink);
-  border-color: var(--w-turn-bg); font-weight: 800; font-size: 1.125rem; }
+.ym-w-vh { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden;
+  clip-path: inset(50%); white-space: nowrap; border: 0; }
 .ym-w-meta { margin: 0; color: var(--w-muted); font-size: 0.875rem; }
 .ym-w-frame { position: relative; width: 100%; aspect-ratio: 1; overflow: hidden;
   border: 2px solid var(--w-ink); border-radius: 6px; background: var(--w-line); touch-action: none;
@@ -191,18 +185,19 @@ const CSS = `
 .ym-w-toolbar span { margin-inline-end: auto; }
 .ym-w-toolbar button { min-width: 2.75rem; min-height: 2.75rem; border: 1px solid var(--w-ink);
   border-radius: 8px; background: var(--w-paper); font-weight: 700; }
-.ym-w-status { min-height: 2.5rem; font-size: 0.95rem; margin: 0; display: flex; flex-direction: column;
-  justify-content: center; }
-.ym-w-status [data-tone="bad"] { color: var(--w-bad); }
+.ym-w-statusbox { height: calc(4 * 1.25 * 0.95rem); font-size: 0.95rem; line-height: 1.25; }
+.ym-w-status, .ym-w-alert { margin: 0; display: flex; flex-direction: column; }
+.ym-w-alert { color: var(--w-bad); }
+.ym-w-status [data-tone="bad"], .ym-w-alert[data-tone="bad"] { color: var(--w-bad); }
 .ym-w-status [data-tone="ok"] { color: var(--w-ok); }
 .ym-w-score { font-weight: 800; }
-.ym-w-rack { display: flex; gap: 0.25rem; min-height: calc(var(--w-rack) + 0.5rem); padding: 0.25rem;
+.ym-w-rack { display: flex; gap: 0.25rem; height: calc(var(--w-rack) + 0.5rem); padding: 0.25rem;
   border-radius: 8px; background: var(--w-line); touch-action: none; align-items: center;
-  flex-wrap: wrap; justify-content: center; }
-.ym-w-rack .ym-w-tile { width: var(--w-rack); height: var(--w-rack); font-size: 1.25rem;
-  padding: 0; cursor: grab; }
+  flex-wrap: nowrap; justify-content: center; }
+.ym-w-rack .ym-w-tile { flex: 0 1 var(--w-rack); min-width: 0; width: var(--w-rack);
+  height: var(--w-rack); font-size: 1.25rem; padding: 0; cursor: grab; }
 .ym-w-rack .ym-w-tile small { font-size: 0.6em; }
-.ym-w-return { min-height: var(--w-rack); padding: 0 0.75rem; border: 1px dashed var(--w-ink);
+.ym-w-return { flex: none; min-height: var(--w-rack); padding: 0 0.5rem; border: 1px dashed var(--w-ink);
   border-radius: 8px; background: transparent; }
 .ym-w-actions { display: flex; gap: 0.25rem; }
 .ym-w-actions button, .ym-w-dialog button { min-height: 2.75rem; min-width: 2.75rem;

@@ -120,7 +120,6 @@ describe("the board's colours", () => {
       "planned-edge/cell",
     ])
       expect(pairs.has(pair)).toBe(true);
-    expect(pairs.has("turn-ink/turn-bg")).toBe(true);
     expect(pairs.has("paper/ink")).toBe(true);
   });
 
@@ -131,13 +130,16 @@ describe("the board's colours", () => {
     expect(rule).not.toContain("opacity");
   });
 
-  it("fill the acting seat's chip and the your-turn chip, not only underline them", () => {
+  it("fill the acting seat's chip and underline it, so the turn is never colour alone", () => {
     expect(STYLE_TEXT).toMatch(
-      /\.ym-w-scores \[aria-current="true"\] \{[^}]*background: var\(--w-ink\)/u,
+      /\.ym-w-scores \[aria-current="true"\] \{[^}]*background: var\(--w-ink\)[^}]*text-decoration: underline/u,
     );
-    expect(STYLE_TEXT).toMatch(
-      /\.ym-w-turn\[data-yours="true"\] \{[^}]*background: var\(--w-turn-bg\)/u,
-    );
+  });
+
+  it("reserve a fixed block for the status line and keep the rack in one row (07 §5)", () => {
+    expect(STYLE_TEXT).toMatch(/\.ym-w-statusbox \{[^}]*height: calc\(4 \* 1\.25 \* 0\.95rem\)/u);
+    expect(STYLE_TEXT).toMatch(/\.ym-w-rack \{[^}]*flex-wrap: nowrap/u);
+    expect(STYLE_TEXT).not.toContain("overflow: hidden; }\n.ym-w-statusbox");
   });
 
   it("keep form controls light on the paper when the shell is dark", () => {

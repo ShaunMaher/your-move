@@ -80,7 +80,8 @@ const cards = (): HTMLElement[] => [
   ...screen.getByRole("grid", { name: "Cards" }).querySelectorAll<HTMLElement>("button"),
 ];
 const status = (): string => screen.getByRole("status").textContent;
-const turnLine = (): HTMLElement | null => document.querySelector<HTMLElement>(".ym-pr-turn");
+/** What to do on your turn, and the moves left near the limit: under the status, not in it. */
+const hint = (): HTMLElement | null => document.querySelector<HTMLElement>(".ym-pr-hint");
 
 /** The layout of the default table: cards 2k and 2k + 1 hold face k (0 acorn, 1 apple, 2 bell...). */
 const FACE_NAMES = [
@@ -113,11 +114,13 @@ describe("the table", () => {
     expect(screen.getByRole("region", { name: "Pairs board" })).toBeTruthy();
     const players = within(screen.getByRole("list", { name: "Players" })).getAllByRole("listitem");
     expect(players.map((li) => li.textContent)).toEqual(
-      ["Player 1Ann, you· 1 pair", "Player 2Sam· 1 pair"].map((text) => text),
+      ["Player 1Ann, you (your turn)· 1 pair", "Player 2Sam· 1 pair"].map((text) => text),
     );
+    // Whose turn it is: the highlighted player, named for assistive technology, and no turn line.
     expect(players.map((li) => li.getAttribute("aria-current"))).toEqual(["true", "false"]);
-    expect(turnLine()?.textContent).toBe("Your turn: turn over a card");
-    expect(turnLine()?.getAttribute("data-yours")).toBe("true");
+    expect(players.map((li) => li.getAttribute("data-you"))).toEqual(["true", "false"]);
+    expect(document.querySelector(".ym-pr-turn")).toBeNull();
+    expect(hint()?.textContent).toBe("Your turn: turn over a card.");
   });
 
   it("shows a player who left as out, with the pairs they keep", () => {
@@ -197,7 +200,7 @@ describe("the table", () => {
     setup(game(), { names: ["Ann", "Ann"] });
     const players = within(screen.getByRole("list", { name: "Players" })).getAllByRole("listitem");
     expect(players.map((li) => li.querySelector(".ym-pr-who")?.textContent)).toEqual([
-      "Ann (player 1), you",
+      "Ann (player 1), you (your turn)",
       "Ann (player 2)",
     ]);
   });
@@ -409,7 +412,7 @@ describe("turning a card (pairs §9)", () => {
     // The new view opened the board for the second card.
     expect(cards().filter((c) => c.getAttribute("aria-disabled") === "false")).toHaveLength(19);
     expect(card(2, 1).getAttribute("aria-disabled")).toBe("true");
-    expect(turnLine()?.textContent).toBe("Your turn: turn over a second card");
+    expect(hint()?.textContent).toBe("Your turn: turn over a second card.");
     expect(status()).toBe("You turned over a cat (row 3, column 2).");
   });
 
@@ -466,8 +469,11 @@ describe("turning a card (pairs §9)", () => {
     expect(document.activeElement).toBe(card(1, 1));
     await settle(() => fireEvent.click(card(1, 1)));
     expect(submit).not.toHaveBeenCalled();
-    expect(turnLine()?.textContent).toBe("Sam to play");
-    expect(turnLine()?.getAttribute("data-yours")).toBe("false");
+    expect(hint()).toBeNull();
+    expect(status()).toBe("Sam to play.");
+    const players = within(screen.getByRole("list", { name: "Players" })).getAllByRole("listitem");
+    expect(players.map((li) => li.getAttribute("aria-current"))).toEqual(["false", "true"]);
+    expect(players[1]?.textContent).toContain("(their turn)");
     expect(status()).toBe("Sam to play.");
   });
 
@@ -514,7 +520,7 @@ describe("the second card's outcome (pairs §9)", () => {
     expect(status()).toBe("A pair of acorns! Your turn again.");
     expect(card(0, 0).getAttribute("data-state")).toBe("matched");
     expect(card(0, 0).querySelector(".ym-pr-badge")?.getAttribute("data-no")).toBe("✓" + "1");
-    expect(turnLine()?.textContent).toBe("Your turn: turn over a card");
+    expect(hint()?.textContent).toBe("Your turn: turn over a card.");
   });
 
   it("says the pair was found, without a turn again, when it was the last", () => {
@@ -535,7 +541,7 @@ describe("the second card's outcome (pairs §9)", () => {
     expect(status()).toBe(
       "No match. Sam to play.Your last turn: acorn (row 1, column 1) and apple (row 1, column 3).",
     );
-    expect(turnLine()?.textContent).toBe("Sam to play");
+    expect(hint()).toBeNull();
   });
 
   it("is replaced by the next change of view", () => {
@@ -583,28 +589,28 @@ describe("near the move limit (pairs §9)", () => {
     [399, true],
   ])("with %i moves played, shows the moves left: %s", (moves, shown) => {
     setup(game({ moves }));
-    const text = turnLine()?.textContent ?? "";
+    const text = hint()?.textContent ?? "";
     expect(text.includes("left")).toBe(shown);
     if (shown)
       expect(text).toBe(
-        `Your turn: turn over a card · ${String(400 - moves)} move${moves === 399 ? "" : "s"} left`,
+        `Your turn: turn over a card. ${String(400 - moves)} move${moves === 399 ? "" : "s"} left.`,
       );
   });
 
   it("says one move left in the singular", () => {
     setup(game({ moves: 399 }));
-    expect(turnLine()?.textContent).toBe("Your turn: turn over a card · 1 move left");
+    expect(hint()?.textContent).toBe("Your turn: turn over a card. 1 move left.");
   });
 
   it("counts only the seats still playing, so more players show it earlier", () => {
     setup(game({ seats: 3, moves: 395 }), { names: ["Ann", "Sam", "Bo"] });
-    expect(turnLine()?.textContent).toContain("5 moves left");
+    expect(hint()?.textContent).toContain("5 moves left");
     cleanup();
     setup(game({ seats: 3, moves: 395, out: [null, { atMove: 1, reason: "resigned" }, null] }), {
       names: ["Ann", "Sam", "Bo"],
     });
     // Two playing: the line shows from fewer than 4 moves left, and 5 is more.
-    expect(turnLine()?.textContent).not.toContain("left");
+    expect(hint()?.textContent).not.toContain("left");
   });
 });
 
@@ -629,7 +635,7 @@ describe("a finished game (pairs §9)", () => {
 
   it("offers no tap and no turn line, and draws every card's face", () => {
     setup(over("move-limit"), { status: "finished" });
-    expect(turnLine()).toBeNull();
+    expect(hint()).toBeNull();
     expect(cards().every((c) => c.getAttribute("aria-disabled") === "true")).toBe(true);
     // A card that was never found shows its face, as not found, with a face and no badge.
     expect(card(1, 0).getAttribute("aria-label")).toBe("Row 2, column 1, bell, not found");
