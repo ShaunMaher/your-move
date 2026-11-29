@@ -22,8 +22,6 @@ export interface Tokens {
   readonly accent: string;
   readonly bad: string;
   readonly ok: string;
-  readonly "turn-bg": string;
-  readonly "turn-ink": string;
   /** A face-up card, and the four colours its drawing uses. */
   readonly face: string;
   readonly k1: string;
@@ -52,8 +50,6 @@ export const LIGHT: Tokens = {
   accent: "#92400e",
   bad: "#a31d1d",
   ok: "#1c6b3a",
-  "turn-bg": "#92400e",
-  "turn-ink": "#ffffff",
   face: "#fffaf0",
   k1: "#b3261e",
   k2: "#1f5fa8",
@@ -77,8 +73,6 @@ export const DARK: Tokens = {
   accent: "#f4b942",
   bad: "#ff9b95",
   ok: "#7fd49b",
-  "turn-bg": "#f4b942",
-  "turn-ink": "#1b1405",
   face: "#2a3342",
   k1: "#ff8a80",
   k2: "#7db7ff",
@@ -111,8 +105,6 @@ export const PAIRS: readonly Pair[] = [
   { what: "the acting player's chip", fg: "paper", bg: "ink", kind: "text" },
   { what: "a player number's badge", fg: "paper", bg: "ink", kind: "text" },
   { what: "a matched card's badge", fg: "paper", bg: "done-ink", kind: "text" },
-  { what: "your-turn line", fg: "turn-ink", bg: "turn-bg", kind: "text" },
-  { what: "your-turn line against the page", fg: "turn-bg", bg: "paper", kind: "non-text" },
   { what: "card borders against the page", fg: "muted", bg: "paper", kind: "non-text" },
   { what: "focus ring on the page", fg: "accent", bg: "paper", kind: "non-text" },
   {
@@ -163,7 +155,7 @@ const CSS = `
 .ym-pr-players li { display: flex; align-items: center; gap: 0.35rem; min-width: 0; min-height: 1.5rem;
   padding: 0 0.4rem 0 0.15rem; border: 2px solid transparent; border-radius: 999px; white-space: nowrap; }
 .ym-pr-players [aria-current="true"] { background: var(--pr-ink); color: var(--pr-paper);
-  border-color: var(--pr-ink); font-weight: 700; }
+  border-color: var(--pr-ink); font-weight: 700; text-decoration: underline; text-underline-offset: 0.2em; }
 .ym-pr-players [data-out="true"] { font-style: italic; color: var(--pr-muted); }
 .ym-pr-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .ym-pr-score { flex: none; }
@@ -171,11 +163,13 @@ const CSS = `
   min-width: 1.2rem; height: 1.2rem; padding: 0 0.2rem; border-radius: 999px; background: var(--pr-ink);
   color: var(--pr-paper); font-size: 0.75rem; font-weight: 800; line-height: 1; }
 .ym-pr-players [aria-current="true"] .ym-pr-no { background: var(--pr-paper); color: var(--pr-ink); }
-@media (min-width: 480px) { .ym-pr-players { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem; } }
-.ym-pr-turn { margin: 0; padding: 0.3rem 0.75rem; border: 2px solid var(--pr-line);
-  border-radius: 8px; font-weight: 600; color: var(--pr-muted); }
-.ym-pr-turn[data-yours="true"] { background: var(--pr-turn-bg); color: var(--pr-turn-ink);
-  border-color: var(--pr-turn-bg); font-weight: 800; }
+@media (min-width: 480px) { .ym-pr-players { display: flex; flex-wrap: wrap; gap: 0.25rem 0.75rem;
+  padding-right: var(--frame-reserve, 0px); } }
+.ym-pr-hint { margin: 0; font-weight: 700; }
+/* In two columns the second cell stops short of the frame's menu button; wider, the list wraps and
+   the frame's own padding keeps it clear (up to where the page's column does). */
+@media (max-width: 479px) { .ym-pr-players { padding-right: 0; }
+  .ym-pr-players li:nth-child(2), .ym-pr-players li:nth-child(4) { margin-right: var(--frame-reserve, 0px); } }
 .ym-pr-board { display: flex; flex-direction: column; gap: 4px; width: 100%; }
 .ym-pr-board[data-cols="4"] { --pr-cols: 4; }
 .ym-pr-board[data-cols="5"] { --pr-cols: 5; }

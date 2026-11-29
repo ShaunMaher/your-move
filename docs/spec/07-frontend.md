@@ -4,7 +4,7 @@ React + TypeScript + Vite single-page app in `apps/web`. Mobile portrait first; 
 centred column with a larger board.
 
 The app is a **game shell** (02 §3): it owns sign-in, the game list, new-game flow, lobby, the
-in-game frame (header, menu, history drawer, finished screen), settings and notifications. Each game
+in-game frame (floating menu button, menu, history drawer, finished screen), settings and notifications. Each game
 type's board UI is the `/client` entry point of an installed game package (02 §7), lazy-loaded
 through the generated client import map (02 §7.3) the first time a game of that type is opened or
 created. The service worker precaches the shell and runtime-caches module chunks.
@@ -32,6 +32,26 @@ are no app-only endpoints.
 | `/install` | Short illustrated "Add to Home Screen" guide (shown as a dismissible banner on iOS Safari when not standalone) |
 
 The app name comes from `/api/v1/config` at runtime; nothing name-specific is baked into the build.
+
+**The game frame** (`/g/:id` while the game is not in its lobby; alpha A29). The frame has no header
+bar: the page's top is the board's. A round **menu button** (a three-line "hamburger" drawn in
+inline SVG, at least 44 × 44 CSS px, accessible name "Menu", `aria-haspopup="dialog"`) floats at the top
+right of the screen, `position: fixed`, inside the safe-area insets (`env(safe-area-inset-top)` and
+`-right`), and focus returns to it when the menu closes. It must never cover game content: the
+frame reserves its corner by padding the first row of whatever it shows first (the board's
+players or scores, or the frame's own notice, results or stand-in player list) on the right, and
+the e2e checks this at 320 px with the most players a game allows (8 in Paths). The menu dialog
+starts with the app's navigation, **Your games** (a link to `/`: the home list holds the games
+in progress and those still in their lobby) and **New game** (a link to `/new`), then the game's
+details (name, word list, players), Rules, History, Report a problem and, when it applies,
+Resign, and Close. The game's name is in the menu's details and in the screen's visually hidden
+`h1`. Only the game frame loses its header; every other screen keeps the page bar. The frame's
+own players and turn line, drawn only while there is no board (loading, unsupported version),
+stay as they are. The corner is reserved at scroll position 0, and the game screens are sized to
+fit without scrolling in the main play phases (§5), so the button covering the top right of the
+content after the page has been scrolled is accepted. The reserve holds at every width where the
+page's column reaches the button (up to 575 px), and the e2e checks it at 320 px for the Paths
+players with 8 seats, the Words scores, the Pairs players and the frame's notice.
 
 **AI labels** (02 §9.2, 08 T31): wherever a player's name appears — game list, lobby, header,
 history, finished screen, invitations, the join page — an AI account shows "<owner>'s AI <name>"
@@ -148,19 +168,20 @@ the module's `RulesSheet`.
 ## 2. Word game board layout (portrait phone) — `games/words/client`
 
 (The `paths` board is described in games/paths.md §8, and the `pairs` board in
-games/pairs.md §9. Header, menu and history drawer are provided by the shell for every game.)
+games/pairs.md §9. The menu button, menu and history drawer are provided by the shell for every
+game, §1.)
 
 ```
 ┌─────────────────────────────┐  safe-area top
-│ You 212  •  Sam 187   ⋯     │  score bar and whose turn; the shell's menu (history, rules, resign)
+│ You 212  •  Sam 187      ☰  │  score bar, the acting seat highlighted; the shell's floating menu button
 ├─────────────────────────────┤
 │                             │
 │        15×15 board          │  square, fills width; pinch / double-tap to zoom
 │                             │
 ├─────────────────────────────┤
-│  +24  QUIZ ✓                │  live preview: score + validity
-│ [A][E][R][?][T][S][N]       │  rack: 7 tiles, ≥ 44 pt targets (≥ 40 pt below 360 pt width)
-│ shuffle recall swap pass PLAY│  actions (the board's own)
+│  +24  QUIZ ✓                │  live preview: score + validity, in a block of fixed height (§5)
+│ [A][E][R][?][T][S][N]       │  rack: 7 tiles in one row, ≥ 44 pt targets (≥ 40 pt below 360 pt width)
+│ shuffle recall swap pass PLAY│  actions (the board's own): these never move between taps
 └─────────────────────────────┘  safe-area bottom
 ```
 
@@ -190,17 +211,37 @@ games/pairs.md §9. Header, menu and history drawer are provided by the shell fo
   shell feature of the alpha's A4 slice and M3, not the module's.
 - Submit button disabled when the client engine says the play is invalid; the server still
   validates.
-- **Whose turn it is is plain at a glance** (alpha A10). A turn chip under the scores says "Your
-  turn" (a filled chip in a strong colour, larger text) or, quietly, "Sam's turn" (several seats:
-  "Waiting for Sam and Alex"); it is absent when the game isn't under way or nobody is to act. The
-  seat or seats to act are a filled chip in the score list (the underline stays as a second cue;
-  `aria-current` names them to assistive technology). The chip is the board's one announcement of a
-  change of turn (`role="status"`, filled in place so the change is read when it happens, not on
-  every render); the status line doesn't repeat the turn, though it may follow with its own short
-  hint (two brief announcements at a change of turn are accepted). The shell's frame bar, drawn
-  only where there is no board, words it the same way: "Your turn", "Sam's turn" for one waiting
-  seat, "Waiting for Sam and Alex" for several. A dialog open on the board closes when a new
-  version of the game arrives or the turn passes, and nothing is sent off turn.
+- **Whose turn it is is plain at a glance** (alpha A10, changed by A29). There is no separate turn
+  line: the seat or seats to act are a filled chip in the score list, with the underline as a
+  second cue so it is never colour alone (WCAG 1.4.1), and `aria-current` names them to assistive
+  technology; the chip also carries visually hidden text "Current turn: " *before* the name (the
+  app's own marker, which a display name can't imitate by ending in "(your turn)"), so a screen
+  reader reading the list hears it; `aria-current` is the source of truth. One visually hidden
+  polite live region (`role="status"`, filled in place so the change is read when it happens, not
+  on every render) says "Your turn", "Sam's turn" or, for several seats, "Waiting for Sam and
+  Alex", and is empty when the game isn't under way or nobody is to act; it is the board's one
+  announcement of a change of turn (the status line doesn't repeat the turn, though it may follow
+  with its own short hint: two brief announcements at a change of turn are accepted). The shell's
+  stand-in player list and turn line, drawn only where there is no board, word it the same way:
+  "Your turn", "Sam's turn" for one waiting seat, "Waiting for Sam and Alex" for several. A dialog
+  open on the board closes when a new version of the game arrives or the turn passes, and nothing
+  is sent off turn.
+- **The line above the rack is a block of fixed size** (alpha A29, §5): three lines at 320 px, so
+  the rack and the five buttons below it never move while tiles are placed and the preview changes.
+  What it says, most important first: the refusal of a play or a failed request (at most three
+  lines, and then nothing else shows); the live preview ("+24 QUIZ 24", with at most the first two words and "and 2 more"); the
+  word check ("Checking the words…", "All words are in the word list.", or "Not in the word list:
+  QXZ, JJ." naming as many of the refused words as fit 30 characters, and at least one, then "and
+  more"; the shortened text is `aria-hidden` and the full list is read instead, visually hidden in
+  the same message, so nobody loses it); off turn "Not your turn yet. Tiles you place now are only a
+  plan."; and the selected tile ("Tile A selected. Choose a square."). What doesn't fit the three
+  lines is hidden from the eye but stays in the live region, so it is announced; text is never
+  clipped. The rack is always one row of **slots**, one for each tile the rack held, each as wide
+  as the row allows up to 44 CSS px (at least 40 at 320 px, 44 from 360 px) and 44 high. A tile
+  placed on the board leaves its slot empty and the other tiles keep their places (so tapping tile
+  after tile never moves the next one); while a tile on the board is selected, "↩" (named "Return
+  tile to rack") takes the first empty slot. The row has no side padding (the page's gutters are
+  enough) so seven tiles fit at 320 px.
 - **Planning off turn** (alpha A10). With a rack in an active game a player may place tiles while
   it is not their turn. Such tiles are a plan, not a move: they are drawn as **planned tiles** (a
   paler tile with a dashed outline; the letter keeps its own contrast pair, never reduced
@@ -475,11 +516,35 @@ contradict, and Play still goes through `submit`, where the server remains autho
 - CSS custom properties for all colours/sizes so theming later is trivial.
 - Respect `prefers-reduced-motion` (no tile fly-in animations).
 - Haptics: none (not available to iOS web apps); use subtle visual feedback instead.
+- **The hand-hold rule** (alpha A29; every game's board and the frame). People look mostly at
+  the top half of a phone, because their thumbs cover part of the bottom half, and they control
+  mostly with the bottom half, where their thumbs reach. So a board puts what the person reads
+  (players, whose turn it is, the board itself, the live explanation) in the top half and its
+  controls in the bottom half, and two rules follow:
+  1. **Controls in the bottom half never move between taps**, as a keyboard whose keys moved
+     between keystrokes would be unusable. Whatever sits above a control and can change (a status
+     or preview line) lives in a block of **fixed size**: its height is reserved for its longest
+     possible message at a 320 px wide viewport, and text is never clipped or hidden by overflow
+     (long words break instead). Each game states its line count here, once: **Paths 4 lines,
+     Words 3 lines**; Pairs needs none (nothing above its cards changes height), and the messages are
+     written, and tested at 320 px, to fit them. What doesn't fit is hidden from the eye and kept
+     in the live region (a warning that you'd be put out is never hidden). A state change (selecting a tile, rotating it,
+     placing a tile on the board) may change what the block says and nothing else's position. Moving
+     the live line above the board is not the answer: it moves the board instead.
+  2. **They are reachable without scrolling**: the controls of the main action (a hand, a rack and
+     their buttons) are fully inside the first screen of a 360 × 640 phone, scrolled to the top, for the
+     game's most crowded case (the most players it allows). The page is made to fit by spending
+     the space around the board (tighter player lists, no header bar), never by shrinking a touch
+     target below 44 × 44 CSS px (below 40 where a spec already says so).
+  The e2e measures both: the bounding boxes of the controls before and after taps, and their
+  places in the viewport. As tested, rule 1 covers the Paths tile phase and the Words rack and
+  buttons; the Paths marker phase's notch picker and the Pairs cards are not yet measured (backlog).
 
 ## 6. Accessibility
 
-- Shell: lobby seats, invitations, deadlines and rankings have text equivalents; the game header
-  announces whose turn it is.
+- Shell: lobby seats, invitations, deadlines and rankings have text equivalents; the board marks
+  whose turn it is in its player list with more than colour, and a polite live region announces a
+  change of turn (07 §2).
 - Word game: every square has an accessible name ("Row 8, column 8, double word, empty" / "…
   letter Q, 10 points").
 - Path game: squares, edge notches, hand tiles and rotations have accessible names (games/paths.md

@@ -9,7 +9,7 @@ import { expect } from "./fixtures.js";
 
 /** Whether the page's board says it is this player's turn. */
 export async function isMyTurn(page: Page): Promise<boolean> {
-  return (await page.locator('.ym-p-turn[data-yours="true"]').count()) > 0;
+  return (await page.locator('.ym-p-players li[aria-current="true"][data-you="true"]').count()) > 0;
 }
 
 /** The squares of the board that hold a tile, by their accessible names. */
@@ -74,7 +74,7 @@ export async function playTile(
   await expect(page.locator('[data-target="true"][data-ghost="true"]')).toHaveCount(1);
   expect(await page.locator(".ym-p-trace-group").count()).toBeGreaterThanOrEqual(1);
   const status = (await page.locator(".ym-p-status").textContent()) ?? "";
-  const eliminated = status.includes("Warning: your marker would run off the board");
+  const eliminated = /Warning: (your marker would run off|you'd be out)/u.test(status);
   await page.getByRole("button", { name: "Place", exact: true }).tap();
   return { eliminated };
 }
@@ -82,5 +82,7 @@ export async function playTile(
 /** The names of the players the page's list shows as still in the game, in seat order. */
 export async function alive(page: Page, names: readonly string[]): Promise<string[]> {
   const items = await page.locator('.ym-p-players li[data-out="false"]').allTextContents();
-  return names.filter((name) => items.some((text) => text.startsWith(name)));
+  return names.filter((name) =>
+    items.some((text) => text.replace(/^Current turn: /u, "").startsWith(name)),
+  );
 }
