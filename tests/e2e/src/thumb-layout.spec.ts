@@ -26,6 +26,7 @@ import {
   shot,
 } from "./game-steps.js";
 import { freshAddress, signUp } from "./helpers.js";
+import { createPairsGame, signUpFromLink } from "./pairs-player.js";
 import { isMyTurn, placeMarker } from "./paths-player.js";
 
 // Blocked, so the words test can route the game's requests to show the frame's notice (a page a
@@ -135,28 +136,35 @@ async function expectPathsFits(page: Page, label: string): Promise<void> {
 
 /**
  * Chooses every hand tile in turn and turns each of them, checking after every tap that nothing
- * at the bottom of the board has moved; the status text must have changed on the way, or the test
- * proved nothing.
+ * at the bottom of the board has moved. That the taps really did something is checked from the
+ * hand itself, which does not depend on the deal: the tapped tile is the pressed one, each turn
+ * changes its name (its rotation), and the status block says something while a tile is chosen.
+ * (Whether the words differ is the deal's business: some deals give every tile and turn the same
+ * verdict.)
  */
-async function expectPathsStill(page: Page, distinct: number): Promise<void> {
+async function expectPathsStill(page: Page): Promise<void> {
   const before = await pathsPlaces(page);
-  const said = new Set<string>([(await page.locator(".ym-p-status").textContent()) ?? ""]);
   const tiles = page.locator(".ym-p-hand-tile");
   const rotate = page.getByRole("button", { name: /Rotate/u });
   const count = await tiles.count();
+  expect(count, "a hand to choose from").toBeGreaterThan(0);
   for (let i = 0; i < count; i += 1) {
-    await tiles.nth(i).tap();
+    const tile = tiles.nth(i);
+    await tile.tap();
+    await expect(tile, "the tapped tile is chosen").toHaveAttribute("aria-pressed", "true");
+    const names = new Set<string>();
     for (let turn = 0; turn < 4; turn += 1) {
       expect(await pathsPlaces(page)).toEqual(before);
-      said.add((await page.locator(".ym-p-status").textContent()) ?? "");
+      names.add((await tile.getAttribute("aria-label")) ?? "");
+      expect(
+        ((await page.locator(".ym-p-status").textContent()) ?? "").trim(),
+        "the status says something while a tile is chosen",
+      ).not.toBe("");
       await rotate.tap();
     }
+    expect(names.size, "each turn changed the tile's rotation").toBe(4);
     expect(await pathsPlaces(page)).toEqual(before);
   }
-  expect(
-    said.size,
-    "the status said different things as tiles were chosen and turned",
-  ).toBeGreaterThanOrEqual(distinct);
 }
 
 /** Whether the menu button covers none of the boxes, at the page's top. */
@@ -202,8 +210,9 @@ async function expectBlockHolds(
   page: Page,
   block: string,
   status: string,
-  alertClass: string,
   cases: readonly Injected[],
+  /** The class of the block's alert element, for a board that has one (words). */
+  alertClass?: string,
 ): Promise<void> {
   const results = await page.evaluate(
     ({ block: blockSelector, status: statusSelector, alertClass: alert, cases: all }) => {
@@ -212,11 +221,13 @@ async function expectBlockHolds(
       if (box === null || live === null) throw new Error("no status block");
       const out: { text: string; scroll: number; client: number; lowest: number }[] = [];
       for (const one of all) {
-        box.querySelectorAll(`.${alert}`).forEach((node) => {
-          node.remove();
-        });
+        if (alert !== undefined) {
+          box.querySelectorAll(`.${alert}`).forEach((node) => {
+            node.remove();
+          });
+        }
         live.replaceChildren();
-        if (one.alert !== undefined) {
+        if (one.alert !== undefined && alert !== undefined) {
           const p = document.createElement("p");
           p.className = alert;
           p.textContent = one.alert;
@@ -230,7 +241,9 @@ async function expectBlockHolds(
         }
         const top = box.getBoundingClientRect().top;
         const visible = [
-          ...box.querySelectorAll<HTMLElement>(`.${alert}, ${statusSelector} > span`),
+          ...box.querySelectorAll<HTMLElement>(
+            `${alert === undefined ? "" : `.${alert}, `}${statusSelector} > span`,
+          ),
         ]
           .filter((node) => !node.className.includes("-vh"))
           .map((node) => node.getBoundingClientRect().bottom - top);
@@ -296,8 +309,8 @@ test("paths: the hand and its buttons never move, and fit the screen, for two pl
         page,
         `paths 2 players ${String(phone.width)}x${String(phone.height)} ${who}`,
       );
-      // Whoever's turn it is, choosing and turning tiles brings the verdicts and the prompt.
-      await expectPathsStill(page, 2);
+      // Whoever's turn it is, choosing and turning tiles moves nothing at the bottom.
+      await expectPathsStill(page);
       await shot(
         page,
         `paths-tile-phase-${String(phone.width)}x${String(phone.height)}-${who.replace(" ", "-")}`,
@@ -379,7 +392,7 @@ test("paths: the hand and its buttons fit the screen, and the menu button clears
   for (const phone of PHONES) {
     await acting.setViewportSize(phone);
     await expectPathsFits(acting, `paths 8 players ${String(phone.width)}x${String(phone.height)}`);
-    await expectPathsStill(acting, 2);
+    await expectPathsStill(acting);
     // Every player's line is whole on one line, and the menu button covers none of them.
     for (const item of await acting.locator(".ym-p-players li").all()) {
       expect((await boxOf(item)).height, "a player is one line").toBeLessThan(36);
@@ -408,7 +421,7 @@ test("paths: the hand and its buttons fit the screen, and the menu button clears
   await expectClearOfMenu(acting, "player", acting.locator(".ym-p-players li"));
   await shot(acting, "paths-8-players-320x568", false);
   const wide = "WWWWWWWWWWW… (orange square)";
-  await expectBlockHolds(acting, ".ym-p-status", ".ym-p-status", "ym-p-alert-none", [
+  await expectBlockHolds(acting, ".ym-p-status", ".ym-p-status", [
     {
       lines: [
         { text: "Not your turn. Board may change." },
@@ -595,60 +608,81 @@ test("words: the rack and its buttons never move while tiles are placed, and fit
   expect(covered, "an open dialog covers the menu button").toBe(true);
   await page.keyboard.press("Escape");
   // Last, since it rewrites the block's text under the board's feet.
-  await expectBlockHolds(page, ".ym-w-statusbox", ".ym-w-status", "ym-w-alert", [
-    {
-      alert:
-        "The game moved on while you were choosing. Your tiles are kept; the board is refreshing.",
-      lines: [{ text: "Not your turn yet. Tiles you place now are only a plan.", hidden: true }],
-    },
-    {
-      alert: `Not in the word list: ${"W".repeat(15)} and more.`,
-      lines: [{ text: "x", hidden: true }],
-    },
-    { alert: "Not in the word list: MMMMMMMMMM, WWWWWWWWWW and more.", lines: [] },
-    {
-      lines: [
-        { text: "+999 WWWWWWWWWWWWWWW 999, MMMMMMMMMMMMMMM 999 and 12 more · uses every tile" },
-        // Over the block's lines by the board's own count, so the board hides it from the eye.
-        { text: "Couldn't check the words now; the server will when you play.", hidden: true },
-      ],
-    },
-    {
-      lines: [
-        { text: "+99 WWWWWWWWWWWWWWW 99" },
-        { text: "Not your turn yet. Tiles you place now are only a plan." },
-      ],
-    },
-  ]);
+  await expectBlockHolds(
+    page,
+    ".ym-w-statusbox",
+    ".ym-w-status",
+    [
+      {
+        alert:
+          "The game moved on while you were choosing. Your tiles are kept; the board is refreshing.",
+        lines: [{ text: "Not your turn yet. Tiles you place now are only a plan.", hidden: true }],
+      },
+      {
+        alert: `Not in the word list: ${"W".repeat(15)} and more.`,
+        lines: [{ text: "x", hidden: true }],
+      },
+      { alert: "Not in the word list: MMMMMMMMMM, WWWWWWWWWW and more.", lines: [] },
+      // The longest refusal errorText makes (two 14-letter words, 30 characters; a unit test pins it).
+      {
+        alert: `Not in the word list: ${"W".repeat(14)}, ${"W".repeat(14)} and more.`,
+        lines: [{ text: "x", hidden: true }],
+      },
+      {
+        lines: [
+          { text: "+999 WWWWWWWWWWWWWWW 999, MMMMMMMMMMMMMMM 999 and 12 more · uses every tile" },
+          // Over the block's lines by the board's own count, so the board hides it from the eye.
+          { text: "Couldn't check the words now; the server will when you play.", hidden: true },
+        ],
+      },
+      {
+        lines: [
+          { text: "+99 WWWWWWWWWWWWWWW 99" },
+          { text: "Not your turn yet. Tiles you place now are only a plan." },
+        ],
+      },
+    ],
+    "ym-w-alert",
+  );
 });
 
-test("pairs: the menu button clears the players at 320 px and at 560 px, where the list wraps and the page's column still reaches it", async ({
+test("pairs: the menu button clears every player, for six players, at 320 px and up to 575 px, where the list wraps and the page's column still reaches it", async ({
   page: ann,
   friend: bob,
+  many,
 }) => {
-  test.setTimeout(THUMB_LAYOUT_TEST_TIMEOUT_MS);
-  const bobAddress = freshAddress();
+  test.setTimeout(EIGHT_PLAYERS_TEST_TIMEOUT_MS);
+  const others = [bob, ...many.slice(0, 4)];
   await signUp(ann, freshAddress(), "Ann");
-  await signUp(bob, bobAddress, "Bob");
-  await createAndAccept(ann, bob, bobAddress, "Pairs");
+  const token = await createPairsGame(ann, "4x4", 6);
+  for (const [i, page] of others.entries()) {
+    await signUpFromLink(page, token, ["Bob", "Cy", "Di", "Ed", "Flo"][i] ?? "Player");
+  }
   await refocus(ann);
+  await expect(ann.getByRole("button", { name: "Start game" })).toBeEnabled(FAR);
+  await ann.getByRole("button", { name: "Start game" }).click();
   await expect(ann.getByRole("region", { name: "Pairs board" })).toBeVisible(FAR);
+  await expect(ann.locator(".ym-pr-players li")).toHaveCount(6);
   for (const width of [320, 479, 480, 560, 575]) {
     await ann.setViewportSize({ width, height: 700 });
     await ann.evaluate(() => {
       window.scrollTo(0, 0);
     });
+    // Every player, not only the reserve: no chip of any row is under the button.
     await expectClearOfMenu(ann, `player at ${String(width)} px`, ann.locator(".ym-pr-players li"));
-    // The reserve itself, not only where the chips happen to be: the list's own padding when it
-    // wraps (480 px and up), or the second cell's margin in two columns.
+    // The reserve itself: the list's padding when it wraps (480 px and up), or the margin of the
+    // right-hand cells of the first two rows in two columns.
     const reserved = await ann.evaluate((wide) => {
       const list = document.querySelector(".ym-pr-players");
-      const second = document.querySelector(".ym-pr-players li:nth-child(2)");
-      if (list === null || second === null) return 0;
-      return wide
-        ? Number.parseFloat(getComputedStyle(list).paddingRight)
-        : Number.parseFloat(getComputedStyle(second).marginRight);
+      if (list === null) return [0];
+      if (wide) return [Number.parseFloat(getComputedStyle(list).paddingRight)];
+      return [2, 4].map((n) => {
+        const cell = document.querySelector(`.ym-pr-players li:nth-child(${String(n)})`);
+        return cell === null ? 0 : Number.parseFloat(getComputedStyle(cell).marginRight);
+      });
     }, width >= 480);
-    expect(reserved, `the reserve at ${String(width)} px`).toBeGreaterThanOrEqual(36);
+    for (const one of reserved) {
+      expect(one, `the reserve at ${String(width)} px`).toBeGreaterThanOrEqual(36);
+    }
   }
 });

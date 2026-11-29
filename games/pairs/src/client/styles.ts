@@ -169,7 +169,7 @@ const CSS = `
 /* In two columns the second cell stops short of the frame's menu button; wider, the list wraps and
    the frame's own padding keeps it clear (up to where the page's column does). */
 @media (max-width: 479px) { .ym-pr-players { padding-right: 0; }
-  .ym-pr-players li:nth-child(2) { margin-right: var(--frame-reserve, 0px); } }
+  .ym-pr-players li:nth-child(2), .ym-pr-players li:nth-child(4) { margin-right: var(--frame-reserve, 0px); } }
 .ym-pr-board { display: flex; flex-direction: column; gap: 4px; width: 100%; }
 .ym-pr-board[data-cols="4"] { --pr-cols: 4; }
 .ym-pr-board[data-cols="5"] { --pr-cols: 5; }

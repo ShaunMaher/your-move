@@ -231,7 +231,9 @@ game, §1.)
   What it says, most important first: the refusal of a play or a failed request (at most three
   lines, and then nothing else shows); the live preview ("+24 QUIZ 24", with at most the first two words and "and 2 more"); the
   word check ("Checking the words…", "All words are in the word list.", or "Not in the word list:
-  QXZ, JJ." naming at most three); off turn "Not your turn yet. Tiles you place now are only a
+  QXZ, JJ." naming as many of the refused words as fit 30 characters, and at least one, then "and
+  more"; the shortened text is `aria-hidden` and the full list is read instead, visually hidden in
+  the same message, so nobody loses it); off turn "Not your turn yet. Tiles you place now are only a
   plan."; and the selected tile ("Tile A selected. Choose a square."). What doesn't fit the three
   lines is hidden from the eye but stays in the live region, so it is announced; text is never
   clipped. The rack is always one row of **slots**, one for each tile the rack held, each as wide
