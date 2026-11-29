@@ -161,9 +161,42 @@ describe("the board's colours", () => {
     expect(STYLE_TEXT).toMatch(/\.ym-p-stage \{[^}]*width: min\(100%, calc\(6 \* 56pt\)\)/u);
   });
 
+  it("makes the board give way to the controls on a short screen, never below 44 px a square (07 §5)", () => {
+    // The stage is also at most the height left once the rest of the page is counted, and
+    // `max(6 * 2.75rem, …)` keeps every square a touch target.
+    // Only in the tile phase, where the squares are not tapped: the marker phase's edge squares keep
+    // the width formula's 48 px at 320.
+    expect(STYLE_TEXT).toMatch(
+      /\.ym-p\[data-phase="tiles"\] \.ym-p-stage \{[^}]*max\(calc\(6 \* 2\.75rem\), calc\(100dvh - var\(--p-chrome\)\)\)/u,
+    );
+    expect(STYLE_TEXT).toContain("--p-chrome: calc(1rem + var(--p-players) + var(--p-status)");
+    expect(STYLE_TEXT).toContain('.ym-p[data-rows="4"] { --p-rows: 4; }');
+  });
+
+  it("reserves a fixed block for the status, never clipped, and has no turn line (07 §5)", () => {
+    expect(STYLE_TEXT).toContain("--p-status: 4.5rem");
+    expect(STYLE_TEXT).toMatch(/\.ym-p-status \{ height: var\(--p-status\);/u);
+    const rule = /\.ym-p-status \{([^}]*)\}/u.exec(STYLE_TEXT)?.[1] ?? "";
+    expect(rule).not.toMatch(/overflow(-x|-y)?:/u);
+    expect(rule).toContain("overflow-wrap: anywhere");
+    expect(STYLE_TEXT).not.toContain(".ym-p-turn");
+  });
+
+  it("marks the acting player by more than colour: filled, and underlined", () => {
+    expect(STYLE_TEXT).toMatch(
+      /\.ym-p-players \[aria-current="true"\] \{[^}]*background: var\(--p-ink\)[^}]*text-decoration: underline/u,
+    );
+  });
+
+  it("keeps the first row of players clear of the frame's menu button", () => {
+    expect(STYLE_TEXT).toContain(
+      ".ym-p-players li:nth-child(2), .ym-p-players li:nth-child(4) { margin-right: var(--frame-reserve, 0px); }",
+    );
+  });
+
   it("keeps hand tiles and buttons at 44 px or more, and 40 px or more on the smallest phones", () => {
-    expect(STYLE_TEXT).toContain("--p-hand: 4.5rem");
-    expect(STYLE_TEXT).toContain("@media (max-width: 359px) { .ym-p { --p-hand: 4rem; } }");
+    expect(STYLE_TEXT).toContain("--p-hand: 4rem");
+    expect(STYLE_TEXT).toContain("@media (max-width: 359px) { .ym-p { --p-hand: 3.75rem; } }");
     // Every button of the marker phase, "Choose another square" included, is 44 CSS px or more.
     expect(STYLE_TEXT).toMatch(
       /\.ym-p-actions button, \.ym-p-picker button \{[^}]*min-height: 2\.75rem; min-width: 2\.75rem/u,

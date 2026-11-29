@@ -39,7 +39,7 @@ test("the board says when the rack can't make a word, and suggests a swap", asyn
   await refocus(ann);
   const board = ann.getByRole("region", { name: "Words board" });
   await expect(board).toBeVisible(FAR);
-  await expect(board.getByText("Your turn")).toBeVisible(FAR);
+  await expect(board.getByRole("status").first()).toHaveText("Your turn", FAR);
 
   await expect(
     board.getByText("No word can be played with your tiles. Try swapping some."),
@@ -76,7 +76,7 @@ test("once the board has the word list, placing tiles asks the server for no pre
   });
   await refocus(ann);
   const board = ann.getByRole("region", { name: "Words board" });
-  await expect(board.getByText("Your turn")).toBeVisible(FAR);
+  await expect(board.getByRole("status").first()).toHaveText("Your turn", FAR);
   const hint = board.getByText("No word can be played with your tiles. Try swapping some.");
   await expect(hint).toBeVisible(FAR);
   await ann.unroute(unplayable);

@@ -232,10 +232,43 @@ Options = {
   formula; markers on the board's edge notches hang half outside the board, into the gutter. The
   touch-target minimum is separate and in CSS px: every tappable control is at least 44 × 44 CSS px
   (WCAG 2.5.5).
-- **Layout**, top to bottom: the players (marker, name, tiles held or "out"), the turn line, the
-  board, a live status line, then the hand and its two buttons, or in the marker phase the notch
-  picker. The board owns the players and the turn (02 §3). The page order keeps the board's top
-  on the first screen of a 320 px phone.
+- **Layout**, top to bottom: the players (marker, name, tiles held or "out"), the board, a live
+  status block, then the hand and its two buttons, or in the marker phase the notch picker. There
+  is no turn line: the board owns the players and the turn (02 §3) by highlighting the acting
+  player (07 §2: filled and underlined, so never colour alone; `aria-current`; and visually
+  hidden "Current turn: " before the name), with one visually hidden polite live region
+  that says "Your turn: choose a tile.", "Bo's turn." or "Bo is placing their marker." when the
+  turn changes. The hand-hold rule (07 §5) shapes the page: what changes is in the top half and
+  the controls in the bottom half don't move.
+  - **Players**: a grid of two columns, one line a player (marker, name cut with an ellipsis, then
+    the tile count or why they are out), so 8 players take four lines. The first row keeps the
+    frame's menu button clear (07 §1): the second and fourth players' cells (the right-hand cells of
+    the first two rows, which the 44 px button reaches) stop short of the corner.
+  - **The status block has a fixed size** (the four lines 07 §5 gives Paths at 320 px), whatever it says. Its
+    messages are short enough to fit: an error (at most two lines) ranks just below a warning that you'd be out, which is never hidden; the verdict on the
+    chosen tile is one paragraph of at most three lines ("Your marker would stay on the board.",
+    "Warning: your marker would run off the board and you'd be out.", "Warning: you'd be out.
+    Another tile or turn keeps you in, so you can't play this one.", "Warning: you'd be out. Every
+    choice does the same, so you must play one.", each with " Also out: Bo." or "Also out: 3
+    others." when other markers would go too); off turn "Not your turn. Board may change." comes
+    before it; the prompts ("Choose a tile. Tap it again, or press Rotate, to turn it.", "Tap an
+    edge square, then choose a notch for your marker.") and the note of what just happened ("Ann
+    placed a tile. Bo ran off the board.") are the lowest. Names in it are cut to 12 characters, and
+    more than two markers are counted ("3 markers ran off the board."); the players list always
+    has the whole name. Lines are ranked, and a line that wouldn't fit is hidden from the eye (the
+    visually hidden style, never `overflow: hidden`) but stays in the live region, so it is
+    announced; text is never clipped. Choosing or turning a tile, by tap or by key, clears an error. Names in it are cut by grapheme first and told apart after, so two long names that start alike still carry their marker's look.
+  - **Nothing below the board moves** while tiles are chosen and turned: the hand tiles, the ↻
+    Rotate button and Place keep exactly their places (the e2e measures their boxes before and
+    after several turns).
+  - **Fits without scrolling**: with the page at its top, the hand and both buttons are inside a
+    360 × 640 and a 390 × 664 viewport in the tile phase, with 2 players and with 8. The board
+    gives way to make this so: it is at most `100dvh` less the height of everything else (the
+    players' rows, the status block, the hand, the buttons and the page's padding, all known), but
+    never narrower than 6 × 44 CSS px, so a square is always a touch target. This is the tile
+    phase only, where the squares are not tapped; the marker phase keeps the width formula, so its
+    edge squares are 48 px at 320, and where the screen is taller than the rest needs the board is
+    the width formula in both.
 - Your hand shows below the board. Tap a tile to select it, tap it again (or use the ↻ button) to
   rotate. The target square is always highlighted. A ghost overlay shows the tile and the resulting
   path traces for every marker that would move, with a clear warning when your own marker would be
@@ -247,12 +280,12 @@ Options = {
   - A tile that puts your marker out is also marked on its hand tile (a "✗ out" chip beside the
     tile; "✓ safe" otherwise) and in its accessible name. With `avoidIfPossible`, while some tile
     and rotation in hand keeps your marker on the board, **Place** is disabled for one that
-    doesn't, with the line "Another tile or turn keeps your marker on the board, so you can't
-    play this one." (the server would refuse it with `SELF_ELIMINATION_AVOIDABLE`); when every
-    choice puts you out, **Place** stays enabled and the line says you must play one anyway.
+    doesn't, with the line "Another tile or turn keeps you in, so you can't play this one." (the
+    server would refuse it with `SELF_ELIMINATION_AVOIDABLE`); when every choice puts you out,
+    **Place** stays enabled and the line says you must play one.
     The warning is words, never only colour.
-  - Off turn you may select and turn tiles to plan; the status says the board may change, and
-    **Place** is disabled.
+  - Off turn you may select and turn tiles to plan; the status says "Not your turn. Board may
+    change.", and **Place** is disabled.
   - Keyboard (07 §6): arrow keys choose a hand tile, R turns it, Enter places the chosen tile,
     Space (or a tap on a button) selects and turns, as a tap does.
 - Movement animates marker by marker along the traces. With `prefers-reduced-motion`, markers jump

@@ -37,7 +37,22 @@ import {
 } from "./plan.js";
 import { Stage, type Ghost } from "./Stage.js";
 import { installStyles } from "./styles.js";
-import { errorText, handTileName, list, notchButtonName, plural, seatNames } from "./text.js";
+import {
+  alsoOut,
+  briefList,
+  errorText,
+  handTileName,
+  hiddenLines,
+  MARKER_PROMPT,
+  notchButtonName,
+  OFF_TURN,
+  plural,
+  PROMPT,
+  seatNames,
+  statusNames,
+  verdictText,
+  type StatusLine,
+} from "./text.js";
 import { Unsupported } from "./Unsupported.js";
 
 type Props = BoardProps<Action, View, unknown>;
@@ -69,8 +84,8 @@ function moveNote(replay: Replay, names: readonly string[]): string {
   const crashes = eliminated.filter((seat) => crashed.has(seat));
   const offBoard = eliminated.filter((seat) => !crashed.has(seat));
   const parts = [`${who} placed a tile.`];
-  if (crashes.length > 0) parts.push(`${list(named(crashes))} crashed.`);
-  if (offBoard.length > 0) parts.push(`${list(named(offBoard))} ran off the board.`);
+  if (crashes.length > 0) parts.push(`${briefList(named(crashes))} crashed.`);
+  if (offBoard.length > 0) parts.push(`${briefList(named(offBoard))} ran off the board.`);
   return parts.join(" ");
 }
 
@@ -113,6 +128,8 @@ interface Anim {
 function Table(props: Props & { readonly options: Options }): ReactElement {
   const { game, view, options } = props;
   const names = seatNames(game, view.markers.length);
+  // For the fixed status block: cut, then told apart (S-1).
+  const brief = statusNames(game, view.markers.length);
   const seat: Seat | null = game.yourSeat;
   const hand = view.yourHand ?? NO_TILES;
   const active = game.status === "active";
@@ -142,9 +159,9 @@ function Table(props: Props & { readonly options: Options }): ReactElement {
     setAim(null);
     setNote(
       replay !== null
-        ? moveNote(replay, names)
+        ? moveNote(replay, brief)
         : marked && seen.view.toAct[0] !== undefined
-          ? `${names[seen.view.toAct[0]] ?? "Someone"} placed their marker.`
+          ? `${brief[seen.view.toAct[0]] ?? "Someone"} placed their marker.`
           : null,
     );
     const all = replay === null || reducedMotion() ? null : walks(replay);
@@ -225,17 +242,22 @@ function Table(props: Props & { readonly options: Options }): ReactElement {
   }
 
   function turn(tileId: number): void {
+    setMessage(null);
     setRotations((now) => ({ ...now, [tileId]: ((now[tileId] ?? 0) + 1) % 4 }));
   }
 
   function tap(tileId: number): void {
     if (chosen === tileId) turn(tileId);
-    else setSelected(tileId);
+    else {
+      setMessage(null);
+      setSelected(tileId);
+    }
   }
 
   function choose(index: number): void {
     const tileId = hand[(index + hand.length) % hand.length];
     if (tileId === undefined) return;
+    setMessage(null);
     setSelected(tileId);
     tiles.current[(index + hand.length) % hand.length]?.focus();
   }
@@ -262,58 +284,52 @@ function Table(props: Props & { readonly options: Options }): ReactElement {
         // Enter places the tile in hand (07 §6); Space still selects and turns it, as a tap does.
         event.preventDefault();
         if (chosen === tileId) place();
-        else setSelected(tileId);
+        else {
+          setMessage(null);
+          setSelected(tileId);
+        }
         break;
       default:
     }
   }
 
-  const status: { tone?: "bad" | "ok"; text: string }[] = [];
-  if (message !== null) status.push({ tone: "bad", text: message });
-  if (note !== null) status.push({ text: note });
+  // The status block is a fixed size (07 §5), four lines at 320 px, so what it says is ranked: an
+  // warning of being put out first, then an error, then the other verdicts, then the prompts, and last what just
+  // happened. What doesn't fit is hidden from the eye but stays in the live region, so it is still
+  // announced. In the page the note comes first, as it was said first.
+  const lines: StatusLine[] = [];
+  if (note !== null) lines.push({ rank: 4, text: note });
+  if (message !== null) lines.push({ rank: 1, tone: "bad", text: message });
   if (view.phase === "markers" && active && canAct && picked === null) {
-    status.push({
-      text: "Tap a square on the edge of the board, then choose a notch for your marker.",
-    });
+    lines.push({ rank: 3, text: MARKER_PROMPT });
   }
   if (view.phase === "tiles" && active && seat !== null && !out) {
-    if (!game.yourTurn && chosen !== null) {
-      status.push({ text: "It isn't your turn yet; this is how the board looks now." });
-    }
+    if (!game.yourTurn && chosen !== null) lines.push({ rank: 1, text: OFF_TURN });
     if (preview === null && hand.length > 0 && game.yourTurn) {
-      status.push({ text: "Choose a tile. Tap it again, or press Rotate, to turn it." });
+      lines.push({ rank: 3, text: PROMPT });
     }
     if (preview !== null) {
       const others = preview.movement.eliminated.filter((who) => who !== seat);
-      if (preview.eliminatesYou) {
-        status.push({
-          tone: "bad",
-          text: "Warning: your marker would run off the board and you would be out.",
-        });
-        if (verdict?.blocked === true) {
-          status.push({
-            tone: "bad",
-            text: "Another tile or turn keeps your marker on the board, so you can't play this one.",
-          });
-        } else if (avoid) {
-          status.push({
-            text: "Every tile and turn in your hand does the same, so you must play one anyway.",
-          });
-        }
-      } else {
-        status.push({ tone: "ok", text: "Your marker would stay on the board." });
-      }
-      if (others.length > 0) {
-        status.push({ text: `${list(others.map((who) => names[who] ?? ""))} would be out too.` });
-      }
+      lines.push({
+        // The warning that you'd be out is never hidden, whatever else is shown (A29-S-3).
+        rank: preview.eliminatesYou ? 0 : 2,
+        tone: preview.eliminatesYou ? "bad" : "ok",
+        text: verdictText({
+          eliminatesYou: preview.eliminatesYou,
+          blocked: verdict?.blocked === true,
+          avoid,
+          others: alsoOut(others.map((who) => brief[who] ?? "")),
+        }),
+      });
     }
   }
+  const hidden = hiddenLines(lines);
 
+  // Said once, politely, when the turn changes: the board shows it with the highlighted player.
   const mover = game.toAct[0];
   const who = mover === undefined ? "Someone" : (names[mover] ?? "Someone");
   let turnText = "";
-  if (game.status === "finished") turnText = "Game over.";
-  else if (active && game.yourTurn) {
+  if (active && game.yourTurn) {
     turnText =
       view.phase === "markers"
         ? "Your turn: choose where your marker starts."
@@ -325,15 +341,26 @@ function Table(props: Props & { readonly options: Options }): ReactElement {
   const pickedNotches = picked === null ? [] : edgeNotchesOf(view.boardSize, picked.r, picked.c);
 
   return (
-    <section className="ym-p" aria-label="Paths board">
+    <section
+      className="ym-p"
+      aria-label="Paths board"
+      data-rows={Math.ceil(names.length / 2)}
+      data-phase={view.phase}
+    >
       <ul className="ym-p-players" aria-label="Players">
         {names.map((name, who) => {
           const marker = view.markers[who];
           const reason = marker?.out?.reason;
           return (
-            <li key={who} aria-current={game.toAct.includes(who)} data-out={reason !== undefined}>
+            <li
+              key={who}
+              aria-current={game.toAct.includes(who)}
+              data-out={reason !== undefined}
+              data-you={who === seat}
+            >
               <MarkerIcon seat={who} />
-              <span>
+              <span className="ym-p-who">
+                {game.toAct.includes(who) && <span className="ym-p-vh">Current turn: </span>}
                 {name}
                 {who === seat ? " (you)" : ""}
                 <span className="ym-p-vh">, {lookName(who)} marker</span>
@@ -351,11 +378,9 @@ function Table(props: Props & { readonly options: Options }): ReactElement {
           );
         })}
       </ul>
-      {turnText !== "" && (
-        <p className="ym-p-turn" data-yours={active && game.yourTurn && !out}>
-          {turnText}
-        </p>
-      )}
+      <p className="ym-p-vh" role="status">
+        {turnText}
+      </p>
       <Stage
         view={view}
         seat={seat}
@@ -374,8 +399,8 @@ function Table(props: Props & { readonly options: Options }): ReactElement {
         }}
       />
       <div className="ym-p-status" role="status" aria-live="polite" aria-atomic="true">
-        {status.map((line, i) => (
-          <span key={i} data-tone={line.tone}>
+        {lines.map((line, i) => (
+          <span key={i} data-tone={line.tone} className={hidden.has(line) ? "ym-p-vh" : undefined}>
             {line.text}
           </span>
         ))}

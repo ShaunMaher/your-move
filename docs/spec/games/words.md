@@ -624,3 +624,14 @@ pass instead of hunting for a word that isn't there.
   unmount mid-search; shell tests that the list is handed over only when public, intact, a word
   list and loaded, as one object per list; and a Playwright check that a real game shows the hint (the
   rack in the viewer's own copy of the view rewritten to one that forms no word).
+
+### 10.9 Board layout (07 §2, §5)
+
+The board follows the hand-hold rule (07 §5): the scores are the top row (with the acting seat
+filled and underlined, and a hidden "Current turn: " before its name for assistive technology; there
+is no turn chip, and one visually hidden live region says "Your turn", "Sam's turn" or "Waiting for
+Sam and Alex"), then the bag and last play, the board, the status block of fixed size, the rack
+in one row and its five buttons. The status block, the rack and the buttons keep their places as
+tiles are placed, recalled and previewed (the e2e measures them), and the rack and Play are inside a
+390 × 664 viewport with the page at its top. The first row of scores keeps the frame's menu button
+clear (07 §1).

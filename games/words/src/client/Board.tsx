@@ -59,7 +59,7 @@ import {
   type Target,
   type Tentative,
 } from "./tentative.js";
-import { errorText, plural, seatNames, shown } from "./text.js";
+import { errorText, linesOf, plural, seatNames, shown, shownCount, wordsLine } from "./text.js";
 import { Unsupported } from "./Unsupported.js";
 
 type Props = BoardProps<Action, View, PreviewResult>;
@@ -464,17 +464,16 @@ function Table(
     <section className="ym-w" aria-label="Words board">
       <ul className="ym-w-scores" aria-label="Scores">
         {names.map((name, seat) => (
-          <li key={seat} aria-current={game.toAct.includes(seat)}>
+          <li key={seat} aria-current={game.toAct.includes(seat)} data-you={seat === game.yourSeat}>
+            {game.toAct.includes(seat) && <span className="ym-w-vh">Current turn: </span>}
             {name}
             {seat === game.yourSeat ? " (you)" : ""} {String(view.scores[seat] ?? 0)}
           </li>
         ))}
       </ul>
-      {turn !== null && (
-        <p className="ym-w-turn" role="status" data-yours={game.yourTurn}>
-          {turn}
-        </p>
-      )}
+      <p className="ym-w-vh" role="status">
+        {turn}
+      </p>
       <p className="ym-w-meta">
         {plural(view.bagCount, "tile", "tiles")} in the bag
         {view.lastMove === null ? "" : ` · ${formatText(engine.describe(view.lastMove), names)}`}
@@ -505,24 +504,28 @@ function Table(
 
       {canArrange && (
         <>
-          <div className="ym-w-status" aria-live="polite" aria-atomic="true">
-            {note !== null && <span key={note.n}>{note.text}</span>}
-            <Status
-              analysis={analysis}
-              answer={answer}
-              held={held}
-              sent={sent}
-              canAct={canAct}
-              noPlay={noPlay}
-            />
+          <div className="ym-w-statusbox">
+            {message !== null && (
+              <p role="alert" className="ym-w-alert" data-tone="bad">
+                {message}
+              </p>
+            )}
+            <div className="ym-w-status" aria-live="polite" aria-atomic="true">
+              <Status
+                note={note}
+                reserved={message === null ? 0 : linesOf(message)}
+                analysis={analysis}
+                answer={answer}
+                held={held}
+                sent={sent}
+                canAct={canAct}
+                noPlay={noPlay}
+              />
+            </div>
           </div>
-          {message !== null && (
-            <p role="alert" className="ym-w-status" data-tone="bad">
-              {message}
-            </p>
-          )}
           <Rack
             tiles={rack}
+            order={t.order}
             ids={onRack(t)}
             points={points}
             selected={heldTile}
@@ -697,62 +700,113 @@ function turnLine(game: Props["game"], names: readonly string[]): string | null 
   return acting.length === 1 ? `${acting[0] ?? ""}'s turn` : `Waiting for ${acting.join(" and ")}`;
 }
 
-/** The line under the board: what the tiles on the board would do, or what to do next. */
-function Status(props: {
+/** One thing the status block says. */
+interface Entry {
+  readonly key: string;
+  readonly text: string;
+  readonly node?: ReactElement;
+  readonly tone?: "bad" | "ok";
+  readonly meta?: boolean;
+}
+
+/**
+ * What the status block says, most important first: a note of what just happened, what the tiles
+ * on the board would do, what is still to be checked, and what to do next.
+ */
+function statusEntries(props: {
+  readonly note: { readonly text: string; readonly n: number } | null;
   readonly analysis: ReturnType<typeof analyseViewPlay> | null;
   readonly answer: Answer | null;
   readonly held: string | null;
   readonly sent: boolean;
   readonly canAct: boolean;
-  /** The no-play hint, shown instead of the prompt while no tiles are on the board. */
   readonly noPlay: string | null;
-}): ReactElement {
+}): Entry[] {
   const { analysis, answer, held } = props;
+  const entries: Entry[] = [];
+  if (props.note !== null) {
+    entries.push({ key: `note-${String(props.note.n)}`, text: props.note.text });
+  }
   // Selecting a tile (by tap or by keyboard) is announced, with what to do next.
-  const holding = held === null ? null : <span>{held} selected. Choose a square.</span>;
-  if (props.sent) return <span>Sent. Waiting for the board to update.</span>;
-  // Off turn the tiles are a plan: the local score and the placement rules show, and the words
-  // only when the board has the list (07 §2); nothing is asked of the server. The line says so.
-  const plan = props.canAct ? null : <span className="ym-w-meta">{PLANNING}</span>;
+  const holding: Entry | null =
+    held === null
+      ? null
+      : { key: "holding", text: `${held} selected. Choose a square.`, meta: false };
+  if (props.sent) {
+    return [...entries, { key: "sent", text: "Sent. Waiting for the board to update." }];
+  }
   if (analysis === null) {
-    if (!props.canAct) {
-      return (
-        <>
-          {holding}
-          <span>{PLANNING}</span>
-        </>
-      );
+    if (holding !== null) entries.push(holding);
+    if (!props.canAct) entries.push({ key: "plan", text: PLANNING });
+    else if (holding === null) {
+      entries.push({ key: "prompt", text: props.noPlay ?? "Place tiles to make a word." });
     }
-    return holding ?? <span>{props.noPlay ?? "Place tiles to make a word."}</span>;
+    return entries;
   }
   if (isGameError(analysis)) {
-    return (
-      <>
-        {holding}
-        <span>{errorText(analysis)}</span>
-        {plan}
-      </>
-    );
+    entries.push({ key: "analysis", text: errorText(analysis) });
+    if (!props.canAct) entries.push({ key: "plan", text: PLANNING, meta: true });
+    if (holding !== null) entries.push(holding);
+    return entries;
   }
-  const words = analysis.words.map((w) => `${w.word.toUpperCase()} ${String(w.score)}`).join(", ");
+  const line = wordsLine(analysis.words);
   const result = answer !== null && answer !== "unchecked" && !isGameError(answer) ? answer : null;
   const refusal = isRefusal(answer) ? answer : null;
+  const bingo = analysis.bingo ? " · uses every tile" : "";
+  const score = `+${String(result?.score ?? analysis.score)}`;
+  entries.push({
+    key: "score",
+    text: `${score} ${line}${bingo}`,
+    node: (
+      <>
+        <span className="ym-w-score">{score}</span> {line}
+        {bingo}
+      </>
+    ),
+  });
+  if (props.canAct && answer === null) {
+    entries.push({ key: "check", text: "Checking the words…", meta: true });
+  }
+  if (props.canAct && answer === "unchecked") {
+    entries.push({
+      key: "check",
+      text: "Couldn't check the words now; the server will when you play.",
+      meta: true,
+    });
+  }
+  if (refusal !== null) entries.push({ key: "check", text: errorText(refusal), tone: "bad" });
+  if (result !== null) {
+    entries.push({ key: "check", text: "All words are in the word list.", tone: "ok" });
+  }
+  if (!props.canAct) entries.push({ key: "plan", text: PLANNING, meta: true });
+  if (holding !== null) entries.push(holding);
+  return entries;
+}
+
+/**
+ * The line under the board: what the tiles on the board would do, or what to do next. It sits in a
+ * block of fixed size (07 §5) so the rack and buttons below never move: what doesn't fit its
+ * lines stays in the live region but is hidden from the eye.
+ */
+function Status(
+  props: Parameters<typeof statusEntries>[0] & { readonly reserved: number },
+): ReactElement {
+  const entries = statusEntries(props);
+  const count = shownCount(
+    entries.map((entry) => entry.text),
+    props.reserved,
+  );
   return (
     <>
-      {holding}
-      <span>
-        <span className="ym-w-score">+{result?.score ?? analysis.score}</span> {words}
-        {analysis.bingo ? " · uses every tile" : ""}
-      </span>
-      {props.canAct && answer === null && <span className="ym-w-meta">Checking the words…</span>}
-      {props.canAct && answer === "unchecked" && (
-        <span className="ym-w-meta">
-          Couldn&apos;t check the words now; the server will when you play.
+      {entries.map((entry, i) => (
+        <span
+          key={entry.key}
+          className={i >= count ? "ym-w-vh" : entry.meta === true ? "ym-w-meta" : undefined}
+          data-tone={entry.tone}
+        >
+          {entry.node ?? entry.text}
         </span>
-      )}
-      {refusal !== null && <span data-tone="bad">{errorText(refusal)}</span>}
-      {result !== null && <span data-tone="ok">All words are in the word list.</span>}
-      {plan}
+      ))}
     </>
   );
 }

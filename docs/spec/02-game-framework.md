@@ -270,14 +270,14 @@ The shell's history drawer reads `GET /api/v1/games/:id/history` (05), which ret
 transition's public `record` and stored `describe` text; `HistoryItem` renders the record, falling
 back to the `describe` text for any record it can't render. Module views never carry history.
 
-The **game shell** (framework UI) supplies everything around the board: the header, the menu
-(resign, rules, history, game info), lobby screens, the result card of a finished game (ranks
+The **game shell** (framework UI) supplies everything around the board: the floating menu button
+and the menu (your games, new game, resign, rules, history, game info), lobby screens, the result card of a finished game (ranks
 and how it ended), error notices, the stale-state refetch, the realtime refresh, and a refetch
 when a page comes back from the back-forward cache (`pageshow` with `persisted`, 07 §4), so a
 board never shows a view the server has since replaced. Each piece
 of game state has **one owner on screen**: while a module's board is shown, the *board* draws the
-scores and whose turn it is, with its own live status, and the shell adds neither (no player chips,
-no turn line, no second live region); the shell's player list and turn line appear only in place
+scores and whose turn it is (by marking the acting players in its own list, 07 §2), with its own
+live status, and the shell adds neither (no player chips, no turn line, no second live region); the shell's player list and turn line appear only in place
 of a board that can't be shown (loading, unsupported version). A finished game's Results card owns
 the ranks and how the game ended; the board's final summary is the module's own breakdown (every
 score, final adjustments, what was left), so the card lists scores only when no board is drawn. The board is kept above the fold on
@@ -330,7 +330,7 @@ human seats; otherwise (the creator alone with their own AI accounts) it is `all
 at creation and never changes. The framework checks resource authorisation (§2.1 rule 7) and calls
 `validateStart(options, seats)` for the chosen seat count; failure → `409 INVALID_SEATS` and nothing
 is stored. The turn timeout, seat order and AI-assistance setting are shown on every invitation
-and in the lobby, and the AI setting also in the game header.
+and in the lobby, and the AI setting also in the game menu's details.
 
 **Seats in the lobby.** The creator holds the first seat. Each other seat is filled by one of:
 

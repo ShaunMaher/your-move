@@ -1,7 +1,9 @@
 /**
- * The frame around every game (07 §1, 02 §3): the header, the menu (rules, history, game info,
- * report a problem, resign), the results of a finished game, and the module's own board. The board
- * reaches the server only through the `submit` and `preview` it is given.
+ * The frame around every game (07 §1, 02 §3): the floating menu button and its menu (your games,
+ * new game, rules, history, game info, report a problem, resign), the results of a finished game,
+ * and the module's own board. There is no header bar: the page's top belongs to the board (07 §5,
+ * the hand-hold rule). The board reaches the server only through the `submit` and `preview` it is
+ * given.
  *
  * Who draws what: while a board is on screen it draws the scores and whose turn it is (and its own
  * live status), and the frame adds neither, so nothing is said twice. The frame's player list and
@@ -417,22 +419,21 @@ export function Frame(props: FrameProps) {
 
   return (
     <div className="shell frame">
-      <header className="bar frame-bar">
-        <Link to="/">Games</Link>
-        <p className="brand">{gameName}</p>
-        <button
-          ref={menuButton}
-          type="button"
-          className="button secondary"
-          aria-haspopup="dialog"
-          onClick={() => {
-            setPanel("menu");
-          }}
-        >
-          Menu
-        </button>
-      </header>
-      <main className="stack">
+      <button
+        ref={menuButton}
+        type="button"
+        className="frame-menu"
+        aria-label="Menu"
+        aria-haspopup="dialog"
+        onClick={() => {
+          setPanel("menu");
+        }}
+      >
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true" focusable="false">
+          <path d="M4 7h16M4 12h16M4 17h16" />
+        </svg>
+      </button>
+      <main className="stack frame-main">
         <h1 tabIndex={-1} className="visually-hidden">
           {gameName} game
         </h1>
@@ -465,11 +466,19 @@ export function Frame(props: FrameProps) {
             </p>
           </>
         )}
-        {board}
+        <div className="frame-board">{board}</div>
       </main>
 
       {panel === "menu" ? (
         <Dialog title="Menu" onClose={close}>
+          <nav aria-label="Go to" className="stack">
+            <Link to="/" className="button secondary">
+              Your games
+            </Link>
+            <Link to="/new" className="button secondary">
+              New game
+            </Link>
+          </nav>
           <dl className="details">
             <dt>Game</dt>
             <dd>{gameName}</dd>
