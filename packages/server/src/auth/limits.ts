@@ -66,6 +66,9 @@ const LIMITS = {
   JOIN_LINKS_CREATED_USER_DAY: { limit: 20, windowMs: DAY },
   // The generic invitation push (alpha A20, 06 §6.2): per recipient, in the fixed UTC day.
   INVITATION_PUSHES_USER_DAY: { limit: 1, windowMs: DAY },
+  // Feedback sent from the app (alpha A28, 05 §Feedback): per user, a burst and a day.
+  FEEDBACK_USER_HOUR: { limit: 5, windowMs: HOUR },
+  FEEDBACK_USER_DAY: { limit: 10, windowMs: DAY },
 } as const satisfies Record<string, LimitRule>;
 
 export type LimitName = keyof typeof LIMITS;

@@ -212,6 +212,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/feedback": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Report a problem or suggest an idea
+     * @description Session only, onboarded accounts. Stores the feedback with the time, your account and your browser's user agent, for the instance's operator; no route returns it. Counts toward the per-user write limit and the feedback limits.
+     */
+    post: operations["sendFeedback"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/catalog": {
     parameters: {
       query?: never;
@@ -801,6 +821,25 @@ export interface components {
        * @example https://fcm.googleapis.com/fcm/send/abc123
        */
       endpoint: string;
+    };
+    FeedbackCreated: {
+      id: string;
+    };
+    FeedbackRequest: {
+      /**
+       * @description `bug`: something isn't working; `idea`: a suggestion.
+       * @enum {string}
+       */
+      kind: "bug" | "idea";
+      /** @description What the person wrote: trimmed, then 1–2,000 characters (UTF-16 code units), with no control character other than tab and line feed. */
+      text: string;
+      /**
+       * @description The app's route pattern the person came from, such as `/g/:id`; never a URL, id, query or token.
+       * @example /g/:id
+       */
+      screen?: string;
+      /** @description The client's build identifier: 1–32 of letters, digits, `.`, `_`, `+`, `-`. */
+      appVersion?: string;
     };
     Catalog: {
       games: {
@@ -2264,6 +2303,93 @@ export interface operations {
         };
       };
       /** @description Too many writes (`RATE_LIMITED`). */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Unexpected error. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  sendFeedback: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["FeedbackRequest"];
+      };
+    };
+    responses: {
+      /** @description Stored. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["FeedbackCreated"];
+        };
+      };
+      /** @description Invalid request (`BAD_REQUEST`): an unknown kind, an empty or over-long text, a control character, or a screen that isn't a route pattern. */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No valid session (`UNAUTHENTICATED`). */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description `BAD_ORIGIN` (cookie request without this instance's `Origin`), `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5) or `SUSPENDED`. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Body over 16 kB (`TOO_LARGE`). */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description A body that isn't `application/json` (`UNSUPPORTED_MEDIA_TYPE`). */
+      415: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Too much feedback, or too many writes (`RATE_LIMITED`); nothing is stored. */
       429: {
         headers: {
           [name: string]: unknown;

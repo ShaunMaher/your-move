@@ -271,6 +271,43 @@
         "required": ["endpoint"],
         "additionalProperties": false
       },
+      "FeedbackCreated": {
+        "type": "object",
+        "properties": { "id": { "type": "string" } },
+        "required": ["id"],
+        "additionalProperties": false
+      },
+      "FeedbackRequest": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": ["bug", "idea"],
+            "description": "`bug`: something isn't working; `idea`: a suggestion."
+          },
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 2000,
+            "pattern": "^(?:[^\\p{Cc}]|[\\t\\n])*$/u",
+            "description": "What the person wrote: trimmed, then 1–2,000 characters (UTF-16 code units), with no control character other than tab and line feed."
+          },
+          "screen": {
+            "type": "string",
+            "maxLength": 64,
+            "pattern": "^\\/$|^(?:\\/:?[a-z][a-z-]{0,23}){1,4}$/u",
+            "description": "The app's route pattern the person came from, such as `/g/:id`; never a URL, id, query or token.",
+            "example": "/g/:id"
+          },
+          "appVersion": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._+-]{1,32}$/u",
+            "description": "The client's build identifier: 1–32 of letters, digits, `.`, `_`, `+`, `-`."
+          }
+        },
+        "required": ["kind", "text"],
+        "additionalProperties": false
+      },
       "Catalog": {
         "type": "object",
         "properties": {
@@ -2031,6 +2068,72 @@
           },
           "429": {
             "description": "Too many writes (`RATE_LIMITED`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "500": {
+            "description": "Unexpected error.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/feedback": {
+      "post": {
+        "operationId": "sendFeedback",
+        "x-scope": "session",
+        "security": [{ "sessionCookie": [] }],
+        "tags": ["Feedback"],
+        "summary": "Report a problem or suggest an idea",
+        "description": "Session only, onboarded accounts. Stores the feedback with the time, your account and your browser's user agent, for the instance's operator; no route returns it. Counts toward the per-user write limit and the feedback limits.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/FeedbackRequest" } }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Stored.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/FeedbackCreated" } }
+            }
+          },
+          "400": {
+            "description": "Invalid request (`BAD_REQUEST`): an unknown kind, an empty or over-long text, a control character, or a screen that isn't a route pattern.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "401": {
+            "description": "No valid session (`UNAUTHENTICATED`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "403": {
+            "description": "`BAD_ORIGIN` (cookie request without this instance's `Origin`), `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5) or `SUSPENDED`.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "413": {
+            "description": "Body over 16 kB (`TOO_LARGE`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "415": {
+            "description": "A body that isn't `application/json` (`UNSUPPORTED_MEDIA_TYPE`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "429": {
+            "description": "Too much feedback, or too many writes (`RATE_LIMITED`); nothing is stored.",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }

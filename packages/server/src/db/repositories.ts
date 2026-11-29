@@ -847,6 +847,27 @@ export interface PushSubscriptionRepo {
   delivered(ids: readonly string[], at: number): Promise<void>;
 }
 
+/** A feedback item to store (04 `feedback`, alpha A28). */
+export interface NewFeedback {
+  readonly id: string;
+  readonly userId: string;
+  readonly kind: "bug" | "idea";
+  readonly text: string;
+  readonly screen: string | null;
+  readonly appVersion: string | null;
+  readonly userAgent: string | null;
+  readonly createdAt: number;
+}
+
+export interface FeedbackRepo {
+  /**
+   * Stores one item while its sender's account exists, judged in the same statement, so an account
+   * deleted meanwhile gets nothing stored (and no foreign-key failure). Answers whether it was
+   * stored. Nothing in the core reads feedback back: the operator's export does (09 §1.2).
+   */
+  add(item: NewFeedback): Promise<boolean>;
+}
+
 /** All repositories a runtime provides through `Platform.repos`. */
 export interface Repositories {
   readonly users: UserRepo;
@@ -861,4 +882,5 @@ export interface Repositories {
   readonly rateLimits: RateLimitRepo;
   readonly authEvents: AuthEventRepo;
   readonly apiTokens: ApiTokenRepo;
+  readonly feedback: FeedbackRepo;
 }

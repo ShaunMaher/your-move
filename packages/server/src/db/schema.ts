@@ -327,6 +327,30 @@ export const pushSubscriptions = sqliteTable(
   ],
 );
 
+/**
+ * Problem reports and ideas people send from the app (04 `feedback`, alpha A28). Written only by
+ * `POST /api/v1/feedback`; no API route reads it, the operator's export does (09 §1.2).
+ */
+export const feedback = sqliteTable(
+  "feedback",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    kind: text("kind", { enum: ["bug", "idea"] }).notNull(),
+    text: text("text").notNull(),
+    screen: text("screen"),
+    appVersion: text("app_version"),
+    userAgent: text("user_agent"),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    index("feedback_user_id").on(table.userId),
+    index("feedback_created_at").on(table.createdAt),
+  ],
+);
+
 export const dictionaries = sqliteTable(
   "dictionaries",
   {

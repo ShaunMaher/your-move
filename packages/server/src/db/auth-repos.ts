@@ -39,6 +39,7 @@ import {
   authEvents,
   blocks,
   emailSuppressions,
+  feedback,
   gamePlayers,
   games,
   joinLinks,
@@ -491,8 +492,8 @@ export function userRepo(db: Database): UserRepo {
  * The account-deletion statements every deletion shares (04 §Account deletion steps 1 and 3):
  * sessions and API tokens first, so the account is unusable from the first statement (its agents
  * go with the users row, whose `owner_user_id` cascades, and their sessions and tokens with them),
- * then OTP challenges, blocks and past-opponent rows. With a `guard`, each applies only while it
- * holds, read inside the batch.
+ * then OTP challenges, blocks, past-opponent rows and the user's feedback (alpha A28). With a
+ * `guard`, each applies only while it holds, read inside the batch.
  */
 function shortDeletion(
   db: Database,
@@ -511,6 +512,8 @@ function shortDeletion(
     db
       .delete(pastOpponents)
       .where(when(or(eq(pastOpponents.userId, user.id), eq(pastOpponents.otherId, user.id)))),
+    // Explicitly, like the rows above, though the foreign key also cascades (04 step 3).
+    db.delete(feedback).where(when(eq(feedback.userId, user.id))),
   ];
 }
 
