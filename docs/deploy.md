@@ -99,6 +99,10 @@ expire (7 days at most). Nothing needs configuring. Lookups and joins are limite
 person and 60 an hour per client address (`LIMIT_JOIN_LINK_USER_HOUR`, `LIMIT_JOIN_LINK_IP_HOUR`),
 and a creator makes at most 20 links a day (`LIMIT_JOIN_LINKS_CREATED_USER_DAY`). The per-address
 limit needs the real client address, as sign-in does (`TRUST_PROXY`, 08 §4.1).
+An operator whose people share an address (a school, a carrier's NAT) should raise
+`LIMIT_JOIN_LINK_IP_HOUR`: families joining one game from one network can reach 60 an hour. A wrong
+`TRUST_PROXY` makes every request come from the proxy's address, which turns this limit into an
+instance-wide cap of 60 an hour for everyone. The default stays 60.
 
 The Cloudflare Tunnel compose file is below; the Caddy one arrives in M4 (09 §4).
 
@@ -114,8 +118,8 @@ own wherever you see `example.org`.
    `no-reply@example.org`, used for nothing else and never signed in to after step 3. Turn on
    2-Step Verification for it, turn off IMAP and POP for it, and set up a regular purge of its
    _Sent_ folder (Gmail keeps a copy of every message it sends; purged messages stay in Trash for
-   30 days, and a Vault hold keeps them longer, so the privacy page's retention statement must
-   allow for both, 08 §5).
+   30 days, and a Vault hold keeps them longer, so the privacy page's retention statement,
+   `PRIVACY_RETENTION`, must allow for both, 08 §5).
 2. **DNS.** The sending domain must have SPF, DKIM and DMARC. For a Workspace domain they usually
    exist; check them before go-live (an Admin console "Authenticate email" page, or
    `dig TXT example.org`, `dig TXT google._domainkey.example.org`, `dig TXT _dmarc.example.org`).
@@ -279,8 +283,9 @@ the app trusts it only from the tunnel's own address.
 
 4. **The settings.** Copy [`apps/node/tunnel.env.example`](../apps/node/tunnel.env.example) to a
    file outside the repository and fill it in: `PUBLIC_URL=https://<hostname>`, `SECRETS_DIR`,
-   `OPERATOR_CONTACT`, `EMAIL_FROM`, `GMAIL_SENDER`, `VAPID_SUBJECT` and optionally `APP_NAME`
-   and `ADMIN_EMAILS`.
+   `OPERATOR_CONTACT`, `EMAIL_FROM`, `GMAIL_SENDER`, `VAPID_SUBJECT`, `PRIVACY_RETENTION` (the
+   privacy page's statement of how long logs, backups and the _Sent_ folder's copies are kept;
+   allow for the 30 days purged mail stays in Trash) and optionally `APP_NAME` and `ADMIN_EMAILS`.
 5. **The image**, by digest: the `publish:image` job of the pipeline that built the commit you
    want prints it. Put it in the settings file as `APP_IMAGE=<registry>/<project>/server@sha256:<digest>`,
    and `docker login` to the registry first if it is private.
@@ -378,32 +383,79 @@ anything or running game code while the deploy token is present.
 
 The amd64 runner's CPU must offer **x86-64-v2 (SSE4.2)**: workerd's linux-64 build, which the
 workerd tests run, fails at startup without it (an empty `jsg.Error` at isolate bootstrap). A VM
-on the generic `qemu64` CPU model doesn't qualify; use the `host` CPU type, or at least an
-x86-64-v2 model. Until the shared amd64 runner offers it, the workerd tests (the Worker contract
-suite, the D1 repository contract suite and the gmail redirect test) run in the `test:worker` job
-on the arm64 runner (`arch-arm64`); when it does, delete that job and the `--exclude`s in `test`. Caches are kept per architecture (`CACHE_ARCH`).
+on the generic `qemu64` CPU model doesn't qualify; use the `host` CPU type (`host-passthrough`),
+or at least an x86-64-v2 model. The shared runner's VM now does (2026-11-28), so the workerd tests
+(the Worker contract suite, the D1 repository contract suite and the gmail redirect test) run in
+the ordinary `test` job; the separate arm64 `test:worker` job they needed while it didn't is gone.
+Caches are kept per architecture (`CACHE_ARCH`); `test:timing` writes the arm64 ones.
 
 `test:timing` (the statistical sign-in timing suite, ADR 0006) measures on the arm64 runner, after
-this pipeline's other arm64 jobs. Jobs of other pipelines can still share that runner while it
+this pipeline's other arm64 job (the arm64 image build). Jobs of other pipelines can still share that runner while it
 measures unless the runner's concurrency is 1; that is the operator's runner setting (`concurrent`
 in its `config.toml`), and the repository doesn't record it. A shifted measurement on a busy runner
 is a reason to re-measure, not to retry (ADR 0006).
 
 The game kit's CPU budget (08 T25) is measured on the host running the kit, and the shared amd64
-runner (a `qemu64` VM, 2–3× slower than a developer laptop, often running several pipelines at
+runner (a VM 2–3× slower than a developer laptop, often running several pipelines at
 once) can't hold the 5 ms reference budget reliably. CI therefore sets one calibrated budget,
 `KIT_CPU_BUDGET_MS` (20 ms, 4× the reference; a whole number from 1 to 50), in `.gitlab-ci.yml`'s
 global variables, and every kit run in CI uses it: the testkit's `runKit` reads it whenever it
 isn't given a budget, so the game packages' own kit tests in `pnpm test`, `games:verify` in
-`pnpm build` (`build:app`) and the full kit in `test` all do, and the image build receives it as a
-`--build-arg`. In CI, installed third-party games are checked at the calibrated budget too.
+`pnpm build` (`build:app`) and the full kit in `test:games` all do, and the image build receives it
+as a `--build-arg`. In CI, installed third-party games are checked at the calibrated budget too.
 Developer machines keep the real 5 ms budget, enforced by every local `pnpm test` and
 `pnpm games:verify` (and local Docker builds), so a slow engine still fails there. Measured on a
 developer laptop (2026-11-24), the words engine's worst cases take 0.02 ms median and under 0.1 ms
 at the 99th percentile; budget failures on the runner are pauses (garbage collection, a busy
-host), not engine cost. Revisit the value when the runner changes.
+host), not engine cost. Since 2026-11-28 every Node kit run times in the thread's CPU time and
+takes the median of five runs per sample (02 §6.6), so a busy host no longer counts against a
+game; half of the calibration's reason is gone. (That clock's resolution is the kernel's:
+microseconds where it accounts CPU time precisely, otherwise one scheduler tick of 1–4 ms, coarse
+against a 5 ms budget but not biased; on a 20 ms budget it hardly matters.) The other half stands: CPU time on the runner
+is still 2–3× a laptop's (re-measured after its CPU model changed to `host-passthrough`, pipelines
+82752 and 82775, 2026-11-28: the speed is unchanged), so the 5 ms reference doesn't fit it, and inside a VM a vCPU the
+hypervisor takes away may still be charged to the running thread. The value stays 20 ms;
+revisit it when the runner changes.
 
-The test jobs (`test`, `test:worker`) keep their scratch files (temporary SQLite databases,
+The `test` job has an explicit `timeout` of 40 minutes (ADR 0004): on the shared amd64 runner it
+took 1414 s with the workerd tests and the words game's full kit, and 2048 s once the paths game's
+full kit joined `games:verify` (2026-11-29). The full kit has since moved to `test:games`, so
+`test` runs `pnpm test` alone, under the 1414 s bound; re-measure it from the first pipeline that
+runs it. The job's first step fails at once with a clear message if the runner's CPU lacks SSE4.2.
+
+**`test:games`** runs `pnpm games:verify` (the full game kit and every other check on each
+installed game, 02 §6) in `parallel:` shards, `--shard "$CI_NODE_INDEX/$CI_NODE_TOTAL"`. Shard `i`
+of `n` plays the option set and seat count combinations numbered `i-1`, `i-1+n`, … of every
+installed game, with the seeds an unsharded run uses, so together the shards play exactly the
+unsharded run's games; every check that plays no game runs in each shard. Each shard's log gives,
+per package, the games and combinations it played, the whole run's number of combinations and a
+fingerprint of their list, which is the same in every shard of one run. A newly installed game is
+covered without a CI change, but re-measure the shards when one is installed and raise the count
+if the slowest would take longer than about 20 minutes on the runner (the fit below).
+
+Measured, with pairs installed (alpha A26, 2026-11-29; a 16-thread developer laptop, shards run one
+after another): four shards took 276, 292, 283 and 286 s, and eight took 162, 189, 187, 208, 116, 98,
+99 and 83 s (mean 143 s). The options and seat counts of each game fall unevenly on the shards (words
+has two combinations, paths 35, pairs 20, the example game 16), so shards differ by 2×. The first real
+run of the shards on the runner (pipeline 82926, without pairs, four shards at once) took 891, 880, 688
+and 649 s against about 136, 134, 92–96 and 80–82 s locally. That fits **runner ≈ 303 s + 4.3 × local**
+(it predicts 888, 879, 699 and 647 s): a fixed cost per shard (the workspace install and the builds)
+plus kit work at about 4.3×, run beside `test`, the e2e jobs and the builds. The earlier 2.3× came from
+one `test` job growing 634 s against 281 s locally, which was not concurrent kit work. On that fit,
+four shards with pairs would take about 26 minutes each (303 + 4.3 × 292 s), so `test:games` runs
+**8** shards, chosen because the split is uneven: the slowest, 208 s locally, is about 20 minutes on
+the fit, and the shared `timeout` is 35 minutes, provisional until set from the first pipeline that
+runs them (ADR 0004). Each shard also pays the fixed cost, so more shards give diminishing returns
+(six would put the slowest nearer 25 minutes).
+**Open:** only four shards were seen running together. Whether the runner runs eight at once is
+unproven and is the operator's runner setting (`concurrent` in its `config.toml`); with fewer slots
+the shards queue and the wall time grows to about 8 ÷ slots × 20 minutes. About 4 or more is advisable
+for this 4-core VM. Re-measure when a game is installed: keep the slowest local shard near 200 s or
+less. The `test` job itself took 1,951 s in pipeline 82926, without `games:verify`, inside its
+40-minute timeout. The jobs keep `TMPDIR` on tmpfs
+as `test` does, and the publish jobs need every shard.
+
+The `test` job keeps its scratch files (temporary SQLite databases,
 bundles) on tmpfs: `TMPDIR` points into `/dev/shm`. On the shared amd64 runner the disk is shared
 with other jobs' image builds, and an fsync there can stall for hundreds of ms: tests that open a
 real database file (each committing a dozen or more times while migrating) took 4–19 s instead of

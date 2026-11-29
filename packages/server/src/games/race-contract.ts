@@ -252,6 +252,7 @@ export function gameRaceContract(
         },
         games: installed,
         onboardingClaims: 8,
+        blockLobbies: 6,
       });
     });
 
@@ -268,6 +269,8 @@ export function gameRaceContract(
         email,
         displayName: "Racer",
         onboardedAt: clock,
+        ageAttestedAt: clock,
+        ageAttestedMinAge: 13,
         createdAt: clock,
         updatedAt: clock,
       });

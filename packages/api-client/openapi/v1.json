@@ -54,6 +54,10 @@
             "description": "How to reach the instance operator."
           },
           "minAge": { "type": "integer", "description": "Minimum age confirmed at onboarding." },
+          "privacyRetention": {
+            "type": "string",
+            "description": "The operator's statement of how long logs, backups and the email provider's copies of sent messages are kept (PRIVACY_RETENTION), for the privacy page; absent when not set."
+          },
           "vapidPublicKey": {
             "type": "string",
             "description": "Web Push application server key, when push is configured."
@@ -107,7 +111,7 @@
           },
           "needsOnboarding": {
             "type": "boolean",
-            "description": "True until onboarding is complete (06 §5); gated endpoints answer 403 until then."
+            "description": "True until onboarding is complete, and again after a `MIN_AGE` rise until the age is confirmed again (06 §5); gated endpoints answer 403 until then."
           },
           "isAdmin": {
             "type": "boolean",
@@ -181,9 +185,14 @@
           "displayName": {
             "type": "string",
             "maxLength": 256,
-            "description": "1–24 characters; no links, addresses, long digit runs or reserved words (06 §5.1). Setting it completes onboarding."
+            "description": "1–24 characters; no links, addresses, long digit runs or reserved words (06 §5.1). Onboarding completes once both this and `ageAttested` are given, in one request or two (06 §5); after that, a change is a rename."
           },
-          "settings": { "$ref": "#/components/schemas/UserSettingsPatch" }
+          "settings": { "$ref": "#/components/schemas/UserSettingsPatch" },
+          "ageAttested": {
+            "type": "boolean",
+            "enum": [true],
+            "description": "The user confirms they are at least `minAge` (`GET /api/v1/config`): records the time and the `MIN_AGE` in force, or changes nothing while the current `MIN_AGE` is already confirmed (06 §5). Onboarding completes once both this and a display name are given, in one request or two; a user re-prompted after a `MIN_AGE` rise sends it alone."
+          }
         },
         "additionalProperties": false
       },
@@ -1285,6 +1294,49 @@
         "required": ["game"],
         "additionalProperties": false
       },
+      "BlockList": {
+        "type": "object",
+        "properties": {
+          "blocks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "userId": { "type": "string" },
+                "displayName": {
+                  "type": ["string", "null"],
+                  "description": "Their current display name; null only for an account without one."
+                },
+                "createdAt": {
+                  "type": "integer",
+                  "description": "When you blocked them (ms since the epoch)."
+                }
+              },
+              "required": ["userId", "displayName", "createdAt"],
+              "additionalProperties": false
+            }
+          },
+          "nextCursor": {
+            "type": ["string", "null"],
+            "description": "Pass as `?cursor=` for the next page; null on the last one."
+          }
+        },
+        "required": ["blocks", "nextCursor"],
+        "additionalProperties": false
+      },
+      "BlockRequest": {
+        "type": "object",
+        "properties": {
+          "userId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "description": "The person to block: a past opponent, or someone who holds or held a row in a game with you."
+          }
+        },
+        "required": ["userId"],
+        "additionalProperties": false
+      },
       "SeenRequest": {
         "type": "object",
         "properties": { "version": { "type": "integer", "minimum": 0 } },
@@ -1622,8 +1674,8 @@
         "x-scope": "session",
         "security": [{ "sessionCookie": [] }],
         "tags": ["Account"],
-        "summary": "Change the display name or settings; completes onboarding",
-        "description": "Session only. The first display name completes onboarding (06 §5). After onboarding, at most 3 changes per 30 days (`429`). `settings` changes only the keys given.",
+        "summary": "Change the display name or settings; confirm the age; completes onboarding",
+        "description": "Session only. The request that leaves both a display name and the age confirmation for the current `MIN_AGE` done completes onboarding (06 §5); they may come together or apart. After onboarding, at most 3 name changes per 30 days (`429`). `settings` changes only the keys given.",
         "requestBody": {
           "required": true,
           "content": {
@@ -1648,7 +1700,7 @@
             }
           },
           "403": {
-            "description": "`BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`.",
+            "description": "`BAD_ORIGIN`, `SUSPENDED`, or `ONBOARDING_REQUIRED` for `emailNudges: true` while onboarding isn't done (as this request leaves it, 06 §5).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -1666,7 +1718,7 @@
             }
           },
           "429": {
-            "description": "Too many display-name changes (`RATE_LIMITED`).",
+            "description": "Too many writes or display-name changes (`RATE_LIMITED`).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -1726,6 +1778,73 @@
           },
           "429": {
             "description": "Too many attempts (`RATE_LIMITED`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "500": {
+            "description": "Unexpected error.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/me/under-age": {
+      "post": {
+        "operationId": "underAgeExit",
+        "x-scope": "session",
+        "security": [{ "sessionCookie": [] }],
+        "tags": ["Account"],
+        "summary": "Say the user is under the minimum age",
+        "description": "Session only, and only while `needsOnboarding` is true (06 §5). An account that never completed onboarding is deleted at once with its sessions, with no step-up code; invite emails to its address stop and its pending email seats are never delivered. An onboarded account re-prompted after a `MIN_AGE` rise is only signed out of this session; nothing is deleted. Either way the cookie is cleared.",
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/EmptyObject" } }
+          }
+        },
+        "responses": {
+          "204": { "description": "Done; this session has ended." },
+          "400": {
+            "description": "Invalid request (`BAD_REQUEST`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "401": {
+            "description": "No valid session (`UNAUTHENTICATED`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "403": {
+            "description": "`BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "409": {
+            "description": "Onboarding is complete for the current `MIN_AGE` (`WRONG_STATUS`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "413": {
+            "description": "Body over 16 kB (`TOO_LARGE`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "415": {
+            "description": "A body that isn't `application/json` (`UNSUPPORTED_MEDIA_TYPE`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "429": {
+            "description": "Too many writes (`RATE_LIMITED`).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -2332,7 +2451,7 @@
             }
           },
           "403": {
-            "description": "`BAD_ORIGIN` or `SUSPENDED`.",
+            "description": "`BAD_ORIGIN`, `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5) or `SUSPENDED`.",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -3363,7 +3482,7 @@
             }
           },
           "403": {
-            "description": "`NOT_ALLOWED` (not the creator), `BAD_ORIGIN` or `SUSPENDED`.",
+            "description": "`NOT_ALLOWED` (not the creator), `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5), `BAD_ORIGIN` or `SUSPENDED`.",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -3617,6 +3736,178 @@
           },
           "429": {
             "description": "Too many join-link lookups and joins from you or your network (`RATE_LIMITED`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "500": {
+            "description": "Unexpected error.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/blocks": {
+      "get": {
+        "operationId": "listBlocks",
+        "x-scope": "session",
+        "security": [{ "sessionCookie": [] }],
+        "tags": ["Blocks"],
+        "summary": "The people you've blocked",
+        "description": "Session only. Newest first, 100 per page.",
+        "parameters": [
+          {
+            "schema": { "type": "string", "maxLength": 200 },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Your blocks.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/BlockList" } }
+            }
+          },
+          "400": {
+            "description": "Invalid request (`BAD_REQUEST`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "401": {
+            "description": "No valid session (`UNAUTHENTICATED`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "403": {
+            "description": "`SUSPENDED`.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "500": {
+            "description": "Unexpected error.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "createBlock",
+        "x-scope": "session",
+        "security": [{ "sessionCookie": [] }],
+        "tags": ["Blocks"],
+        "summary": "Block someone",
+        "description": "Session only. Blocks a past opponent, or someone who holds or held a row in a game with you; they are never told. It removes you from each other's past opponents, and in each lobby you share where you can already tell their row is theirs (they have joined, or you created it and picked them) it removes their seat if you created the lobby and otherwise declines yours, exactly as Remove or Decline would. Games already under way carry on. `204` also when they were already blocked (a repeat applies it to any lobby left).",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/BlockRequest" } }
+          }
+        },
+        "responses": {
+          "204": { "description": "Blocked." },
+          "400": {
+            "description": "Invalid request (`BAD_REQUEST`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "401": {
+            "description": "No valid session (`UNAUTHENTICATED`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "403": {
+            "description": "`BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "404": {
+            "description": "No one you can block by that id (`NOT_FOUND`): no shared game or past game, yourself, or an AI account.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "413": {
+            "description": "Body over 16 kB (`TOO_LARGE`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "415": {
+            "description": "A body that isn't `application/json` (`UNSUPPORTED_MEDIA_TYPE`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "429": {
+            "description": "Too many writes (`RATE_LIMITED`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "500": {
+            "description": "Unexpected error.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/blocks/{userId}": {
+      "delete": {
+        "operationId": "deleteBlock",
+        "x-scope": "session",
+        "security": [{ "sessionCookie": [] }],
+        "tags": ["Blocks"],
+        "summary": "Unblock someone",
+        "description": "Session only, body-less. Lifts your block; past opponents it removed stay removed until you finish another game together.",
+        "parameters": [
+          {
+            "schema": { "type": "string", "minLength": 1, "maxLength": 64 },
+            "required": true,
+            "name": "userId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": { "description": "Unblocked." },
+          "400": {
+            "description": "Invalid request (`BAD_REQUEST`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "401": {
+            "description": "No valid session (`UNAUTHENTICATED`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "403": {
+            "description": "`BAD_ORIGIN`, `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5) or `SUSPENDED`.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "404": {
+            "description": "You haven't blocked that person (`NOT_FOUND`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "429": {
+            "description": "Too many writes (`RATE_LIMITED`).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }

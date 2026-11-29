@@ -59,11 +59,11 @@ variables:
   WRANGLER_SEND_METRICS: "false"
   FF_TIMESTAMPS: "true"
   # The game kit's CPU budget on our runners (08 T25, docs/deploy.md "CI runners"): the shared
-  # amd64 runner is a qemu64 VM without SSE4.2, 2-3x slower than a developer laptop and often
+  # amd64 runner is a VM 2-3x slower than a developer laptop and often
   # running several pipelines at once, so 4x the 5 ms reference budget. One variable for every
   # kit run here: the testkit reads it whenever a run isn't given a budget, so the packages' own
-  # kit tests (test), games:verify in `pnpm build` (build:app) and the full kit (test) use it, and
-  # the image build gets it as a --build-arg. Developer machines keep the real 5 ms.
+  # kit tests (test), games:verify in `pnpm build` (build:app) and the full kit (test:games) use
+  # it, and the image build gets it as a --build-arg. Developer machines keep the real 5 ms.
   KIT_CPU_BUDGET_MS: "20"
 
 default:
@@ -89,7 +89,7 @@ default:
     - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
     - if: $CI_COMMIT_TAG =~ /^v/
 
-# Only the validate job (amd64) and test:worker (arm64) write the caches; every other job reads.
+# Only the validate job (amd64) and test:timing (arm64) write the caches; every other job reads.
 .caches:
   cache:
     - key:
@@ -240,21 +240,26 @@ test:
   stage: test
   extends: [.pnpm, .every-pipeline]
   needs: [validate]
+  # Measured, not guessed (ADR 0004): `test` took 1414 s on the shared amd64 runner with the
+  # workerd tests and the words game's full kit (pipeline 82901), and 2048 s once the paths game's
+  # full kit joined it (82904). The full kit now runs in test:games, so this job is `pnpm test`
+  # alone, under 1414 s; 40 minutes keeps over 40 % headroom over that bound. Re-measure it from
+  # the first pipeline that runs it. (The runner did not stop earlier jobs at the 20-minute
+  # default, so its enforcement is looser than the setting.) docs/deploy.md "CI runners".
+  timeout: 40 minutes
   variables:
     # Wrangler's own log file goes where the artifacts can keep it.
     WRANGLER_LOG_PATH: $CI_PROJECT_DIR/reports/wrangler-logs
   script:
+    # workerd (the Worker and D1 contract suites, the gmail redirect test) fails at isolate
+    # bootstrap with an empty error on a CPU without SSE4.2: say so up front.
+    - grep -qw sse4_2 /proc/cpuinfo || { echo "runner lacks SSE4.2 (x86-64-v2), which workerd needs - see docs/deploy.md CI runners"; exit 1; }
     - *tmp-in-memory
-    # Unit, integration, property, component and API contract tests. The Worker half of the
-    # contract suite, the D1 repository contract suite and the gmail redirect test (all workerd)
-    # run in test:worker instead (see there): to fold them back, drop those three --excludes and
-    # the test:worker job. The statistical timing suite runs alone in test:timing; `pnpm test`
-    # skips it (ADR 0006). Vitest matches --exclude against each project's own directory, so only an
-    # absolute path names one file and no other.
-    - pnpm test --exclude "$CI_PROJECT_DIR/tests/contract/src/worker.test.ts" --exclude "$CI_PROJECT_DIR/tests/contract/src/d1-repositories.test.ts" --exclude "$CI_PROJECT_DIR/tests/contract/src/redirect.test.ts"
-    # The full game kit and every other games:verify check on each installed game (02 §6, 11 §4);
-    # the build stage runs the fast kit.
-    - pnpm games:verify
+    # Unit, integration, property, component and API contract tests, the workerd ones included
+    # (the Worker half of the contract suite, the D1 repository contract suite, the gmail redirect
+    # test). The statistical timing suite runs alone in test:timing; `pnpm test` skips it (ADR 0006).
+    # The full game kit runs in test:games.
+    - pnpm test
   after_script:
     # The Worker build writes Wrangler's log, but a job that fails earlier writes none: an empty
     # directory keeps the artifact upload from warning.
@@ -274,67 +279,73 @@ test:
         coverage_format: cobertura
         path: coverage/cobertura-coverage.xml
 
-# The Worker half of the contract suite and the D1 repository contract suite (workerd), on the
-# arm64 runner. It is a separate job only because the amd64 shared runner's VM CPU lacks SSE4.2
-# (x86-64-v2), which workerd's linux-64 build needs (M0 review CI-1; docs/deploy.md). Once that
-# runner offers x86-64-v2, delete this job and the --excludes in `test`. Coverage stays with
-# `test`, which excludes the D1 adapter (apps/worker/src/d1.ts) that only this job exercises.
-test:worker:
+# The full game kit and every other games:verify check on each installed game (02 §6, 11 §4,
+# 11 §9), in parallel shards: shard i of n plays the option set and seat count combinations
+# numbered i-1, i-1+n, ... of every installed game, with the same seeds as an unsharded run, so the
+# shards together play exactly the unsharded games, and every check that plays no game runs in
+# each. New games are covered without a change here; re-measure the shards when one is installed.
+# The build stage runs the fast kit, unsharded.
+test:games:
   stage: test
   extends: [.pnpm, .every-pipeline]
-  tags: [arch-arm64]
   needs: [validate]
-  variables:
-    CACHE_ARCH: arm64
-    WRANGLER_LOG_PATH: $CI_PROJECT_DIR/reports/wrangler-logs
-  # The only job on the arm64 runner that writes the caches (test:timing only reads them).
-  cache:
-    - key:
-        prefix: pnpm-$CACHE_ARCH
-        files: [pnpm-lock.yaml]
-      paths: [.pnpm-store]
-      policy: pull-push
-    - key:
-        prefix: mise-$CACHE_ARCH
-        files: [mise.lock]
-      paths: [.mise]
-      policy: pull-push
+  # Sized from measurements (docs/deploy.md "CI runners", 2026-11-29). The first run of four shards
+  # on the runner (pipeline 82926, without pairs) took 891, 880, 688 and 649 s against about 136,
+  # 134, 92-96 and 80-82 s locally. That fits runner = 303 s + 4.3 x local: a fixed cost per shard
+  # (workspace install and builds) plus kit work at 4.3 x, not the 2.3 x of an earlier estimate. With
+  # pairs, four shards take 276-292 s locally (about 26 minutes here on that fit). Eight shards,
+  # chosen because the combinations fall unevenly (slowest 208 s, mean 143 s locally), put the
+  # slowest at about 20 minutes. Only four shards were seen running together: that the runner runs
+  # eight at once is unproven and depends on the operator's `concurrent` setting (4 or more for
+  # this 4-core VM; with fewer slots the shards queue and wall time grows to about 8 / slots x 20
+  # minutes). More shards each add the fixed cost.
+  parallel: 8
+  # ADR 0004: 35 minutes, 1.75 x the 20-minute estimate above, which is not a CI measurement of
+  # this configuration yet; set it from the first pipeline that runs these shards.
+  timeout: 35 minutes
   script:
+    # The workspace game builds' scratch files on tmpfs, as in `test`.
     - *tmp-in-memory
-    # The Worker half of the API contract suite and the repository contract suite against a local
-    # D1 (03 §4), and the gmail provider's redirect test under workerd (09 §2). The contract
-    # project's global setup builds the web app, Node server and Worker first.
-    - pnpm exec vitest run --project tests/contract src/worker.test.ts src/d1-repositories.test.ts src/redirect.test.ts
+    - pnpm games:verify --shard "$CI_NODE_INDEX/$CI_NODE_TOTAL"
   after_script:
-    - mkdir -p "$WRANGLER_LOG_PATH"
-    - *runner-report
-  artifacts:
-    when: always
-    expire_in: 1 week
-    access: developer
-    paths:
-      - reports/wrangler-logs/
-    reports:
-      junit: reports/junit.xml
+    # When a shard fails, how busy the runner was and what it offers.
+    - |
+      if [ "$CI_JOB_STATUS" = "failed" ]; then
+        grep -m1 '^model name' /proc/cpuinfo || true
+        echo "nproc: $(nproc); loadavg: $(cat /proc/loadavg)"
+        grep -E '^(MemTotal|MemAvailable)' /proc/meminfo || true
+      fi
 
 # The statistical enumeration-timing suite (06 §3.2, Q3), on its own (ADR 0006). It is a
 # measurement, not an ordinary test: on the shared amd64 runner, a slow VM often running several
 # pipelines, other work skewed it and it failed. So it runs on the arm64 runner after this
-# pipeline's other arm64 jobs (test:worker, build:image:arm64) have finished, so none of this
+# pipeline's other arm64 job (build:image:arm64) has finished, so none of this
 # pipeline's own work runs beside it. The stage only satisfies `needs` (a job may need only earlier
-# stages); `needs` sets when it starts, and it downloads neither job's artifacts. Required: on a
+# stages); `needs` sets when it starts, and it downloads none of its artifacts. Required: on a
 # quiet runner it passes, and a failure is re-measured, never retried (ADR 0006).
 test:timing:
   stage: e2e
   extends: [.pnpm, .every-pipeline]
   tags: [arch-arm64]
   needs:
-    - job: test:worker
-      artifacts: false
     - job: build:image:arm64
       artifacts: false
   variables:
     CACHE_ARCH: arm64
+  # The only job on the arm64 runner that writes the caches (build:image:arm64 uses none).
+  cache:
+    - key:
+        prefix: pnpm-$CACHE_ARCH
+        files: [pnpm-lock.yaml]
+      paths: [.pnpm-store]
+      policy: pull-push
+      when: always
+    - key:
+        prefix: mise-$CACHE_ARCH
+        files: [mise.lock]
+      paths: [.mise]
+      policy: pull-push
+      when: always
   script:
     # The harness's databases are files: on tmpfs, disk stalls don't land in the measurements.
     - *tmp-in-memory
@@ -575,16 +586,14 @@ publish:packages:
       when: manual
       allow_failure: true
   needs:
-    [
-      validate,
-      test,
-      test:worker,
-      test:timing,
-      build:app,
-      e2e,
-      security:secrets,
-      security:dependencies,
-    ]
+    - validate
+    - test
+    - test:games
+    - test:timing
+    - build:app
+    - e2e
+    - security:secrets
+    - security:dependencies
   variables:
     # A fresh clone, never a checkout left on the runner by another pipeline.
     GIT_STRATEGY: clone
@@ -625,7 +634,7 @@ publish:image:
   needs:
     - validate
     - test
-    - test:worker
+    - test:games
     - test:timing
     - build:app
     - build:image:amd64

@@ -1,11 +1,9 @@
 import { createRoute, z } from "@hono/zod-openapi";
 
-import { ErrorResponseSchema } from "./errors.js";
+import { errorContent } from "./error-responses.js";
 
 /** Every public endpoint lives under this prefix (docs/spec/05-api.md §Versioning). */
 export const API_V1 = "/api/v1";
-
-const errorContent = { "application/json": { schema: ErrorResponseSchema } } as const;
 
 export const HealthResponseSchema = z
   .object({ ok: z.literal(true) })
@@ -39,6 +37,10 @@ export const ClientConfigSchema = z
       .openapi({ description: "Home-screen label of this instance (APP_SHORT_NAME)." }),
     operatorContact: z.string().openapi({ description: "How to reach the instance operator." }),
     minAge: z.number().int().openapi({ description: "Minimum age confirmed at onboarding." }),
+    privacyRetention: z.string().optional().openapi({
+      description:
+        "The operator's statement of how long logs, backups and the email provider's copies of sent messages are kept (PRIVACY_RETENTION), for the privacy page; absent when not set.",
+    }),
     vapidPublicKey: z
       .string()
       .optional()

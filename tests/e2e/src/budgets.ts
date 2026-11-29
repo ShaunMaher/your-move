@@ -97,3 +97,31 @@ export const JOIN_LINK_TEST_TIMEOUT_MS = 60_000;
  * alone, 2026-11-28; to be re-measured on CI.
  */
 export const ADD_PLAYER_TEST_TIMEOUT_MS = 90_000;
+
+/**
+ * The paths game's four-person test (paths.spec.ts, alpha A24, M5 acceptance): four sign-ins, a
+ * join link used three times, Start, four markers placed in two steps, five tile turns each
+ * checked on every page, and three resignations to the end, across four browser contexts at
+ * widths from 320 px. The full words game's steps with two more people, so 150 s against its 120 s.
+ * PROVISIONAL: a margin over local runs (about 9 s Chromium, 13 s WebKit in the pinned image), not
+ * a CI measurement; to be re-measured on the CI runner from the first pipeline that runs it, and
+ * then set from that.
+ */
+export const PATHS_TEST_TIMEOUT_MS = 150_000;
+
+/**
+ * The pairs game's three-person test (pairs.spec.ts, alpha A26, 10 §Pairs game): three sign-ins, a
+ * join link used twice, Start, a perfect-memory double playing a 4 × 5 game on three pages until
+ * one player has resigned mid-turn and the others have found every pair (dozens of card turns,
+ * each answered by the server and each followed by a refresh of the three pages), then the end.
+ * PROVISIONAL: 14-20 s locally (ADR 0004 has the figures); to be re-measured on the CI runner from
+ * the first pipeline that runs it, and then set from that.
+ */
+export const PAIRS_TEST_TIMEOUT_MS = 180_000;
+
+/**
+ * The pairs layout test (pairs.spec.ts, alpha A26): four sign-ins and eight games, each created
+ * with a join link, joined and started, with the board measured on every player's page. The
+ * same provisional status as `PAIRS_TEST_TIMEOUT_MS`.
+ */
+export const PAIRS_LAYOUT_TEST_TIMEOUT_MS = 240_000;

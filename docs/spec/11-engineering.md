@@ -80,7 +80,7 @@ in CI from the first commit. Changing a standard needs an ADR (§10).
 |---|---|---|---|
 | Unit and integration | Vitest | every package; repositories against both drivers (03 §4) | runs on every MR |
 | Property-based | fast-check (inside Vitest) | engines, rule invariants, tile conservation, parsers | seeded; a failure prints the seed |
-| Game contract | `@your-move/testkit` (02 §6) | every installed game package | **full** kit on every MR (test stage); **fast** kit in `pnpm games:verify` during `pnpm build` and the Docker build (never in the deploy job, 08 §6) |
+| Game contract | `@your-move/testkit` (02 §6) | every installed game package | **full** kit on every MR (test stage, in parallel shards); **fast** kit in `pnpm games:verify` during `pnpm build` and the Docker build (never in the deploy job, 08 §6) |
 | API contract | Vitest + `@your-move/api-client` | the same suite against the Node build and the Worker build (Miniflare / `@cloudflare/vitest-pool-workers`) | runs on every MR |
 | Component | Vitest + Testing Library | web app and game clients | runs on every MR |
 | End-to-end | Playwright | WebKit (iPhone viewport) and Chromium; real server + SQLite | runs on every MR (sharded) |
@@ -213,20 +213,25 @@ build job can read it (08 §6). Rotation is noted in the operator's private note
 Pipelines run for merge requests and for `main`/tags (no duplicate branch pipelines). The pnpm
 store and mise's tools are cached inside the project directory, keyed by `pnpm-lock.yaml` and
 `mise.lock` and per architecture (mise's tools and native packages differ); only one job per
-architecture writes them (validate on amd64), and every job checks pnpm uses the cached store.
+architecture writes them (validate on amd64, `test:timing` on arm64), and every job checks pnpm
+uses the cached store.
 Jobs run unprivileged (no Docker-in-Docker); untagged jobs run on the amd64 shared runner, whose
-CPU must offer x86-64-v2 (SSE4.2): workerd's linux-64 build fails to start without it. Until it
-does, the workerd tests (the Worker half of the contract suite, the D1 repository contract suite
-and the gmail redirect test) run in their own job on the arm64 runner, which also
-writes the arm64 caches (M0 review CI-1). Stages, in order:
+CPU must offer x86-64-v2 (SSE4.2): workerd's linux-64 build fails to start without it (M0 review
+CI-1; the runner's VM now does, so the workerd tests run in `test` with everything else). Stages,
+in order:
 
 1. **validate** — `pnpm games:generate` first (§3), then `prettier --check`, ESLint, `tsc -b`,
    `pnpm lint:arch`, knip, commitlint (MR),
    changeset check (§7), committed generated-code drift (§3), OpenAPI breaking-change check against
    the target branch (`oasdiff breaking`, 05 §Versioning), API Extractor report check.
-2. **test** — Vitest with coverage (unit, integration, property, component, the **full** game
-   kit, API contract on both runtimes, the Worker half on arm64 for now, above); JUnit and
-   Cobertura reports to the MR.
+2. **test** — Vitest with coverage (unit, integration, property, component, API contract on both
+   runtimes, workerd included; the `test` job); JUnit and Cobertura reports to the MR. The
+   **full** game kit and every other `games:verify` check run beside it in `test:games`, a job
+   split into parallel shards by option set and seat count (`pnpm games:verify --shard
+   "$CI_NODE_INDEX/$CI_NODE_TOTAL"`, 02 §6), so no one job carries every game's kit. The shards
+   share one timeout, provisional until it is measured on the runner (ADR 0004); the shard count
+   is sized so that the slowest shard takes about 20 minutes on the shared runner (docs/deploy.md "CI runners"), and is re-measured
+   when a game is installed. The publish jobs need every shard.
 3. **build** — `pnpm games:verify --fast`, web app, Node server build (`apps/node/dist`), Worker
    bundle, then `pnpm games:check-inputs` (the bundler-input closure check, 02 §7.3; the whole
    sequence is `pnpm build`), `generated/installed.json` kept as an artifact for the deploy job, Docker image per

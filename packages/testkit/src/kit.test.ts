@@ -2,12 +2,22 @@ import type { Resources } from "@your-move/sdk";
 import { z } from "@your-move/sdk/schema";
 import { describe, expect, it } from "vitest";
 
-import { runKit, type KitOptions } from "./kit.js";
+import { threadCpuClock } from "./cpu-clock.js";
+import { runKit, type KitOptions, type KitReport } from "./kit.js";
 import { asEngines, brokenFixtures, toyGame, toyManifest } from "./test-support.js";
 
 /** A dictionary that knows every word: the "reads resources in setup" fixture needs one. */
 const resources: Resources = { dictionary: { id: "all", version: 1, has: () => true } };
-const fast: KitOptions = { mode: "fast", resources, manifest: toyManifest };
+/** The CPU budget is timed in this thread's CPU time, as every Node caller of the kit does. */
+const fast: KitOptions = {
+  mode: "fast",
+  resources,
+  manifest: toyManifest,
+  cpuClock: threadCpuClock().now,
+  // The reference budget, named: CI sets KIT_CPU_BUDGET_MS, which a kit run reads when it is
+  // given none (02 §6.6), and these tests are about the check, not the host.
+  cpuBudgetMs: 5,
+};
 
 describe("runKit on a correct module", () => {
   it("passes in fast mode at every seat count", () => {
@@ -309,6 +319,140 @@ describe("runKit's static checks", () => {
     expect(run(10_000)).toEqual([]);
   });
 
+  /**
+   * The toy game whose worst-case states are marked, timed by a virtual clock: `validate` is
+   * wrapped, and `cost(n)`, told the 1-based count of worst-case calls so far (game play isn't
+   * counted), says how many milliseconds that call takes. Nothing else takes any time, so these
+   * tests are exact whatever the host's load, and they use the injected clock (`cpuClock`).
+   */
+  const marked = (cost: (call: number) => number) => {
+    const toy = toyGame();
+    const calls = { count: 0 };
+    const clock = { ms: 0 };
+    const def = {
+      ...toy,
+      validate: (...args: Parameters<typeof toy.validate>) => {
+        if (args[0].marker === 7) {
+          calls.count += 1;
+          clock.ms += cost(calls.count);
+        }
+        return toy.validate(...args);
+      },
+      test: {
+        ...toy.test,
+        worstCase: (...args: Parameters<typeof toy.test.worstCase>) =>
+          toy.test.worstCase(...args).map((c) => ({ ...c, state: { ...c.state, marker: 7 } })),
+      },
+    };
+    // One option input, so two worst-case inputs (two and three seats), one game each.
+    const options = (cpuBudgetMs: number): KitOptions => ({
+      mode: "fast",
+      games: 1,
+      optionInputs: [{}],
+      cpuBudgetMs,
+      cpuClock: () => clock.ms,
+    });
+    return { engines: asEngines(def), calls, options };
+  };
+  const cpuMessages = (report: ReturnType<typeof runKit>): string =>
+    report.failures.map((f) => f.message).join("\n");
+
+  it("fails a module slow on every call, after three over-budget runs of each sample", () => {
+    const { engines, calls, options } = marked(() => 0.5);
+    expect(runKit(engines, options(0.1)).failures.map((f) => f.message)).toEqual([
+      "worstCase input 0 is over the 0.1 ms budget at the 99th percentile (2 samples over, the slowest at least 0.50 ms; a sample is the median of 5 runs)",
+      "worstCase input 0 is over the 0.1 ms budget at the 99th percentile (2 samples over, the slowest at least 0.50 ms; a sample is the median of 5 runs)",
+    ]);
+    // Per input: the validity check, 10 warm-up runs, then 3 runs of each sample (3 over budget
+    // decide its median) until one more sample than the 1 % allowance (1 of 100) is over budget.
+    expect(calls.count).toBe(2 * (1 + 10 + 2 * 3));
+  });
+
+  it("reports the slowest sample, which is the median of its runs", () => {
+    // Each sample's runs take 8, 0.5, 3.5, 0.5 and 6 ms (calls 12–16 are the first sample, after
+    // the validity check and the warm-up runs): over, within, over, within and over a 2.5 ms
+    // budget, so every sample takes all five runs and its median is 3.5 ms, not 6 or 8.
+    const { engines, options } = marked((call) =>
+      call <= 11 ? 0.2 : ([8, 0.5, 3.5, 0.5, 6][(call - 12) % 5] ?? 0),
+    );
+    expect(runKit(engines, options(2.5)).failures[0]?.message).toBe(
+      "worstCase input 0 is over the 2.5 ms budget at the 99th percentile (2 samples over, the slowest at least 3.50 ms; a sample is the median of 5 runs)",
+    );
+  });
+
+  it("fails a module slow on every second call, which a fastest-of-runs sample would pass", () => {
+    // Half the calls are 2.5× over budget: every other sample holds three slow runs of five.
+    const { engines, options } = marked((call) => (call % 2 === 0 ? 10 : 0));
+    expect(cpuMessages(runKit(engines, options(4)))).toMatch(
+      /over the 4 ms budget at the 99th percentile/u,
+    );
+  });
+
+  it("fails a module slow on two calls in every three (CH8-S-1)", () => {
+    // Any five back-to-back runs hold at least three slow ones, so every sample is over budget.
+    const { engines, options } = marked((call) => (call % 3 === 0 ? 0 : 10));
+    expect(cpuMessages(runKit(engines, options(4)))).toMatch(
+      /over the 4 ms budget at the 99th percentile/u,
+    );
+  });
+
+  it("passes a module slow only on an occasional call, as a pause is", () => {
+    // Every 7th worst-case call is 2.5× over budget: about 14 of 100 single runs, far over the 1 %
+    // allowance, but no five back-to-back runs hold more than one of them, so no median is slow.
+    let slowCalls = 0;
+    const { engines, calls, options } = marked((call) => {
+      if (call % 7 !== 0) return 0;
+      slowCalls += 1;
+      return 10;
+    });
+    expect(runKit(engines, options(4)).failures).toEqual([]);
+    // The slow calls really happened, often enough to fail a check of single runs.
+    expect(slowCalls).toBeGreaterThanOrEqual(2 * 10);
+    expect(calls.count).toBeGreaterThanOrEqual(2 * (1 + 10 + 100));
+  });
+
+  it("reads time only from the injected clock", () => {
+    // A module that spins 0.3 ms of real time on every worst-case call, against a 0.1 ms budget:
+    // the default clock fails it, a clock that never moves passes it...
+    const { engines } = marked(() => {
+      const until = performance.now() + 0.3;
+      while (performance.now() < until) {
+        // Real time passes; the virtual clock doesn't.
+      }
+      return 0;
+    });
+    const wallClock: KitOptions = { mode: "fast", games: 1, optionInputs: [{}], cpuBudgetMs: 0.1 };
+    expect(cpuMessages(runKit(engines, wallClock))).toMatch(/over the 0\.1 ms budget/u);
+    expect(runKit(engines, { ...wallClock, cpuClock: () => 0 }).failures).toEqual([]);
+    // ...and one that moves 100 ms on every read fails even the toy game's microsecond calls.
+    let now = 0;
+    const racing = () => (now += 100);
+    expect(
+      cpuMessages(
+        // The budget is named: CI's KIT_CPU_BUDGET_MS would otherwise set it (02 §6.6).
+        runKit(asEngines(toyGame()), { mode: "fast", games: 1, cpuBudgetMs: 5, cpuClock: racing }),
+      ),
+    ).toMatch(/over the 5 ms budget at the 99th percentile/u);
+  });
+
+  it("charges busy work with this thread's CPU clock, and passes a fast module", () => {
+    const cpuClock = threadCpuClock().now;
+    const tooSlow = brokenFixtures()["is too slow on its worst case"]?.engines() ?? {};
+    expect(
+      cpuMessages(
+        runKit(tooSlow, {
+          mode: "fast",
+          games: 1,
+          stopAtFirstFailure: true,
+          // Named, so CI's KIT_CPU_BUDGET_MS doesn't set it (02 §6.6).
+          cpuBudgetMs: 5,
+          cpuClock,
+        }),
+      ),
+    ).toMatch(/over the 5 ms budget at the 99th percentile/u);
+    expect(runKit(asEngines(toyGame()), { mode: "fast", games: 1, cpuClock }).failures).toEqual([]);
+  });
+
   it("reports a worstCase that throws", () => {
     const toy = toyGame();
     const report = runKit(
@@ -339,13 +483,11 @@ describe("runKit's static checks", () => {
 
   it("counts a deck-only perturbation by the state only when the module says no seat sees its hidden information", () => {
     const toy = toyGame();
-    // Every hand is public, so the deck order is the only hidden information.
+    // Every hand is public, so the deck order is the only hidden information, and every viewer
+    // gets the same view (the public's, with every hand), as the flag requires (02 §6.3).
     const deckOnly = (hiddenFromEveryone?: boolean) => ({
       ...toy,
-      view: (s: Parameters<typeof toy.view>[0], v: number | null) => ({
-        ...toy.view(s, v),
-        peek: s.hands,
-      }),
+      view: (s: Parameters<typeof toy.view>[0]) => ({ ...toy.view(s, null), peek: s.hands }),
       test: {
         ...toy.test,
         perturbHidden: (s: Parameters<typeof toy.view>[0]) => ({
@@ -361,6 +503,55 @@ describe("runKit's static checks", () => {
         .failures.map((f) => f.message)
         .join("\n"),
     ).toMatch(/changed another viewer's view in only 0 of/u);
+  });
+
+  const view = (who: string): string =>
+    `hiddenFromEveryone is set, but ${who} gets a different view from seat 0 while the game is in progress`;
+  it.each([
+    ["sets hiddenFromEveryone while its seats see different hands", view("seat 1")],
+    ["sets hiddenFromEveryone while the public's view differs from the seats'", view("the public")],
+    ["sets hiddenFromEveryone with different hands and a deck-only perturbHidden", view("seat 1")],
+    ["sets hiddenFromEveryone while its views differ only late in the game", view("seat 1")],
+    [
+      "sets hiddenFromEveryone while a summary leaks the next seat's hand",
+      "hiddenFromEveryone is set, but seat 1, which isn't to act, gets a different summary from the public while the game is in progress",
+    ],
+  ])("checks hiddenFromEveryone at every step: a module that %s fails", (name, message) => {
+    const report = runKit(brokenFixtures()[name]?.engines() ?? {}, { mode: "fast", games: 3 });
+    expect(report.failures.map((f) => f.message)).toContain(message);
+  });
+
+  it("reads hiddenFromEveryone once per rules version, so a hook can't take the claim back", () => {
+    const toy = toyGame();
+    let reads = 0;
+    const test = {
+      ...toy.test,
+      // Claims the flag when first asked, and denies it on every later read.
+      get hiddenFromEveryone() {
+        reads += 1;
+        return reads === 1;
+      },
+    };
+    const report = runKit(asEngines({ ...toy, test }), { mode: "fast", games: 3 });
+    expect(reads).toBe(1);
+    expect(report.failures.map((f) => f.message)).toContain(
+      "hiddenFromEveryone is set, but seat 1 gets a different view from seat 0 while the game is in progress",
+    );
+  });
+
+  it("lets the seats to act get their own summary under hiddenFromEveryone", () => {
+    const toy = toyGame();
+    // One view for everyone; the summary says "your turn" to the seat to act only.
+    const report = runKit(
+      asEngines({
+        ...toy,
+        view: (s) => toy.view(s, null),
+        summary: (s, v) => ({ headline: [v === s.turn ? "Your turn" : "Playing"] }),
+        test: { ...toy.test, hiddenFromEveryone: true },
+      }),
+      { mode: "fast", games: 10 },
+    );
+    expect(report.failures).toEqual([]);
   });
 
   it("refuses hiddenFromEveryone without hiddenInformation", () => {
@@ -512,5 +703,237 @@ describe("runKit's test hooks (02 §6)", () => {
       { mode: "fast", games: 1 },
     );
     expect(report.failures.map((f) => f.message)).toEqual(["test.context threw Error: ctx"]);
+  });
+});
+
+type ToyState = Parameters<ReturnType<typeof toyGame>["view"]>[0];
+
+describe("how runKit checks views (02 §6.1)", () => {
+  /** The toy at two seats only, with a view schema that counts its checks. */
+  const counted = (view: (s: ToyState, v: number | null) => unknown) => {
+    const toy = toyGame();
+    const real = toy.viewSchema;
+    const checks = { count: 0 };
+    const viewSchema = Object.assign(Object.create(real) as typeof real, {
+      safeParse: (value: unknown) => {
+        checks.count += 1;
+        return real.safeParse(value);
+      },
+    });
+    const engines = asEngines({
+      ...toy,
+      viewSchema,
+      view: view as typeof toy.view,
+      players: () => ({ min: 2, max: 2 }),
+      // The views below show no hand, so no viewer sees hidden information.
+      test: { ...toy.test, hiddenInformation: false, optionInputs: () => [{}] },
+    });
+    return { engines, checks };
+  };
+  const options: KitOptions = { mode: "fast", games: 5, cpuClock: () => 0 };
+
+  it("checks each distinct view JSON once per step", () => {
+    const toy = toyGame();
+    // The same games either way: views don't steer play. Three viewers (two seats and the
+    // public) get one view in the first module and three in the second.
+    const same = counted((s) => toy.view(s, null));
+    const distinct = counted((s, v) => ({ ...toy.view(s, null), peek: v }));
+    expect(runKit(same.engines, options).failures).toEqual([]);
+    expect(runKit(distinct.engines, options).failures).toEqual([]);
+    expect(same.checks.count).toBeGreaterThan(0);
+    expect(distinct.checks.count).toBe(3 * same.checks.count);
+  });
+
+  /** The toy with a view of `{ x }` alone, judged by `schema`. */
+  const viewing = (schema: z.ZodType, x: (v: number | null) => unknown) => {
+    const toy = toyGame();
+    return asEngines({
+      ...toy,
+      viewSchema: z.object({ x: schema }).strict() as unknown as typeof toy.viewSchema,
+      view: ((_s: ToyState, v: number | null) => ({ x: x(v) })) as unknown as typeof toy.view,
+      players: () => ({ min: 2, max: 2 }),
+      test: { ...toy.test, hiddenInformation: false, optionInputs: () => [{}] },
+    });
+  };
+  const schemaFailures = (engines: ReturnType<typeof viewing>) =>
+    runKit(engines, { ...options, stopAtFirstFailure: true })
+      .failures.filter((f) => f.property === "schema")
+      .map((f) => f.message);
+
+  it.each([
+    ["seat 0 gets null and the public NaN", (v: number | null) => (v === null ? NaN : null)],
+    ["seat 0 gets NaN and the public null", (v: number | null) => (v === 0 ? NaN : null)],
+  ])("checks the JSON a client is served, in which NaN is null: %s", (_name, x) => {
+    expect(schemaFailures(viewing(z.null(), x))).toEqual([]);
+    expect(schemaFailures(viewing(z.number(), x))).toEqual(["view for 0 doesn't match viewSchema"]);
+  });
+
+  it("checks a Date as the ISO string a client is served", () => {
+    expect(schemaFailures(viewing(z.string(), () => new Date(0)))).toEqual([]);
+    expect(schemaFailures(viewing(z.date(), () => new Date(0)))).toEqual([
+      "view for 0 doesn't match viewSchema",
+    ]);
+  });
+
+  it("still checks a view only one viewer gets", () => {
+    const toy = toyGame();
+    const publicOnly = counted((s, v) =>
+      v === null ? { ...toy.view(s, v), turn: "mine" } : toy.view(s, v),
+    );
+    expect(runKit(publicOnly.engines, options).failures.map((f) => f.message)).toContain(
+      "view for null doesn't match viewSchema",
+    );
+  });
+});
+
+describe("sharding a full run (02 §6)", () => {
+  /** The toy, recording every `apply` it is asked to make and its answer. */
+  const recorded = (change: (toy: ReturnType<typeof toyGame>) => typeof toy = (toy) => toy) => {
+    const calls: string[] = [];
+    const toy = change(toyGame());
+    const engines = asEngines({
+      ...toy,
+      apply: (state, seat, action, rng) => {
+        const result = toy.apply(state, seat, action, rng);
+        calls.push(JSON.stringify([state, seat, action, result]));
+        return result;
+      },
+    });
+    return { calls, engines };
+  };
+  // The CPU check's runs depend on the clock, so a clock that never moves keeps them the same.
+  const full: KitOptions = { mode: "full", games: 20, cpuClock: () => 0 };
+  const shards = (count: number): KitOptions[] =>
+    Array.from({ length: count }, (_, i) => ({ ...full, shard: { index: i + 1, count } }));
+
+  it("plays exactly the whole run's games, split between the shards", () => {
+    const whole = recorded();
+    const report = runKit(whole.engines, full);
+    expect(report.failures).toEqual([]);
+    // Two option inputs, each at two and three seats.
+    expect(report.combos).toBe(4);
+    const parts = shards(3).map((options) => {
+      const part = recorded();
+      return { part, report: runKit(part.engines, options) };
+    });
+    // Combinations 0 and 3, 1, and 2.
+    expect(parts.map(({ report: r }) => r.combos)).toEqual([2, 1, 1]);
+    // Every shard names the same whole run.
+    expect(report.allCombos).toBe(4);
+    expect(report.comboDigest).toMatch(/^[0-9a-f]{16}$/u);
+    for (const { report: r } of parts) {
+      expect([r.allCombos, r.comboDigest]).toEqual([report.allCombos, report.comboDigest]);
+    }
+    // A different run has a different list.
+    const twoSeats = runKit(asEngines({ ...toyGame(), players: () => ({ min: 2, max: 2 }) }), {
+      ...full,
+      games: 1,
+    });
+    expect(twoSeats.allCombos).toBe(2);
+    expect(twoSeats.comboDigest).not.toBe(report.comboDigest);
+    expect(parts.reduce((games, { report: r }) => games + r.games, 0)).toBe(report.games);
+    expect(parts.flatMap(({ report: r }) => r.failures)).toEqual([]);
+    expect(parts.flatMap(({ part }) => part.calls).sort()).toEqual([...whole.calls].sort());
+  });
+
+  it("reports a failing game with the seed the whole run reports", () => {
+    const fixture = brokenFixtures()["leaks other hands only under a non-default option"];
+    const stop = { stopAtFirstFailure: true };
+    const whole = runKit(fixture?.engines() ?? {}, { ...full, ...stop });
+    expect(whole.failures[0]).toMatchObject({ property: "secrecy", seats: 2 });
+    // The open option's games are combinations 2 (two seats) and 3: shards 3 and 1 of 3.
+    const [first, second, third] = shards(3).map(
+      (options) => runKit(fixture?.engines() ?? {}, { ...options, ...stop }).failures,
+    );
+    expect(third?.[0]).toEqual(whole.failures[0]);
+    expect(first?.[0]).toMatchObject({ property: "secrecy", seats: 3 });
+    expect(second).toEqual([]);
+  });
+
+  it("judges non-vacuity per option set and seat count in full mode, per rules version in fast", () => {
+    const toy = toyGame();
+    // Vacuous only under the open option at three seats: a quarter of the combinations.
+    const engines = asEngines({
+      ...toy,
+      test: {
+        ...toy.test,
+        perturbHidden: (s, v, rng) =>
+          s.open && s.seats === 3 ? s : toy.test.perturbHidden(s, v, rng),
+      },
+    });
+    const vacuous = (report: KitReport) =>
+      report.failures.filter((f) => f.message.includes("perturbHidden changed"));
+    expect(vacuous(runKit(engines, { mode: "fast", cpuClock: () => 0 }))).toEqual([]);
+    const failure = {
+      property: "secrecy",
+      version: 1,
+      seats: 3,
+      message: expect.stringMatching(
+        /^perturbHidden changed another viewer's view in only 0 of \d+ samples taken in progress under options \{"open":true\}; it must change at least half$/u,
+      ) as unknown,
+    };
+    expect(vacuous(runKit(engines, full))).toEqual([failure]);
+    // Combination 3 is in shard 1 of 3, and only there.
+    expect(shards(3).map((options) => vacuous(runKit(engines, options)))).toEqual([
+      [failure],
+      [],
+      [],
+    ]);
+  });
+
+  it("judges a hiddenFromEveryone module's state changes per option set and seat count in full mode", () => {
+    const toy = toyGame();
+    // Every hand public, so only the deck order is hidden, as the flag requires; the deck is
+    // reordered except under the open option. Two seats: with three, the deck is down to a card
+    // for most of each game, when nothing is hidden at all.
+    const engines = asEngines({
+      ...toy,
+      players: () => ({ min: 2, max: 2 }),
+      view: (s) => ({ ...toy.view(s, null), peek: s.hands }),
+      test: {
+        ...toy.test,
+        hiddenFromEveryone: true,
+        perturbHidden: (s) => (s.open ? s : { ...s, deck: [...s.deck].reverse() }),
+      },
+    });
+    const vacuous = (report: KitReport) =>
+      report.failures.filter((f) => f.message.includes("perturbHidden changed"));
+    const failure = {
+      property: "secrecy",
+      version: 1,
+      seats: 2,
+      message: expect.stringMatching(
+        /^perturbHidden changed the state in only 0 of \d+ samples taken in progress under options \{"open":true\}; it must change at least half$/u,
+      ) as unknown,
+    };
+    expect(vacuous(runKit(engines, full))).toEqual([failure]);
+    // Combination 1 (the open option) is shard 2's.
+    expect(shards(2).map((options) => vacuous(runKit(engines, options)))).toEqual([[], [failure]]);
+  });
+
+  it("fails a run with more combinations than 32-bit seeds leave room for, rather than repeat games", () => {
+    // From this base seed only two combinations fit below 2^32; the toy has four.
+    const seed = 2 ** 32 - 2 * 2 ** 20;
+    const report = runKit(asEngines(toyGame()), { ...full, games: 1, seed });
+    expect(report.failures).toEqual([
+      {
+        property: "schema",
+        version: 1,
+        message: `the kit plays at most 2 option set and seat count combinations from seed ${String(seed)}; this module has more`,
+      },
+    ]);
+    expect([report.combos, report.allCombos]).toEqual([2, 2]);
+  });
+
+  it.each([
+    ["a fast run", { mode: "fast", shard: { index: 1, count: 2 } }, "only a full-mode run"],
+    ["shard 0", { mode: "full", shard: { index: 0, count: 2 } }, "shard must be"],
+    ["shard 3 of 2", { mode: "full", shard: { index: 3, count: 2 } }, "shard must be"],
+    ["half a shard", { mode: "full", shard: { index: 1.5, count: 2 } }, "shard must be"],
+    ["more games than a combination's seeds", { mode: "full", games: 2 ** 20 }, "games must be"],
+  ] as const)("refuses %s", (_name, options, message) => {
+    const run = () => runKit(asEngines(toyGame()), options);
+    expect(run).toThrow(RangeError);
+    expect(run).toThrow(message);
   });
 });

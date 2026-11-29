@@ -18,14 +18,14 @@ are no app-only endpoints.
 | Route | Screen |
 |---|---|
 | `/signin` | Email entry → code entry (same screen, two steps) |
-| `/welcome` | Onboarding (only when `needsOnboarding`, 06 §5 — for a new account, or a re-prompt after a `MIN_AGE` rise, which shows only the age step): display name with the "don't use your full name" warning, the age confirmation, and an explicit "I'm under `MIN_AGE`" choice (shows the parent/carer message; deletes a new account, but for a re-prompted account only signs out this session). The re-prompt is addressed to the account holder |
+| `/welcome` | Onboarding (only when `needsOnboarding`, 06 §5 — for a new account, or a re-prompt after a `MIN_AGE` rise, which shows only the age step): display name with the "don't use your full name" warning, the age confirmation, and an explicit "I'm under `MIN_AGE`" choice (shows the parent/carer message; deletes a new account, but for a re-prompted account only signs out this session). The re-prompt is addressed to the account holder. A step already done is not asked again: the name step shows only while `displayName` is null, the age step while `ageAttested` is false (alpha A21) |
 | `/` | Game list across all game types (each row: game icon, players, `summary`, last action): *Your turn* · *Invitations* (accept/decline/block) · *Waiting* (their turn, lobbies) · *Finished* (collapsed, with the end reason) · *Hidden invitations* (collapsed, no badge, fetched separately with `?invitations=hidden`, 06 §6.7); "New game" button |
 | `/new` | New game flow (§1.1) |
 | `/g/:id` | Lobby (status `lobby`: seats and their states, turn timeout, seat order, word list and other resources; rows never joined show the creator the typed address (or the picked past opponent's name) only while invited, and otherwise only their state ("Invited", "Declined", "Removed"), which is all everyone else ever sees; for the creator: join-link share sheet (making a new link or turning it off while one works is confirmed first), Remove per seat, a status of how many of the seats have joined, Start/Cancel; for an invitation: Accept/Decline/Block; for others: Leave) or the game frame + module `Board`. The history drawer pages through `GET /api/v1/games/:id/history`. The finished screen shows ranks (or "Declined — no result") and, for the creator, "Add <name> to your players?" for each person in the envelope's `canAddPlayers` (02 §4, alpha A19), with **Add** (`POST /api/v1/games/:id/add-player`; on `204` the question gives way to "Added <name> to your players.", the same whether or not a block stopped the pair, since that `204` is silent, and the screen refetches) and **Not now** (hides the question on this screen only: it comes back on the next visit, or when Rematch is refused for want of the people listed). While anyone is still asked on this screen (neither added nor hidden by Not now) and the button reads "Rematch", a line under it says what a rematch needs ("To rematch, first add <names> to your players."); after Not now it says nothing of the kind. Rematch refused with `INVALID_INVITEES` while anyone listed is still to add then says "Add them to your players first, then press Rematch again." instead of the general text below, and asks again. For a player who isn't the creator, `INVALID_INVITEES` says "You can't start this rematch yet. Ask <creator> to start it, or to add you to their players." (the creator's name from `players`; "the game's creator" without one): they may have joined by link and not been added, and only the creator can add them (06 §6.11). Beside "Back to games", a finished game (status `finished` only) shows one rematch button from the envelope's `rematch` (05): "Rematch" while it is null (also once a rematch ended unplayed, which may be replaced), "Accept rematch" when you hold an invitation in it, "Go to rematch" when you've joined it, and none when you're in it no longer (alpha A15). Each calls `POST /api/v1/games/:id/rematch` (it is disabled while the call runs, reading "Starting rematch…", "Joining rematch…" or "Opening rematch…" respectively) and opens the game it answers; a refusal is shown under the buttons: the limits with the new-game flow's texts (§1.1), and the rest with texts of their own, since there is no form to go back to ("Someone from this game can't be added any more. Start a new game with the people you can play." for the creator; "This game's options aren't available to you. Start a new game instead."; `REMATCH_UNAVAILABLE`: "Too few players from this game are left to play it again."). After a `404` or `409` the screen refetches the finished game, so the button matches what the server now says |
 | `/join#<token>` | Join-link landing page: game type, options (the word list; a module options summary is future work), turn timeout, turn order, creator and joined players; an explicit "Join" button, or for someone already in the game "You're in this game" with Open (the lookup's `youAreIn`), and "Not now", which forgets the link. On load it reads the fragment and replaces the URL with plain `/join` (`history.replaceState`). Signed-out visitors sign in first (and someone signed in who hasn't finished onboarding onboards first); the path and fragment are kept in `sessionStorage` (same-origin `/join` only), restored afterwards, and cleared after a join or a `404` (06 §6.8): the fragment in an entry of its own, which only a well-formed `/join#<token>` fills, while the sign-in screens' return path is plain `/join`, so the token never returns to the address bar or the history; the entry also goes when the session ends in the tab. Never joins automatically. Shows the AI-assistance setting and, before Join, that the game waits for its creator to start it |
 | `/settings` | Display name, **who can add me to games** (06 §6.2), notifications toggle, email nudges, devices/sessions, sign out, sign out everywhere (with "also revoke all API tokens", checked by default), blocked players, delete account, about/licence/source link |
 | `/settings/api` | **API tokens** (06 §8): list (name, scopes, acts as, created, expires, last used), create (name, scopes — `read` + `play` pre-selected, `games:create` and `join` behind an "advanced" toggle that explains an assistant never needs them; expiry; acting as me or one of my AI accounts; asks for a `token_create` step-up code; shows the token **once** with a copy button and a warning), revoke. Admin tokens aren't created here: admins use the same screen's separate "Admin token" form (exclusive scope, ≤ 30 days, its own step-up code). **AI accounts** (02 §9.2): create (display name), rename, delete, see their games. Links to the OpenAPI document (`/api/v1/openapi.json`) and the MCP guide |
-| `/privacy` | Privacy page (08 §5), operator contact from config; says the service is for people aged `MIN_AGE`+ and that children play through a parent's account, and that the email provider keeps copies of sent emails (sign-in codes, invitations) and for how long (operator-configured text) |
+| `/privacy` | Privacy page (08 §5), operator contact from config; says the service is for people aged `MIN_AGE`+ and that children play through a parent's account, and that the email provider keeps copies of sent emails (sign-in codes, invitations) and for how long (operator-configured text, `PRIVACY_RETENTION`, 09 §1). Readable by anyone: signed out, during onboarding and signed in, without changing the remembered return path; linked from the sign-in screen's email step (the code step would lose the typed address), onboarding (which keeps the typed name) and Settings; its Back goes to sign-in, onboarding or home, whichever the person is at, never through `/` (alpha A21, review P-1, P-8). Turnstile is disclosed there once its enforcement ships; until then startup refuses its keys and the page doesn't mention it (review P-6) |
 | `/settings/word-lists` | My uploaded word lists: upload (file picker → name, language, rights checkbox → progress), list with "in use by N games", delete |
 | `/help/word-lists` | "Where can I get a word list?" (words §9.5): official sources only, licence reminder, accepted file format |
 | `/install` | Short illustrated "Add to Home Screen" guide (shown as a dismissible banner on iOS Safari when not standalone) |
@@ -37,6 +37,29 @@ history, finished screen, invitations, the join page — an AI account shows "<o
 with an AI badge (icon + accessible label "AI player"), from the envelope's `kind` and
 `aiOwnerName` (05). Moves made through a token show an "AI" marker in the history drawer (from
 `via`). Games with AI assistance allowed show it in the header, lobby, invitation and join page.
+
+**Blocking** (alpha A23, 05 §Blocks, 06 §6.10). The lobby screen offers **Block** for its
+creator to anyone else in it: next to Accept and Decline on an invitation (every row of the game
+list's *Invitations* and *Hidden invitations* opens that screen; the list's own rows carry no
+buttons, so "accept/decline/block" above happens there), and next to Decline for a player who has
+joined without creating the game, someone a past opponent added included (review A23-P-1). It
+isn't offered when the creator's account is gone. Its accessible name is "Block <name>". It asks
+first, in a dialog titled "Block <name>?" that says plainly what a block does, without saying
+whose row is whose: first "You'll decline this invitation." (on an invitation) or "You'll leave
+this game." (once joined), then "They won't be able to add you to games or invite you, and you
+won't be put in a game with them. In other games that haven't started yet, you'll leave the ones
+they've joined (or they're removed from games you created), and any invitation they have to a
+game you've joined stops. Games you're already playing carry on." and "They won't be told, but you'll
+no longer be on each other's lists of people you've played. You can unblock them in Settings.",
+with **Block** and **Cancel**. After a block the game list is shown. Settings has a **Blocked
+players** section listing `GET /api/v1/blocks` (name, and when they were blocked; "Show more"
+while there is a next page, disabled while it loads), each with **Unblock**, which asks first
+("Unblock <name>? They'll be able to invite you to games again. You won't be on each other's
+lists of people you've played until you finish another game together.") and then refreshes the
+list, says "Unblocked <name>." in a status line and moves focus to the section's heading; with no
+blocks it says "You haven't blocked anyone.". Nothing a blocked person sees ever mentions a block.
+Blocking from a finished game's players is not offered yet: the finished screen has no per-player
+menu (backlog).
 
 There is no admin UI in v1; operators use the Admin API and its command-line client (09 §1.2).
 
@@ -88,8 +111,8 @@ the module's `RulesSheet`.
 
 ## 2. Word game board layout (portrait phone) — `games/words/client`
 
-(The `paths` board is described in games/paths.md §8. Header, menu and history drawer are provided
-by the shell for every game.)
+(The `paths` board is described in games/paths.md §8, and the `pairs` board in
+games/pairs.md §9. Header, menu and history drawer are provided by the shell for every game.)
 
 ```
 ┌─────────────────────────────┐  safe-area top
@@ -304,6 +327,16 @@ contradict, and Play still goes through `submit`, where the server remains autho
     (a lobby, or another player's turn); the game list polls every 15 s whether or not anything
     is waiting, so a new invitation appears by itself. A hidden tab polls nothing and marks
     nothing seen.
+  - **Back-forward cache**: on `pageshow` with `event.persisted` (a page restored from the
+    browser's back-forward cache, which runs no new page load), the shell refetches the open game
+    or list before showing it, for every game, so an old view never comes back on screen (02 §3;
+    games/pairs.md §9, where a view's faces must not outlive it). Added with the pairs client
+    slice (alpha A26): on `pagehide` with `persisted` the screen already drops its view for the
+    loading state, so the document entering the cache holds no game; on `pageshow` it fetches
+    (or says the server isn't answering, never the frozen view); both run inside `flushSync`, since neither is a
+    discrete event for React and the browser must not paint the old view first. A move's answer or a page of the
+    list asked for before the freeze is still heard by the board that asked, but never put on the
+    cleared screen.
   - **Never touch server-handled paths**: the worker ignores non-GET requests, other origins and
     every path in `SERVER_PATHS` (`@your-move/shared`, the one list also behind the server's 404s
     and, by hand, Cloudflare's `run_worker_first`; 03 §9): `/api/*`, `/__dev/*` and
@@ -372,6 +405,9 @@ contradict, and Play still goes through `submit`, where the server remains autho
   letter Q, 10 points").
 - Path game: squares, edge notches, hand tiles and rotations have accessible names (games/paths.md
   §8).
+- Pairs: the board is a `role="grid"` of cards whose accessible names give the
+  position, the face while it is shown and its state; no face stays in the page once the view drops
+  it (games/pairs.md §9).
 - Full keyboard play on desktop (word game: arrow keys to move cursor, type letters from rack, Enter
   to submit, Backspace to recall; path game: arrow keys to choose a hand tile, R to rotate, Enter to
   place).

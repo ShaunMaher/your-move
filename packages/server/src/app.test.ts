@@ -12,7 +12,7 @@ import { PROD_ENV, TEST_VAPID, testPlatform } from "./test-support.js";
 
 function setup(env = PROD_ENV) {
   const platform = testPlatform(env);
-  const app = createApp({ platform, games: [], onboardingClaims: 8 });
+  const app = createApp({ platform, games: [], onboardingClaims: 8, blockLobbies: 6 });
   return { platform, app };
 }
 
@@ -34,6 +34,7 @@ describe("GET /api/v1/config", () => {
       VAPID_PUBLIC_KEY: TEST_VAPID.publicKey,
       VAPID_PRIVATE_KEY: TEST_VAPID.privateKey,
       VAPID_SUBJECT: "mailto:ops@example.org",
+      PRIVACY_RETENTION: "Logs 14 days, backups 30 days.",
     });
     const res = await app.request("/api/v1/config");
     expect(res.status).toBe(200);
@@ -43,6 +44,7 @@ describe("GET /api/v1/config", () => {
       appShortName: "Family Games",
       operatorContact: "ops@example.org",
       minAge: 13,
+      privacyRetention: "Logs 14 days, backups 30 days.",
       vapidPublicKey: TEST_VAPID.publicKey,
 
       uploadsEnabled: true,
@@ -56,6 +58,7 @@ describe("GET /api/v1/config", () => {
     const body = (await (await app.request("/api/v1/config")).json()) as Record<string, unknown>;
     expect(body).not.toHaveProperty("vapidPublicKey");
     expect(body).not.toHaveProperty("turnstileSiteKey");
+    expect(body).not.toHaveProperty("privacyRetention");
   });
 });
 
@@ -76,6 +79,8 @@ describe("GET /api/v1/openapi.json", () => {
       "/api/v1/auth/logout-all",
       "/api/v1/auth/otp/request",
       "/api/v1/auth/otp/verify",
+      "/api/v1/blocks",
+      "/api/v1/blocks/{userId}",
       "/api/v1/catalog",
       "/api/v1/config",
       "/api/v1/games",
@@ -99,6 +104,7 @@ describe("GET /api/v1/openapi.json", () => {
       "/api/v1/join/lookup",
       "/api/v1/me",
       "/api/v1/me/delete/otp",
+      "/api/v1/me/under-age",
       "/api/v1/players/recent",
       "/api/v1/push/subscriptions",
     ]);
@@ -207,7 +213,12 @@ describe("errors and logging", () => {
         throw new TypeError("kaboom");
       },
     });
-    const app = createApp({ platform: { ...platform, config }, games: [], onboardingClaims: 8 });
+    const app = createApp({
+      platform: { ...platform, config },
+      games: [],
+      onboardingClaims: 8,
+      blockLobbies: 6,
+    });
     const failed = await app.request("/api/v1/config");
     expect(failed.status).toBe(500);
     const body = await failed.text();
@@ -236,7 +247,12 @@ describe("errors and logging", () => {
     });
     return {
       platform,
-      app: createApp({ platform: { ...platform, config }, games: [], onboardingClaims: 8 }),
+      app: createApp({
+        platform: { ...platform, config },
+        games: [],
+        onboardingClaims: 8,
+        blockLobbies: 6,
+      }),
     };
   }
 
@@ -355,7 +371,12 @@ describe("errors and logging", () => {
     const platform = testPlatform();
     let calls = 0;
     const now = (): Date => new Date(Date.UTC(2026, 0, 1) + 25 * calls++);
-    const app = createApp({ platform: { ...platform, now }, games: [], onboardingClaims: 8 });
+    const app = createApp({
+      platform: { ...platform, now },
+      games: [],
+      onboardingClaims: 8,
+      blockLobbies: 6,
+    });
     await app.request("/api/v1/health");
     expect(platform.lines.at(-1)).toMatchObject({ durationMs: 25 });
   });
@@ -473,6 +494,7 @@ describe("errors and logging", () => {
         platform: { ...platform, clientIp: () => ({ ok: false, reason: "missing" }) },
         games: [],
         onboardingClaims: 8,
+        blockLobbies: 6,
       });
       const res = await app.request(OTP, post(JSON.stringify({ email: "a@example.org" })));
       expect(res.status).toBe(400);
@@ -518,6 +540,11 @@ describe("errors and logging", () => {
         const platform = testPlatform(PROD_ENV);
         const repos = {
           ...platform.repos,
+          // Account writes count toward the per-user write limit (A21-S-3): always under it here.
+          rateLimits: {
+            hit: (hits: readonly unknown[]) =>
+              Promise.resolve(hits.map(() => ({ current: 1, previous: 0 }))),
+          },
           sessions: {
             ...platform.repos.sessions,
             findByTokenHash: () =>
@@ -542,6 +569,7 @@ describe("errors and logging", () => {
             platform: { ...platform, repos } as never,
             games: [],
             onboardingClaims: 8,
+            blockLobbies: 6,
           }),
         };
       }
@@ -567,7 +595,14 @@ describe("errors and logging", () => {
       });
 
       it("gives turning nudges on for an account without an address the reason no_email", async () => {
-        const { app, platform } = signedInAs({ email: null, onboardedAt: 1 });
+        // Onboarded for the current MIN_AGE: nudges are refused before onboarding (A21-S-1).
+        const { app, platform } = signedInAs({
+          email: null,
+          displayName: "Sam",
+          onboardedAt: 1,
+          ageAttestedAt: 1,
+          ageAttestedMinAge: 13,
+        });
         const res = await app.request(ME, {
           method: "PATCH",
           headers: {

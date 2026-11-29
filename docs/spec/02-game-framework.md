@@ -16,7 +16,8 @@ First-party game packages:
 |---|---|---|---|---|
 | `example` | `@your-move/game-example` | §7.6 (reference module) | 2–4 | M1; public example for game authors, disabled by default |
 | `words` | `@your-move/game-words` | [games/words.md](games/words.md) | 2 (rulesets may allow up to 4 later) | MVP |
-| `paths` | `@your-move/game-paths` | [games/paths.md](games/paths.md) | 2–8 | after MVP (roadmap M5) |
+| `paths` | `@your-move/game-paths` | [games/paths.md](games/paths.md) | 2–8 | M5: engine (alpha A22), client and installed (alpha A24) |
+| `pairs` | `@your-move/game-pairs` | [games/pairs.md](games/pairs.md) | 2–6 | Proposed: an engine slice, then a client slice (10 §Pairs game) |
 
 Candidate future modules and the framework features each one exercises are listed in 10 §Later.
 
@@ -125,7 +126,7 @@ interface GameDefinition<Options, State, Action, View, PublicRecord, PreviewResu
     maxActions(options: Options, seats: number): number;  // termination bound
     worstCase(options: Options, seats: number, rng: RandomSource): { state: State; seat: Seat; action: Action }[]; // CPU budget
     publicRandomness?: boolean;                            // true if records legitimately show random draws (e.g. dice)
-    hiddenFromEveryone?: boolean;                          // true if no seat ever sees the hidden information (e.g. deck order only), §6.3
+    hiddenFromEveryone?: boolean;                          // true if, while in progress, every seat and the public get the same view (identical JSON) and only seats to act a different summary, §6.3
     optionInputs(ctx: OptionsContext): unknown[];          // the option inputs the kit plays (§6); required, non-empty
     context?(): OptionsContext;                            // what resolveOptions, catalog and checkConfig see in the kit; default: configSchema.parse({}), no resources
     resources?(options: Options): Resources;               // what validate and preview get in the kit's games; default: none
@@ -271,7 +272,9 @@ back to the `describe` text for any record it can't render. Module views never c
 
 The **game shell** (framework UI) supplies everything around the board: the header, the menu
 (resign, rules, history, game info), lobby screens, the result card of a finished game (ranks
-and how it ended), error notices, the stale-state refetch, and the realtime refresh. Each piece
+and how it ended), error notices, the stale-state refetch, the realtime refresh, and a refetch
+when a page comes back from the back-forward cache (`pageshow` with `persisted`, 07 §4), so a
+board never shows a view the server has since replaced. Each piece
 of game state has **one owner on screen**: while a module's board is shown, the *board* draws the
 scores and whose turn it is, with its own live status, and the shell adds neither (no player chips,
 no turn line, no second live region); the shell's player list and turn line appear only in place
@@ -340,7 +343,9 @@ and in the lobby, and the AI setting also in the game header.
 - **A past opponent picked from the list** (by user id). Whether they're added straight away
   depends on *their* setting **who can add me to games** (`whoCanAddMe`, 06 §6.2): with
   `pastOpponents` (the default) they're *auto-joined* (`joined`) and notified; with `nobody` they get
-  an invitation.
+  an invitation. When the creator picks two or more past opponents at once, every pick gets an
+  invitation, whatever their setting (06 §6.1, Q29), so no pick's state shows a block between
+  two of them.
 - **An email address.** The response never reveals whether the address has an account (06 §6.1,
   Q3). An onboarded user with that address gets an **invitation**: the seat is `invited` with their
   user id; it appears under *Invitations* in their game list with an in-app badge and only a generic
@@ -388,10 +393,17 @@ of an auto-join, whatever their `whoCanAddMe`: every human sees the AI seats and
 accepts knowingly (08 T31). At start the framework, in
 the start transition:
 
-1. re-checks blocks between every pair of joined users: if a pair has a block, the member of the
-   pair who joined later is moved to `removed` (realtime only); if fewer than `min` remain the start
-   fails with `409 NOT_ENOUGH_PLAYERS` (or, for an automatic start, simply doesn't happen); a pair
-   with a block never becomes past opponents later either;
+1. re-checks blocks between every pair of joined users. An outstanding block effect (06 §6.10:
+   one the block's per-call limit left unwritten, or one that raced) is written as its own
+   transition, by the person whose action it is: for the first pair with a block, in joining
+   order, the creator-blocker's Remove of the person blocked, or otherwise the blocker's own
+   Decline (the later-joined one's, if both blocked), with exactly that action's writes, so no one
+   else's transition carries it (review A23-S2-3). The Start (or the accept that found it, the
+   same check runs there) then writes nothing of its own and answers `409 STALE_GAME`, as after
+   any lost race; the client refetches, sees the Decline or Remove at its own version, and tries
+   again. One effect per call; a pair with a block never becomes past opponents later either
+   (built by alpha A23). A game created full whose start at creation finds one simply waits for
+   the creator's Start. Writing these from the sweep instead is M4 backlog (10);
 2. calls `validateStart(options, joinedCount)`. On failure, Start returns `409 INVALID_SEATS`; an
    automatic start simply doesn't happen, the triggering transition (accept or join) still
    succeeds, and the game waits in the lobby for the creator;
@@ -535,10 +547,30 @@ plays exactly these hooks, so a game that needs a dictionary supplies one throug
      (it survives JSON and Zod, so a key order that follows hidden state is a leak);
    - the perturbation isn't vacuous: for a module with `hiddenInformation: true`, at least half of
      the samples taken while `result()` is null must change **some other viewer's view** (seat
-     `w ≠ v`, or the public view), so reordering a deck while hands are hidden doesn't count. Only
-     a module that declares **`test.hiddenFromEveryone: true`** — no seat ever sees its hidden
-     information, e.g. only the deck order is hidden — is counted by whether `s'` differs from `s`
-     instead (it requires `hiddenInformation: true`);
+     `w ≠ v`, or the public view), so reordering a deck while hands are hidden doesn't count. In
+     full mode the share is counted for each option input and seat count on its own, so no
+     combination hides behind the others and a shard of the run (below) judges each as the whole
+     run does; in fast mode, where a combination may have only three games, it is counted over the
+     rules version. Only
+     a module that declares **`test.hiddenFromEveryone: true`** is counted by whether `s'`
+     differs from `s` instead (it requires `hiddenInformation: true`). The flag means exactly
+     this: **while the game is in progress, every seat and the public get the same view**
+     (identical JSON), and every seat not in `toAct` the same summary as the public, so only the
+     seats to act may get a different summary ("your turn"), e.g. a game whose only hidden
+     information is the deck order, or a memory game's face-down cards (games/pairs.md §8.7). A
+     module that sets it keeps per-viewer conveniences (which seat is yours) out of the view and
+     the summary: they come from the envelope (05), which already says who the viewer is and who
+     is to act. The kit checks exactly this at every step of every game of a module that sets it:
+     it fails the module on any two viewers, seats or the public, whose views differ, and on any
+     seat not to act whose summary differs from the public's (built with the pairs engine slice,
+     10 §Pairs game; review A25-S-1). It does **not** check that the seats to act learn nothing
+     more: their summaries and their `validate` and `preview` answers are covered only by the
+     perturbation comparison below, so they are secret only as far as `perturbHidden` changes
+     everything hidden. A module that sets the flag therefore MUST have its own test that
+     `perturbHidden` covers its whole hidden set (pairs' `kit-hooks.test.ts` does; review
+     A25-S2-1, S2-2). A stronger check, that under the flag those answers depend only on the view,
+     is backlog (10). A weaker reading of the flag, the same perturbation for every viewer,
+     wouldn't do: a hand game that set the flag with a deck-only `perturbHidden` would pass it;
    - `validate` and `preview` results, including `detail`, are identical for `s` and `s'`, for
      legal actions from `randomAction` **and** for possibly-illegal ones from `randomAnyAction`;
    - the `record` from `apply`/`onResign`/`onTimeout` by any seat is identical for `s` and `s'`
@@ -561,7 +593,10 @@ plays exactly these hooks, so a game that needs a dictionary supplies one throug
 4. **Termination**: random play always reaches `result() !== null` within `maxActions(options,
    seats)`, a positive safe integer of at most 1 000 000. Half the games are played with no seat
    leaving, and in the rest a seat leaves with a chance of about 1 / `maxActions` per transition, so
-   long games really run to their end.
+   long games really run to their end. The bound must follow from the game's **rules** (a turn
+   limit, a scoreless streak, a finite supply that every move uses up), not from a test bot: a
+   `randomAction` that reads hidden state to steer games to an end proves nothing about real play
+   and keeps the kit from playing the game players get.
 5. **Turn sanity** (module-checkable): `toAct` ⊆ seats that `seatStatus` reports `playing`; at
    every step every seat in `toAct` has an action that validates (its `randomAction` result is
    checked); a seat reported `out` never returns to `playing` or `toAct`; `toAct` is empty exactly
@@ -570,12 +605,33 @@ plays exactly these hooks, so a game that needs a dictionary supplies one throug
    ends the game itself), and may also resign; only a seat that has acted times out.
 6. **CPU budget**: per-call CPU for `validate` + `apply` (and `preview`) on the `worstCase` inputs
    stays within the budget in 08 T25 at the 99th percentile, timed after warm-up runs (100 timed
-   runs per input in fast mode, 300 in full). The budget is measured **on the host running the
-   kit**; `pnpm games:verify --cpu-budget-ms <n>`, or the `KIT_CPU_BUDGET_MS` variable (read by every kit run without an explicit budget; CI
-   sets it to its calibrated value, 08 T25), sets it (raising it for a host slower than the
-   reference hardware, or lowering it). `worstCase` must not be vacuous: it returns at least one
-   input for every playable seat count, each input is a game of that seat count (`seatStatus`
-   has one entry per seat), its seat is in `toAct` and its action validates.
+   samples per input in fast mode, 300 in full; the timed runs use other random seeds than the
+   warm-up runs). The kit measures **CPU time where the host offers it, the wall clock
+   otherwise**: `runKit` reads an injected clock (`cpuClock`, default `performance.now()`), and
+   every Node caller (`games:verify`, each game package's kit test) passes the calling thread's
+   CPU time (`threadCpuClock()` from `@your-move/testkit/cpu-clock`, built on Node's
+   `process.threadCpuUsage()`, falling back to `process.cpuUsage()`), so time a run spends waiting
+   for a core on a busy host doesn't count. The budget measures **the calling thread**: work V8
+   does on its helper threads (concurrent garbage collection, background JIT compilation) isn't
+   counted, and the pauses it still makes on the calling thread are. The clock's resolution
+   depends on the kernel: microseconds where it accounts CPU time precisely, otherwise one
+   scheduler tick (1–4 ms; about 1 ms on the Linux developer machines measured), so with a 5 ms
+   budget a run is judged to within about a tick. CPU time doesn't count a **blocked** thread
+   either: an engine that waited (`Atomics.wait`) or handed work to another thread could pass the
+   check and still stall the server, so engines can't reach a blocking or concurrent primitive
+   (`Atomics`, `SharedArrayBuffer`, `Worker`, `WebAssembly` stay off §7.5's globals allow-list).
+   Each sample is the **median of five back-to-back runs** on fresh copies of the state and the
+   action, so a run or two that a pause slowed (garbage collection and JIT compilation on the
+   calling thread; on a wall clock, preemption too) don't count against the module, while code
+   slow on most calls is slow in most runs. A sample stops once three of its runs are on the same
+   side of the budget; for a module whose cost doesn't depend on earlier calls, that doesn't
+   change the result. The budget is measured **on the host running the kit**;
+   `pnpm games:verify --cpu-budget-ms <n>`, or the `KIT_CPU_BUDGET_MS` variable (read by every kit
+   run without an explicit budget; CI sets it to its calibrated value, 08 T25), sets it (raising
+   it for a host slower than the reference hardware, or lowering it). `worstCase` must not be
+   vacuous: it returns at least one input for every playable seat count, each input is a game of
+   that seat count (`seatStatus` has one entry per seat), its seat is in `toAct` and its action
+   validates.
 7. **Isolation between games**: two random games are played interleaved through the same loaded
    engine module and compared with the same games played alone; every view, record, `validate` and
    `preview` result must be identical. This catches module-level state (e.g. a wrongly keyed cache)
@@ -585,7 +641,12 @@ The kit has two modes: **fast**, 300 games per rules version spread evenly over 
 and seat counts (rounded up, at least 3 per combination), run by `pnpm build` and the Docker build through
 `pnpm games:verify --fast` (`games:verify`, fast or full, never runs in a deploy job, §7.3); and
 **full**, 1000 games per option input and seat count, run in CI's test stage and in each game
-package's own CI.
+package's own CI. A full run may be split into **shards** (`pnpm games:verify --shard <i>/<n>`,
+which CI runs as parallel jobs, 11 §9): the kit numbers the combinations it resolves (rules
+version, option input, seat count, in order), combination `k` belongs to shard `k mod n + 1`, and
+its games use seeds that depend only on `k` and the run's base seed, so each shard plays and checks its combinations exactly as the
+whole run does and the `n` shards together play the whole run's games. The checks that play no game
+(the manifest and the static checks of §6.1) run in every shard. The fast kit is never sharded.
 
 The kit itself is tested against deliberately **broken fixture modules** (one leaks hidden state
 into a view, one into an error detail, one into a record, one into the public view; one leaks only
@@ -594,8 +655,11 @@ one repeats a secret choice in its record, and one a rare secret choice; one has
 `perturbHidden`, and one perturbs only the deck while hands are hidden; one reads resources in
 `setup`; one is nondeterministic; one never terminates, with a small and with a large
 `maxActions`; one leaves `toAct` non-empty after the end; one keeps hidden state in a module-level
-variable shared between games; one has an empty and one an illegal `worstCase`): the kit MUST fail
-each one, in fast mode.
+variable shared between games; one has an empty and one an illegal `worstCase`; one sets
+`hiddenFromEveryone` while its seats see different hands, one sets it with different hands and a
+deck-only `perturbHidden`, one while every seat sees the same view but the public's differs, one
+while views differ only late in the game, and one while a seat not to act gets a summary that
+leaks another seat's hand): the kit MUST fail each one, in fast mode.
 
 The framework, not the kit, enforces that only seats in `toAct` may act (05 `/actions`).
 
@@ -723,7 +787,9 @@ Cloudflare Workers can't load code at runtime, so an instance's set of games is 
   published package; for such a package the file-name rules of §7.1.1 cover the files `pnpm pack`
   would publish, plus every symlink anywhere in it, and names are compared case-insensitively.
 - **Bundler-input closure.** `games:verify` records every package file its checks covered
-  (`generated/verified-files.json`); the web, Node and Worker builds record the files their
+  (`generated/verified-files.json`), when it checked every installed package and passed; a run
+  restricted to one package or one shard (`--only`, `--shard`) or one that fails deletes the
+  record instead, so `games:check-inputs` fails until a whole run has passed; the web, Node and Worker builds record the files their
   bundler read (`generated/bundles/<app>.json`); and `pnpm games:check-inputs`, the last step of
   `pnpm build` (`--only web,node` in the Docker build), fails if any bundler input inside an
   installed game package is not a file `games:verify` checked **for that build's role**: the Node

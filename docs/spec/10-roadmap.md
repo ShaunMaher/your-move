@@ -178,12 +178,15 @@ and slices without a dependency on each other are built in parallel.
 | A18 — join links | M3, M4 | A link the creator can drop into a group chat to fill a lobby's open seats (06 §6.8, 08 T24): `joinLink` on create with the URL shown once (`joinLinkUrl`), `POST`/`DELETE /api/v1/games/:id/join-link` to create, rotate and revoke (05), the envelope's `joinLink` for the creator, `POST /api/v1/join/lookup` and `POST /api/v1/join` with their indistinguishable `404`s; 128-bit tokens stored as SHA-256, only in the URL fragment, never logged; links deleted at start, revoke, rotate and every lobby ending, and by the sweep once expired (03 §8); the rule that a game with a live link or a link joiner never starts by itself, and that a lobby decline doesn't end a lobby while a link is live (02 §4); block checks against everyone holding a row in the game, read from `blocks` as specified though nothing writes it until M4; no re-entry after a decline or a removal, through any link; an invitation held by the joiner accepted by joining; the joiner's per-user and per-IP limits and the creator's daily creations (08 §4); and, because T24 relies on the creator removing an unwanted joiner before Start, `POST /api/v1/games/:id/remove-seat` (05) with the lobby's Remove per seat. In the web app the new-game flow's "Add a join link for the open seats" toggle, the lobby's link controls (the link shown once with Share link and Copy link, "Link active until …", Make a new link, Turn the link off, both confirmed while a link works) and the `/join` landing page with its explicit Join and its `sessionStorage` return path through sign-in and onboarding (07 §1). Tests: T24's token tests (hashed at rest, never in a log line or the address bar), the limits, rotate and revoke, no re-entry, the auto-start rule, block checks with seeded `blocks` rows, identical `404`s for every refusal (Q3), the repository contract and the join-vs-join and remove-vs-join races on both adapters, the route-wide secrecy test over a link game, the landing page's return path through sign-in, and a Playwright game: the creator makes a link, a second person opens it, joins, and the game starts when the creator starts it. Stays at M4: link joiners' "Add <name> to your players?" (`canAddPlayers`, `add-player`; since built by alpha A19), so a rematch of a game with a link joiner who was never added answers `INVALID_INVITEES` (06 §6.11); leave (a joined player declines instead); blocking itself and the start's block re-check | A4, A12, A17 |
 | A19 — add link joiners | M4 | After a game with someone who joined through a link, the creator can play them again: the envelope's `canAddPlayers` for the creator of a finished game (05), `POST /api/v1/games/:id/add-player` writing creator ↔ that player both ways (never the other players) unless a block exists, which is a silent `204` (06 §6.9, 08 T20), and the finished screen's "Add <name> to your players?" with Add and Not now next to Rematch, which says a rematch needs them added first (07 §1). Tests: who may call it and whom (creator only, finished only, link joiners who acted, another game's player and a non-link player `404` with one body), idempotence, the silent `204` with seeded `blocks` rows in either direction and the listing unchanged by a block, the repository contract on both adapters (both directions, the later time kept, no pair across a block or for a deleted account), the route-wide secrecy test over a link game finished, a rematch working after the add for the creator and the joiner, the prompt's component tests, and a Playwright game: the creator makes a link game, a second person joins by link, they finish, the creator adds them and Rematch starts the next game. Stays at M4: the `whoCanAddMe` setting (everyone keeps A12's default) and blocking itself | A15, A18 |
 | A20 — invitation notices | M4 | An existing user who is invited hears of it (06 §6.2): the generic push "You have a new game invitation." (names nobody, `url` `/`, `tag` `invitation`) on A8's sender, at most one per recipient per fixed UTC day (`INVITATION_PUSHES_USER_DAY`, taken in the background only for a recipient with a live subscription), for every `normal` invitation with a user — an onboarded user's typed address, a past opponent picked under `whoCanAddMe = nobody` or in a game that allows AI assistance, a rematch's, and a claimed email-invite seat at onboarding or by the sweep (06 §6.4) — never `hidden` or `inert`; and the invitation email (`invitationNudgeEmail`) to such an invitee who has email nudges on, not suppressed (any reason), category `nudges` with its one-click unsubscribe, at most one per invitation and never on a claim, through A17's invite-email tiers and its one background task, so the work is the same for every typed address (Q3); the Settings note on what email nudges send; turning nudges on lifts the holder's own `unsubscribed` suppression (review P-3); and, because a hidden invitation now also loses its push and email, F-17's fix: the inbound cap (06 §6.7) counts live `invites` rows (each with its seat's id), so lobbies that ended unplayed or seats their creator removed no longer use a target's slots (review S-1). Tests: the push on create, rematch and claim (onboarding and sweep), its daily limit and re-read of the game, nothing for `hidden` or `inert`, the email only with nudges on and its caps, suppression and unsubscribe, the email budget's guard listing, Q3 across every address kind (statements, counters, scheduled tasks and responses) the statistical timing suite's new "known with nudges on" case, the inbound cap over live invitations on both adapters with the three-cancelled-strangers scenario, and a rematch's invitation | A8, A12, A17 |
+| A21 — child safety | M4 | The child-safety items the path game needs first (08 §5, Q20): the age confirmation at onboarding (`ageAttested` in `PATCH /api/v1/me`, storing the time and the `MIN_AGE` in force), `needsOnboarding` true while that is missing or below the current `MIN_AGE`, so every existing user is re-prompted once and `onboarded_at` is never cleared; the gated endpoints (06 §5) answering `403 ONBOARDING_REQUIRED` for a re-prompted user too, `add-player` with them (alpha A19 review S-2), and creating or rotating a join link and turning email nudges on joining them (A21 review S-5, S-1); onboarding's completion judged on the stored row in the batch that writes the answers (review S-2); `PATCH /api/v1/me` and the under-age exit counting toward the per-user write limit (review S-3); `POST /api/v1/me/under-age` with its two outcomes (a new account's short deletion, with the address suppressed and its email seats `inert`, in one batch guarded on `onboarded_at`; a re-prompted account's session signed out, nothing deleted) and its `under_age_exit` event; the onboarding screen's age step and "I'm under `MIN_AGE`" choice with the parent/carer message, the re-prompt addressed to the account holder; the `/privacy` page (08 §5), readable signed out, with the operator's `PRIVACY_RETENTION` statement (09 §1); a copy review that nothing markets the service to children. Tests: the gate and the re-prompt on every gated endpoint (join-link creation and email nudges included, revoking a link not), the completion with the answers in parallel and against the exit, and `saveOnboarding` in the repository contract on both adapters, the write limit on both account routes, both exits (rows, suppression, `inert` seats, events, cookie, the parent's account untouched), the race guard on both adapters, the Welcome and Privacy components, and a Playwright sign-up through the age step and an under-age exit. Stays at M4: the sweep's 7-day deletion of un-onboarded accounts, and the rest of account deletion | A1, A17, A19 |
+| A23 — blocking | M4 | Blocking someone, for groups and join links (06 §6.10, 08 T20, T24): `GET`/`POST /api/v1/blocks` and `DELETE /api/v1/blocks/:userId` (05 §Blocks; session only, the per-user write limit, unblocking onboarding-gated), who may be blocked judged only by rows the viewer can attribute (review S-1), the block deleting past opponents both ways and making the person blocked's open invitations in lobbies the blocker has joined `inert` in its own batch (S-2, P2-2), and its lobby effects written exactly as a Remove or a Decline only where the blocker can already tell the other's row is theirs (a joined row, or the creator's own pick), at most a per-runtime number of lobbies per call; the accept check (a block with a joined member declines the invitation and answers `404`) with a guard against a block racing an accept or a link join (S-4), and the start's block re-check (02 §4 step 1), which writes an outstanding block effect, the blocker's own Decline or the creator's Remove, as its own transition at the next Start or accept, that call then answering as a lost race (S-3, S2-3); Q29 settled with option (e) (every pick an invitation when a request picks two or more, a rematch's `inert` invitation shown to its holder as `none`); Block with its confirm dialog on the lobby screen, which every invitation row of the game list opens, for an invitation and for a joined player who isn't the creator, and Settings' *Blocked players* with Unblock (07). Tests: the endpoints and their refusals (an address probe gets the stranger's `404`), every lobby effect and the lobbies it must leave alone (Q3), the `inert` update, the accept and start checks and the race guard, convergence past the per-call cap, active games untouched, invariant 6, Q29's creator view and limit parity, both adapters' repository contract, the components, a timing arm, and Playwright for blocking from an invitation and unblocking in Settings. Stays at M4: `whoCanAddMe`, blocking from the finished screen, the explicit pick marker, and the past-opponent residual below | A12, A15, A18 |
+| A24 — paths client | M5 | The paths board and its module pieces (games/paths.md §8, 02 §3): the players and turn, the board with the squares' accessible names, the hand with select and rotate, the ghost preview of the tile and every moved marker's trace from the engine's own `movement` with the self-elimination warning and the rule's blocked **Place**, marker-by-marker movement animation replayed from two views (none under `prefers-reduced-motion`), the marker phase's two steps, markers distinguished by shape and Okabe–Ito colour, original SVG tiles, a light and a dark theme of tokens, the options form, rules sheet and history items; `paths` installed in `instance.config.ts` and the root dependencies, so the full kit, the image build and the client bundle checks cover it. Playwright: four people through a join link on screens from 320 px wide (markers, tile turns, an elimination where the hand allows one, resignations to the last marker standing). The M5 engine (alpha A22) and child-safety (A21) and blocking (A23) items it needed are done | A22, A21, A23 |
 
 Not in the alpha, kept at their milestones: API tokens, the Admin API (operators use
 `ADMIN_EMAILS` and the database), AI assistance, realtime (the alpha refetches on focus and on a
 short poll while it's someone's turn to see), turn timeouts, reminders and every sweep step but
 A6's email nudges, A17's invite claims and lobby expiry and A18's join-link expiry, leave, the `whoCanAddMe` setting (A12 gives
-everyone its default), blocks, the
+everyone its default), blocks (but A23 builds them), the
 sessions list, account deletion's game steps, `MIN_AGE`, the rest of M4's settings and the polish pass (dark mode itself follows the device, and A9 adds the override). Security
 controls for what the alpha ships are not cut: every slice meets 08 for its own surface, and the
 M2 acceptance (including the iPhone home-screen check) is completed by A1 and A5.
@@ -289,9 +292,14 @@ tests are green in CI.
   re-entry after decline/remove, and remove seat; link joiners' "Add <name> to your players?" is
   alpha A19): no re-entry after **leave** once leave exists.
 - Past opponents (picking them, auto-join and `GET /api/v1/players/recent` are alpha A12, link
-  joiners' "Add <name> to your players?" alpha A19; the `whoCanAddMe` setting is here), blocks,
-  sessions list, account deletion (resumable).
-- **Before the path game (08 §5, Q20)**: `MIN_AGE` confirmation at onboarding (its re-prompt
+  joiners' "Add <name> to your players?" alpha A19; the `whoCanAddMe` setting is here), blocks
+  (built by alpha A23; blocking from the finished screen's players is here, and so is review
+  A23-S-5's residual: consider keeping a blocker listed in the blocked person's "People you've
+  played", their pick then becoming a silent `inert` invitation, so the pair's disappearance
+  stops telling either of them about the block — which needs 04 invariant 6 restated, since the
+  pair's rows would outlive the block; and writing a block's outstanding lobby effects from the
+  sweep rather than at the next Start or accept, review A23-S2-3), sessions list, account deletion (resumable).
+- **Before the path game (08 §5, Q20)** (built by alpha A21): `MIN_AGE` confirmation at onboarding (its re-prompt
   gates `POST /api/v1/games/:id/add-player` too, like game creation; alpha A19 review S-2), the
   "don't use your full name" warning, privacy page wording about children playing through a parent's
   account, and a copy review that nothing markets the service to children.
@@ -328,9 +336,9 @@ tests are green in CI.
   and keep the delivery the inbound cap gave at creation, never claim an `inert` row or a second row for the same user, and
   retry on a version change; the sweep claims seats for invitees who onboarded during creation;
   `add-player` with a block is a silent `204` no-op (alpha A19, kept green once blocks are written);
-  **before anything can write `blocks`**: Q29 is settled (default: with two or more picked past
+  **before anything can write `blocks`**: Q29 is settled (with two or more picked past
   opponents in one request every pick is an invitation, so no pick's state reveals a block between
-  them; 06 §6.1), with a test that replaces A12's test of today's behaviour; an explicit pick
+  them; 06 §6.1), with a test that replaces A12's test of today's behaviour (done by alpha A23); an explicit pick
   marker on `game_players` (e.g. `invited_via`) to replace A12's inference from `invite_email`,
   which also lets the (creator, `userId`) pair count every picked row safely (the stricter count
   of review P-6, reverted in A12 round 2 because typed rows lose their address while live, 05);
@@ -343,7 +351,7 @@ tests are green in CI.
   re-prompts and gates the same endpoints, and `POST /api/v1/games/:id/add-player` with them,
   like game creation (alpha A19 review S-2), "I'm under" for a re-prompted user only signs out that
   session and deletes nothing (deletion still needs the step-up code); display-name rename limit; blocking a lobby co-member
-  removes/leaves the seat; tunnel deployment: `TRUST_PROXY=cloudflare` with `TRUST_PROXY_PEERS`
+  removes or declines the seat where the blocker can tell it is theirs (alpha A23); tunnel deployment: `TRUST_PROXY=cloudflare` with `TRUST_PROXY_PEERS`
   (foreign peer → `400`), the container health check passing without `CF-Connecting-IP`, no
   published ports; MIME builder tests with hostile display names (T14); `*_FILE` secrets.
 
@@ -359,7 +367,66 @@ tests are green in CI.
   art.
 - **Accept:** passes the generic test kit at 2, 3, 5 and 8 players (CPU budget included, T25);
   module rule tables (games/paths.md §9); Playwright 4-player game via a join link on iPhone
-  viewports down to 320 px wide.
+  viewports down to 320 px wide, **with touch emulation** (`hasTouch`, `isMobile`) in every
+  context (alpha A24 does this).
+- The writing-a-game guide revision (first bullet) is deferred to M5's close, once the paths
+  client has been through review.
+
+## Pairs game (proposed)
+Proposed (2026-11-29), not scheduled: the memory game the owner asked for as a third,
+family-friendly game, specified in games/pairs.md from the design note in §Later ("Pairs" is a
+working name, Q32). Children play through a parent's account (Q20); the child-safety (alpha A21)
+and blocking (A23) items paths needed are done. Its only framework change is the kit's check of
+`hiddenFromEveryone` (below). Proposed: **an engine slice, then a client slice**, each a branch
+with its own review, as paths was built (A22, A24):
+- **Engine slice**: `@your-move/game-pairs` (02 §7) with its engine and manifest, not yet installed:
+  the grids, the faces in play and the layout (§1, §2), the two-card turn with a match's extra turn
+  (§3), the view rule of §4 (every seat sees the same; a missed pair shown until the next first
+  card, then gone from every view), leaving mid-turn (§5), the endings with the move limit and the
+  ranking (§6), options (§7) and the contract of §8: records with no card in them, the schema
+  bounds, `hiddenFromEveryone`, the `perturbHidden` of §8.7, a uniform `randomAction` that reads no
+  face, and `maxActions` derived from the move limit. In the testkit and SDK (02 §6.3): the kit
+  checks, for a module that sets `hiddenFromEveryone`, that every seat and the public get identical
+  view JSON at every step in progress, with a broken fixture (a hand game that sets the flag) it
+  must fail, and a second fixture where every seat sees the same view but the public's differs,
+  with the flag set; the existing kit test that "counts a deck-only perturbation" (in
+  `packages/testkit/src/kit.test.ts`) rewritten so its fixture's view is no longer per-viewer; the
+  SDK's TSDoc for the flag and the writing-a-game guide say the same (review PS-S-2, PS-P-3,
+  PS-P2-2); and a testkit changeset with a migration note, since a stricter kit check is a
+  breaking change for a module that set the flag loosely (02 §7.4). **Accept:** passes the generic test kit at 2–6 players on every grid (CPU budget
+  included, T25); the rule tables, invariants and oracle test of pairs §10.
+- **Client slice**: the board of pairs §9 (cards sized for 320 px with 44 CSS px targets, the
+  compact players area, the reveal of the missed pair when a turn opens, the `role="grid"` board
+  with accessible names for positions and faces, keyboard play, `prefers-reduced-motion`, a light
+  and a dark theme, the 18 original face drawings and the card back, and no face kept in the DOM or
+  the accessibility tree once the view drops it), the options form, rules sheet and history items;
+  in the shell, a refetch on `pageshow` with `persisted`, for every game; `pairs` installed in
+  `instance.config.ts` and the root dependencies, so the full kit, the image build and the client
+  bundle checks cover it. **Accept:** Playwright, three people through a join link on screens from
+  320 px wide with touch emulation: a match and its extra turn, a miss whose pair the next player
+  sees and whose cards hold no face markup on any player's page after that player's first card, a
+  resignation mid-turn turning the card back, and play to the end; every card measured at least
+  44 CSS px; the whole board visible at 320 × 568 for 2–4 players on every grid. **Depends on** a
+  chores slice, before this one installs pairs, that makes the full kit affordable in CI: the kit
+  checks each distinct view once per step, `games:verify` is sharded, and a `test:games` CI job
+  runs it (review A25-P-1: with pairs installed the full kit took 27 minutes locally; the kit's
+  game counts stay as 02 §6 fixes them). Alpha chores 12 did this; the shards cover every
+  installed game, so installing pairs adds no CI job, but this slice re-measured the shards with
+  pairs installed. The first runner measurement (pipeline 82926) fits runner ≈ 303 s + 4.3 × local, so
+  `test:games` now runs 8 shards (slowest 208 s locally, mean 143 s, about 20 minutes on the fit) with
+  a 35-minute timeout; that the runner runs eight at once is unproven (11 §9, docs/deploy.md "CI
+  runners"). Alpha A26 built this client slice. A later chores slice takes the stronger
+  `hiddenFromEveryone` check (review A25-S2-1, 02 §6.3): under the flag, the summary and the
+  `validate` and `preview` answers a seat to act gets must depend only on the view, which the kit
+  checks with a per-combo map keyed by the view JSON, the seat and the action (keys hashed, the
+  map capped), failing on two different answers under one key. The same slice takes three kit and
+  CI items from the review of alpha chores 12: under the flag, at each secrecy sample, the kit
+  also checks that one sampled other viewer's view of the perturbed state equals the view that
+  viewer was served (CH12-S-1; the view tally it skips under the flag built those views without
+  comparing them); each combination's isolation check also interleaves one game of the next
+  combination, so state a module keeps between option sets or seat counts is caught too
+  (CH12-S-3); and `test:games` shares the `.runner-report` anchor with `test` instead of its own
+  failure report (CH12-P-12).
 
 ## M6 — Bring-your-own dictionaries
 - `BlobStore` (R2 / filesystem with key and path checks), `dictionaries` table, `serverOnly`
@@ -385,8 +452,39 @@ tests are green in CI.
 
 ## M7 — Accounts for children (pending Q20)
 - Scope decided by Q20 (e.g. adult-managed profiles without email, device sign-in codes issued by the
-  adult, restricted capabilities). Requires a privacy review first. (The minimum-age confirmation
-  and parent-account guidance ship in M4.)
+  adult, restricted capabilities; see the household-profiles proposal below). Requires a privacy
+  review first. (The minimum-age confirmation and parent-account guidance ship in M4.)
+
+### Proposal: household profiles (2026-11-28, not decided)
+Recorded for the privacy review; nothing here is committed until Q20 (b) is decided. Everything
+below is proposed.
+- **Profiles under one email**, like a streaming service's household: an email address would hold
+  one or more profiles, each adult or child, each with its own display name, games and settings.
+- **Child profiles** would be created and named by an adult profile that has confirmed it is an
+  adult (a separate, higher age than `MIN_AGE`). A child profile would have no email of its own and
+  nothing else collected about the child.
+- **Sign-in:** an alternative to Q20 (b)'s code the adult generates on a device. The household's
+  sign-in email would carry one code per profile, each naming its profile; the adult reads the right
+  one to the child, who enters it on their own device. The sign-in page would answer exactly as for
+  any address (Q3); profile names would appear only in the email. A child session would not reach
+  the household's settings, other profiles or account deletion.
+- **Who a child could play with:** per-child and household-wide allow-lists of email addresses (and
+  optionally whole domains, e.g. a school's), plus a strictest setting, "only this household". A
+  child would play with another household's child only if both households allow each other. An
+  open-signup domain (a public webmail provider) would allow everyone, so such entries would be
+  refused or warned about.
+- **Join links:** a child profile could join only a game whose creator its allow-list permits.
+- **Activity log for the adult:** every invitation, game, and player the child meets would be logged,
+  readable by the household's adult profiles, with a stated retention.
+- **Open points for the privacy review:** consent and age assurance for the adult under the laws
+  that apply (for example Australia's Children's Online Privacy Code, the UK Age Appropriate Design
+  Code, COPPA); what the activity log keeps and for how long, and what other players' details it
+  shows the parent; whether adult profiles sharing an email is acceptable (anyone with the inbox can
+  use any profile).
+- **Open points against 06 §3:** one code per profile has to fit the cap of 3 live challenges per
+  email and the per-challenge guess budget (N codes would multiply the odds of a guess N-fold), the
+  subject line carries a single code for autofill, and the number of codes in the email reveals the
+  household's size to anyone with the inbox.
 
 ## M8 — AI players and MCP
 - AI accounts (02 §9.2): create/rename/delete in Settings (daily limit, rename budget), tokens for
@@ -431,9 +529,56 @@ the generic mechanics, under our own name.
 | Yacht (generic Yahtzee-style dice) | 1–8 | Dice and scorecards; can be played side by side | Rerolls inside one turn |
 | Battleships (generic) | 2 | Kids | **Simultaneous hidden setup** |
 | Hex | 2 | Elegant, has no draws | Swap rule (pie rule) |
+| Pairs (the memory game) | 2–6 | Kids, families; tiny rules | A layout no seat sees until it's turned; two actions per turn (specified: games/pairs.md, proposed in §Pairs game) |
+| Grid race (generic Bananagrams-style mechanics, working name) | 2–8 | Fast word game for groups, reuses the words dictionaries | Every seat acting in the same round (see below) |
+| Liar's dice | 2–6 | Bluffing, quick rounds, works well async | Hidden dice per seat; bids as turns |
+| Crazy eights (the traditional ancestor of Uno-style games) | 2–6 | Kids and families | Hidden hands, draw pile |
+| Ultimate tic-tac-toe | 2 | Tiny rules, surprisingly deep | Smallest-module candidate |
+| Ghost, bulls and cows (word games) | 2–6 | Reuse the dictionaries | Secret word held in state |
 
 Go is the strongest next candidate: it's widely loved, has no IP issues, and its scoring agreement
 phase is a good test of multi-seat `toAct`.
+
+#### Pairs: keeping the memory in an async game (idea, 2026-11-28)
+Now specified in games/pairs.md and proposed in §Pairs game; this note is the design it started
+from. The spec settled two points otherwise: records name **no** card, not even its position
+(Q31), because positions let the history solve a late game; and a move limit of `4 · pairs²` moves
+ends every game, so its length follows from the rules (02 §6.4).
+
+Played asynchronously, the memory game loses its point if the history shows every card turned:
+anyone could scroll back. A design that keeps it:
+- A turn would be two actions: turn a first card, then, having seen it, a second. A match stays face
+  up and the same seat goes again; otherwise the turn passes.
+- Records would name only the positions turned. Whether they matched, and the faces, depend on the
+  hidden layout, so they reach players through `view` (02 §2.1 rule 5), never history.
+- The view would show matched pairs, the cards turned so far this turn and, until the next seat
+  turns its first card, the previous turn's unmatched pair. After that those faces are gone from
+  every view, so remembering them is the game. A seat that resigns or times out mid-turn turns its
+  first card back down. With 3 or more seats only the next seat is sure to see a pair; the others see
+  it only if they look before that seat's first flip (accepted).
+- Screenshots defeat this; that's accepted for a family game.
+
+#### Grid race: a real-time word race made turn-based (idea, 2026-11-28)
+The generic mechanics of Bananagrams-style games (lineage only; our names below): each player builds
+their own crossword grid from their own tiles, everyone at once; a player who has used all their
+tiles calls for more and **every** player draws one; a player may swap one tile for three; the first
+to use all their tiles once the pool is too small for everyone to draw wins. Real time doesn't fit
+an async platform, so it would be played in **rounds where every seat acts** (02 §2.3, `toAct` =
+all playing seats, so their clocks start together and give the round a common deadline):
+- Each seat's grid and tiles would be hidden from the others (state, not view) until the game ends.
+- In a round each seat submits one action, in any order: rearrange or add to its grid, **call** (all
+  tiles used), **swap** one tile for three, or pass. `validate` checks a call's grid against the
+  game's dictionary (resources reach only `validate` and `preview`, 02 §2.1 rule 6), so only a
+  valid grid can call. A seat leaves `toAct` once it has acted.
+- When every seat has acted the round ends and its calls apply in action order: each one makes every
+  seat draw a tile. The first call the pool can't serve ends the game and its caller wins; the rest
+  are ranked by tiles left over. (Open: whether action order or seat order is the fairer tiebreak,
+  how ties in tiles left break, whether a swap needs 3 tiles in the pool, and that seats out of the
+  game don't draw.)
+- **Framework gap:** an overdue seat times out of the game (02 §4: `onTimeout`, `timed_out`), which
+  is too harsh for a missed round. This game would need the module to choose a softer outcome, such
+  as the seat passing that round and staying in, which is a change to 02 §4 to design with turn
+  timeouts (M4). It would follow them.
 
 ### Other
 - Our own rulesets: different board shapes/sizes, tile distribution tweaks, new premium types,
