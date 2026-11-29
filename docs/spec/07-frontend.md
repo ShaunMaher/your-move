@@ -26,7 +26,7 @@ are no app-only endpoints.
 | `/settings` | Display name, **who can add me to games** (06 §6.2), notifications toggle, email nudges, devices/sessions, sign out, sign out everywhere (with "also revoke all API tokens", checked by default), blocked players, delete account, send feedback (alpha A28), about/licence/source link |
 | `/feedback` | **Send feedback** (alpha A28, 05 §Feedback): below |
 | `/settings/api` | **API tokens** (06 §8): list (name, scopes, acts as, created, expires, last used), create (name, scopes — `read` + `play` pre-selected, `games:create` and `join` behind an "advanced" toggle that explains an assistant never needs them; expiry; acting as me or one of my AI accounts; asks for a `token_create` step-up code; shows the token **once** with a copy button and a warning), revoke. Admin tokens aren't created here: admins use the same screen's separate "Admin token" form (exclusive scope, ≤ 30 days, its own step-up code). **AI accounts** (02 §9.2): create (display name), rename, delete, see their games. Links to the OpenAPI document (`/api/v1/openapi.json`) and the MCP guide |
-| `/privacy` | Privacy page (08 §5), operator contact from config; says the service is for people aged `MIN_AGE`+ and that children play through a parent's account, and that the email provider keeps copies of sent emails (sign-in codes, invitations) and for how long (operator-configured text, `PRIVACY_RETENTION`, 09 §1); what feedback keeps (what you write, your account, the app version, the screen you came from, your browser type), why, and that the operator may copy it, without your name or email address, into the project's private issue tracker (alpha A28). Readable by anyone: signed out, during onboarding and signed in, without changing the remembered return path; linked from the sign-in screen's email step (the code step would lose the typed address), onboarding (which keeps the typed name) and Settings; its Back goes to sign-in, onboarding or home, whichever the person is at, never through `/` (alpha A21, review P-1, P-8). Turnstile is disclosed there once its enforcement ships; until then startup refuses its keys and the page doesn't mention it (review P-6) |
+| `/privacy` | Privacy page (08 §5), operator contact from config; says the service is for people aged `MIN_AGE`+ and that children play through a parent's account, and that the email provider keeps copies of sent emails (sign-in codes, invitations) and for how long (operator-configured text, `PRIVACY_RETENTION`, 09 §1); what feedback keeps (what you write, your account, the app version, the screen you came from, your browser's user agent), why, that it is kept until the account is deleted, and that the operator may copy it, without your name or email address, into an issue tracker only the people who run the instance can read, where those copies outlive the account (alpha A28, review S-3). Readable by anyone: signed out, during onboarding and signed in, without changing the remembered return path; linked from the sign-in screen's email step (the code step would lose the typed address), onboarding (which keeps the typed name) and Settings; its Back goes to sign-in, onboarding or home, whichever the person is at, never through `/` (alpha A21, review P-1, P-8). Turnstile is disclosed there once its enforcement ships; until then startup refuses its keys and the page doesn't mention it (review P-6) |
 | `/settings/word-lists` | My uploaded word lists: upload (file picker → name, language, rights checkbox → progress), list with "in use by N games", delete |
 | `/help/word-lists` | "Where can I get a word list?" (words §9.5): official sources only, licence reminder, accepted file format |
 | `/install` | Short illustrated "Add to Home Screen" guide (shown as a dismissible banner on iOS Safari when not standalone) |
@@ -74,7 +74,7 @@ problems and suggesting ideas to the operator. Under its heading it says "Tell t
   typing ("120 of 2,000 characters", tied to the field with `aria-describedby`, not a live region,
   so a screen reader isn't interrupted at every key);
 - above the Send button, the line "We'll also send the app version, the screen you came from and
-  your browser type.";
+  your browser and device type." (the server keeps the browser's user agent, 05);
 - **Send**, disabled while sending ("Sending…"). Without a choice or with only spaces it says so in
   the form's problem line ("Choose what it's about." / "Write something first.") and sends nothing.
   A refusal is shown in the same line, in the app's usual words (offline: "You seem to be offline.
@@ -82,10 +82,11 @@ problems and suggesting ideas to the operator. Under its heading it says "Tell t
   try again later."; `400`: "Your message couldn't be sent as it is. Remove any unusual characters
   and try again."; anything else: "Something went wrong. Please try again."), and what was
   written stays; a `401` ends the session as everywhere else.
-- On `201` the form gives way to a status line, "Thanks — sent.", which takes focus, "Send more
-  feedback", which shows an empty form again (focus to the heading), and a way back. The way back
-  is also the screen's bar link: "Back" to where the person came from (the browser's history,
-  when the screen was reached inside the app) or "Back to games" (`/`) otherwise.
+- On `201` the form gives way to a status line, "Thanks — sent.", which takes focus, and "Send more
+  feedback", which shows an empty form again (focus to the heading). The way back is the
+  screen's bar link, the only one (review A28-P-4): "Back" to where the person came from (the
+  browser's history, when the screen was reached inside the app) or "Back to games" (`/`)
+  otherwise.
 
 Entry points: the game list's "Send feedback" link (below the list), a "Feedback" section in
 Settings with the same link, and **Report a problem** in a game's menu (the frame's Menu dialog), which opens the screen

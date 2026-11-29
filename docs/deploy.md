@@ -322,24 +322,52 @@ docker compose -f apps/node/docker-compose.tunnel.yml --env-file /path/to/tunnel
 Docker keeps, so a short log gives rough rates.
 
 **Reading feedback.** What players send from the app's _Send feedback_ screen (problems and ideas,
-alpha A28) is stored in the database's `feedback` table. Read it from a **copy** of the database,
-for example last night's backup, never the live file:
+alpha A28) is stored in the database's `feedback` table. Read it from a **fresh copy** of the
+database, taken just before you read it, never the live file and never an old backup: an old
+backup can bring back feedback from people who have deleted their accounts since. Take the copy
+with SQLite's backup API or `VACUUM INTO`, which give a consistent file even while the app runs;
+don't copy the files by hand (the command warns if it finds a non-empty `-wal` file beside the
+copy, whose last writes it would not read). With the Docker deployment, the app container's own
+Node can do it, into its `/tmp`, and you stream the copy out:
 
 ```sh
-pnpm ops:feedback /path/to/backup/app.sqlite                      # everything, oldest first
-pnpm ops:feedback /path/to/backup/app.sqlite --since 2026-11-28T00:00:00Z
-pnpm ops:feedback /path/to/backup/app.sqlite --since <feedback id> --json   # one JSON object a line
+COMPOSE="docker compose -f apps/node/docker-compose.tunnel.yml --env-file /path/to/tunnel.env"
+$COMPOSE exec -T app node -e 'const { DatabaseSync } = require("node:sqlite"); new DatabaseSync("/data/app.sqlite", { readOnly: true }).prepare("VACUUM INTO ?").run("/tmp/feedback-copy.sqlite")'
+umask 077   # the copy holds the whole database: readable by you alone
+$COMPOSE exec -T app cat /tmp/feedback-copy.sqlite > feedback-copy.sqlite
+$COMPOSE exec -T app rm /tmp/feedback-copy.sqlite
 ```
 
-It opens the file read-only and writes nothing beside it (it works on a read-only backup
-directory too), so it can neither change nor migrate it, and prints each item's id,
-time, kind (`bug` or `idea`), the screen pattern it was sent from (e.g. `/g/:id`), the app version,
-the browser's user agent, the text, and a **reporter reference**: a short hash that is the same for
-every item one person sends and names no one. It never prints an email address or display name, and
-escapes control and direction-changing characters in the text so a message can't play tricks on
-your terminal. `--since` takes an ISO time, or the id of the last item you have already handled
-(an id it doesn't know is an error). Copy items into your issue tracker without anything that
-identifies the sender; that is what the privacy page tells players.
+The command names each sender by a **reporter reference** made with a key that only you hold, so
+nobody who reads your issue tracker can work out who sent what, even someone who plays with them
+and knows their user id. Make the key once and keep it outside the repository and the deployment
+(the server never needs it), for as long as references should keep matching:
+
+```sh
+openssl rand -base64 32 > ~/.config/your-move/reporter.key
+chmod 600 ~/.config/your-move/reporter.key
+```
+
+The command refuses to run without it, with a key shorter than 32 bytes, or with a key file that
+anyone but you can read. Then:
+
+```sh
+export FEEDBACK_REPORTER_KEY_FILE=~/.config/your-move/reporter.key   # or --reporter-key-file <path>
+pnpm ops:feedback /path/to/feedback-copy.sqlite                    # everything, oldest first
+pnpm ops:feedback /path/to/feedback-copy.sqlite --since 2026-11-28T00:00:00Z
+pnpm ops:feedback /path/to/feedback-copy.sqlite --since <feedback id> --json   # one JSON object a line
+```
+
+It opens the file read-only and writes nothing beside it (it works on a read-only directory too),
+so it can neither change nor migrate it, and prints each item's id, time, kind (`bug` or `idea`),
+the screen pattern it was sent from (e.g. `/g/:id`), the app version, the browser's user agent,
+the text, and the reporter reference: the same for every item one person sends, naming no one. It
+never prints an email address or display name, and escapes control, direction-changing and
+stacked combining characters so a message can't play tricks on your terminal. `--since` takes an
+ISO time, or the id of the last item you have already handled (an id it doesn't know is an error).
+Copy items into an issue tracker that only the people who run the instance can read, without
+anything that identifies the sender; that is what the privacy page tells players. Delete the copy
+when you're done: it holds the whole database.
 
 **Check it** (the acceptance checks for this deployment; the settings they rely on are also tests in CI,
 `apps/node/src/tunnel-compose.test.ts`):

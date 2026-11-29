@@ -252,8 +252,9 @@ What signed-in people send from the app's *Send feedback* screen (05 §Feedback,
 report or an idea, for the operator to read and turn into issues in the project's tracker. Written
 only by `POST /api/v1/feedback`; no API route reads it (until the Admin API's
 `GET /api/v1/admin/feedback`, M3, 05 §Admin API). The operator reads it with
-`pnpm ops:feedback` (09 §1.2), which opens a copy of the database read-only and names the sender
-only by a pseudonymous reference, never their email address or display name (08 T32).
+`pnpm ops:feedback` (09 §1.2), which opens a fresh copy of the database read-only and names the
+sender only by a reference keyed with the operator's own secret, never their email address or
+display name (08 T32).
 
 | Column | Type | Notes |
 |---|---|---|
@@ -263,7 +264,7 @@ only by a pseudonymous reference, never their email address or display name (08 
 | text | TEXT NOT NULL | what they wrote, as 05 §Feedback accepts it (trimmed, 1–2,000 characters, no control character but tab and line feed) |
 | screen | TEXT NULL | the route **pattern** they came from (e.g. `/g/:id`), never a URL, id or token (05) |
 | app_version | TEXT NULL | the client's build identifier (05; the web app's service-worker build version, 07 §4) |
-| user_agent | TEXT NULL | the request's `User-Agent`, its first 256 characters |
+| user_agent | TEXT NULL | the request's `User-Agent`, its first 256 characters (code points, so a surrogate pair is never split; review A28-P-6) |
 | created_at | INTEGER NOT NULL | |
 
 Indexes: `feedback(user_id)` (account deletion), `feedback(created_at)` (the export's `--since`).
