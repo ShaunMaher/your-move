@@ -220,16 +220,16 @@ test("a game can be resigned straight after it starts", async ({ page: ann, frie
   await expect(ann.getByRole("region", { name: "Words board" })).toBeVisible(FAR);
 
   // Whose turn it is is plain, and a tile placed off turn is marked as a plan (07 §2).
-  // There is no turn line: the highlighted seat carries it (filled, underlined, and "(your turn)"
-  // or "(their turn)" in its text), and one hidden live region says it once.
+  // There is no turn line: the highlighted seat carries it (filled, underlined, and a hidden
+  // "Current turn: " before its name), and one hidden live region says it once.
   const [waiting, acting] = (await isMyTurn(ann)) ? [bob, ann] : [ann, bob];
   await expect(
     acting.locator('.ym-w-scores li[aria-current="true"][data-you="true"]'),
-  ).toContainText("(your turn)");
+  ).toContainText("Current turn: ");
   await expect(acting.locator(".ym-w-vh[role=status]")).toHaveText("Your turn");
   await expect(
     waiting.locator('.ym-w-scores li[aria-current="true"][data-you="false"]'),
-  ).toContainText("(their turn)");
+  ).toContainText("Current turn: ");
   await expect(waiting.locator(".ym-w-vh[role=status]")).toHaveText(/'s turn$/u);
   await expect(acting.locator(".ym-w-turn")).toHaveCount(0);
   const underline = await acting

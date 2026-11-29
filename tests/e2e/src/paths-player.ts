@@ -82,5 +82,7 @@ export async function playTile(
 /** The names of the players the page's list shows as still in the game, in seat order. */
 export async function alive(page: Page, names: readonly string[]): Promise<string[]> {
   const items = await page.locator('.ym-p-players li[data-out="false"]').allTextContents();
-  return names.filter((name) => items.some((text) => text.startsWith(name)));
+  return names.filter((name) =>
+    items.some((text) => text.replace(/^Current turn: /u, "").startsWith(name)),
+  );
 }
