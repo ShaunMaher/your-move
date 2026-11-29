@@ -93,7 +93,7 @@ async function openPlayer(
 }
 
 export const test = base.extend<
-  { cspViolations: Violation[]; friend: Page; crowd: Page[] },
+  { cspViolations: Violation[]; friend: Page; crowd: Page[]; many: Page[] },
   { browserWarmup: undefined }
 >({
   /**
@@ -174,6 +174,28 @@ export const test = base.extend<
     expect(found.flat(), "Content-Security-Policy violations (third and fourth players)").toEqual(
       [],
     );
+  },
+  /**
+   * Six more people, for the paths game's eight-player layout (alpha A29, 07 §5): each a page in a
+   * context of its own, like `crowd`, which this does not add to (a test asks for what it uses).
+   */
+  many: async (
+    { browser, baseURL, viewport, userAgent, deviceScaleFactor, isMobile, hasTouch },
+    use,
+    testInfo,
+  ) => {
+    const device = { baseURL, viewport, userAgent, deviceScaleFactor, isMobile, hasTouch };
+    const players: Awaited<ReturnType<typeof openPlayer>>[] = [];
+    const found: Violation[][] = [];
+    try {
+      for (let i = 0; i < 6; i += 1) players.push(await openPlayer(browser, device, testInfo));
+      await use(players.map((player) => player.page));
+      for (const player of players) found.push(await player.violations());
+    } finally {
+      // Whatever went wrong, every context opened is closed.
+      for (const player of players) await player.close().catch(() => undefined);
+    }
+    expect(found.flat(), "Content-Security-Policy violations (the six more players)").toEqual([]);
   },
 });
 

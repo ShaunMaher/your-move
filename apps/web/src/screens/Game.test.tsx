@@ -975,6 +975,41 @@ describe("the menu", () => {
     );
   });
 
+  it("is a floating button, with no header bar, and starts with the app's navigation (07 §1, A29)", async () => {
+    open();
+    await screen.findByRole("region", { name: "Fake board" });
+    expect(document.querySelector("header")).toBeNull();
+    expect(screen.queryByRole("link", { name: "Games" })).toBeNull();
+    const button = screen.getByRole("button", { name: "Menu" });
+    expect(button.className).toBe("frame-menu");
+    expect(button.getAttribute("aria-haspopup")).toBe("dialog");
+    // Drawn, not an asset; hidden from assistive technology, since the button has its name.
+    expect(button.querySelector("svg")?.getAttribute("aria-hidden")).toBe("true");
+    fireEvent.click(button);
+    const menu = screen.getByRole("dialog", { name: "Menu" });
+    const links = within(menu).getAllByRole("link");
+    expect(links.map((link) => [link.textContent, link.getAttribute("href")])).toEqual([
+      ["Your games", "/"],
+      ["New game", "/new"],
+    ]);
+    // Before the game's details, and the details are all still there.
+    const first = menu.querySelector("nav");
+    expect(first?.compareDocumentPosition(menu.querySelector("dl") as Node)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    expect(within(menu).getByText("Words")).toBeDefined();
+  });
+
+  it("goes to the home list or the new-game flow from its navigation", async () => {
+    open();
+    await screen.findByRole("region", { name: "Fake board" });
+    click("Menu");
+    fireEvent.click(
+      within(screen.getByRole("dialog", { name: "Menu" })).getByRole("link", { name: "New game" }),
+    );
+    expect(window.location.pathname).toBe("/new");
+  });
+
   it("closes with Escape and gives focus back to the menu button", async () => {
     open();
     await screen.findByRole("region", { name: "Fake board" });

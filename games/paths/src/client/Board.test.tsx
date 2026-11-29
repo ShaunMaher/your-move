@@ -106,7 +106,9 @@ const squareAt = (r: number, c: number): HTMLElement => {
   if (found === null) throw new Error("no such square");
   return found;
 };
-const status = (): string => screen.getByRole("status").textContent;
+/** The live status block under the board; the other status is the hidden turn announcement. */
+const status = (): string => document.querySelector(".ym-p-status")?.textContent ?? "";
+const turnSaid = (): string => document.querySelector(".ym-p-vh[role='status']")?.textContent ?? "";
 const markerPoint = (seat: number): string | null =>
   document
     .querySelector(`.ym-p-over > g > .ym-p-marker[data-seat="${String(seat)}"]`)
@@ -118,11 +120,14 @@ describe("the table", () => {
     expect(screen.getByRole("region", { name: "Paths board" })).toBeTruthy();
     const players = within(screen.getByRole("list", { name: "Players" })).getAllByRole("listitem");
     expect(players.map((li) => li.textContent)).toEqual([
-      "Ann (you), blue circle marker3 tiles",
+      "Current turn: Ann (you), blue circle marker3 tiles",
       "Bo, orange square marker3 tiles",
     ]);
+    // Whose turn it is: the highlighted player, in words for a screen reader, and said once.
     expect(players.map((li) => li.getAttribute("aria-current"))).toEqual(["true", "false"]);
-    expect(screen.getByText("Your turn: choose a tile.").getAttribute("data-yours")).toBe("true");
+    expect(players.map((li) => li.getAttribute("data-you"))).toEqual(["true", "false"]);
+    expect(turnSaid()).toBe("Your turn: choose a tile.");
+    expect(document.querySelector(".ym-p-turn")).toBeNull();
     expect(squareAt(0, 2).getAttribute("aria-label")).toBe(
       "Row 1, column 3, empty, your marker faces this square",
     );
@@ -138,7 +143,10 @@ describe("the table", () => {
 
   it("says whose turn it is when it isn't yours, and names the deck", () => {
     setup(fresh({ turn: 1, tokenHolder: 1 }), { viewer: 0 });
-    expect(screen.getByText("Bo's turn.").getAttribute("data-yours")).toBe("false");
+    expect(turnSaid()).toBe("Bo's turn.");
+    const players = within(screen.getByRole("list", { name: "Players" })).getAllByRole("listitem");
+    expect(players.map((li) => li.getAttribute("aria-current"))).toEqual(["false", "true"]);
+    expect(players[1]?.textContent).toContain("Current turn: ");
     expect(screen.getByText(/in the deck\. Bo draws first when tiles come back\./u)).toBeTruthy();
   });
 
@@ -208,10 +216,8 @@ describe("the hand and the ghost preview", () => {
   it("warns, in words, when your own marker would be eliminated, and refuses it while another choice avoids it", () => {
     setup();
     fireEvent.click(tile(0));
-    expect(status()).toContain(
-      "Warning: your marker would run off the board and you would be out.",
-    );
-    expect(status()).toContain("Another tile or turn keeps your marker on the board");
+    expect(status()).toContain("Warning: you'd be out.");
+    expect(status()).toContain("Another tile or turn keeps you in, so you can't play this one.");
     expect(button("Place").hasAttribute("disabled")).toBe(true);
     expect(document.querySelector('[data-out="true"]')).not.toBeNull();
   });
@@ -219,8 +225,8 @@ describe("the hand and the ghost preview", () => {
   it("lets you play on when every choice puts you out", () => {
     setup(fresh({ hands: [[KILLER.tileId], [21, 22, 23]] }));
     fireEvent.click(tile(0));
-    expect(status()).toContain("you would be out");
-    expect(status()).toContain("you must play one anyway");
+    expect(status()).toContain("Warning: you'd be out.");
+    expect(status()).toContain("you must play one");
     expect(button("Place").hasAttribute("disabled")).toBe(false);
   });
 
@@ -230,16 +236,19 @@ describe("the hand and the ghost preview", () => {
     });
     fireEvent.click(tile(0));
     expect(status()).toContain("Warning: your marker would run off the board");
-    expect(status()).not.toContain("you must play one anyway");
+    expect(status()).not.toContain("you must play one");
     expect(button("Place").hasAttribute("disabled")).toBe(false);
   });
 
   it("says when the tile keeps your marker on the board and who else it would put out", () => {
     // Bo faces the same square as Ann (notch 1); a tile joining 0–1 sends both off the board.
-    const state = fresh({ markers: [facing(0, 2, 0), facing(0, 2, 1)] });
-    setup(state);
+    const state = fresh({
+      markers: [facing(0, 2, 0), facing(0, 2, 1)],
+      options: { selfElimination: "allowed" },
+    });
+    setup(state, { options: { boardSize: 6, handSize: 3, selfElimination: "allowed" } });
     fireEvent.click(tile(0));
-    expect(status()).toContain("Bo would be out too.");
+    expect(status()).toContain("Also out: Bo.");
     cleanup();
     setup();
     fireEvent.click(tile(1));
@@ -283,6 +292,31 @@ describe("the hand and the ghost preview", () => {
     expect(status()).toContain("Couldn't send your move");
   });
 
+  it("never hides the warning that you'd be out behind an error, and clears the error when a key chooses a tile (A29-S-3)", async () => {
+    const limited: SubmitResult = {
+      ok: false,
+      error: { code: "RATE_LIMITED", message: "slow down" },
+    };
+    setup(fresh({ options: { selfElimination: "allowed" } }), {
+      options: { boardSize: 6, handSize: 3, selfElimination: "allowed" },
+      submit: limited,
+    });
+    // Tile 0 puts Ann out (the variant allows it): Place is enabled, the server refuses.
+    fireEvent.click(tile(0));
+    await settle(() => {
+      fireEvent.click(button("Place"));
+    });
+    const spans = [...document.querySelectorAll(".ym-p-status span")];
+    const error = spans.find((span) => span.textContent.includes("Too many requests"));
+    const warning = spans.find((span) => span.textContent.includes("Warning: "));
+    expect(error).toBeDefined();
+    expect(warning?.className).not.toContain("ym-p-vh");
+    // The error's own place in the live region is kept either way; a key choosing another tile
+    // clears it, as a tap does.
+    fireEvent.keyDown(tile(0), { key: "ArrowRight" });
+    expect(status()).not.toContain("Too many requests");
+  });
+
   it("plays by keyboard: arrows choose, R turns, Enter places (07 §6)", async () => {
     const { submit } = setup(
       fresh({
@@ -323,7 +357,7 @@ describe("the hand and the ghost preview", () => {
   it("lets you look ahead off turn, but not place", () => {
     setup(fresh({ turn: 1 }), { viewer: 0 });
     fireEvent.click(tile(1));
-    expect(status()).toContain("It isn't your turn yet");
+    expect(status()).toContain("Not your turn. Board may change.");
     expect(button("Place").hasAttribute("disabled")).toBe(true);
   });
 
@@ -363,10 +397,10 @@ describe("the marker phase (paths §8)", () => {
     expect(squareAt(0, 0).getAttribute("aria-label")).toBe(
       "Row 1, column 1, empty, choose a notch",
     );
-    expect(status()).toContain("Tap a square on the edge of the board");
+    expect(status()).toContain("Tap an edge square, then choose a notch for your marker.");
     const players = within(screen.getByRole("list", { name: "Players" })).getAllByRole("listitem");
     expect(players.map((li) => li.textContent)).toEqual([
-      "Ann (you), blue circle markerto place",
+      "Current turn: Ann (you), blue circle markerto place",
       "Bo, orange square markerplaced",
     ]);
   });
@@ -550,7 +584,8 @@ describe("a finished game", () => {
     });
     const finished: State = { ...state, turn: null, endReason: "last-standing" };
     setup(finished, { status: "finished", viewer: 0, yourTurn: false });
-    expect(screen.getByText("Game over.")).toBeTruthy();
+    // The shell's result card owns the ending; the board announces no turn.
+    expect(turnSaid()).toBe("");
     const summary = screen.getByRole("region", { name: "How it ended" });
     expect(summary.textContent).toContain("One marker was left on the board.");
     expect(summary.textContent).toContain("Ann kept 2 tiles:");

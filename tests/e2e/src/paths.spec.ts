@@ -12,8 +12,8 @@ import type { Page } from "@playwright/test";
 
 import { PATHS_TEST_TIMEOUT_MS } from "./budgets.js";
 import { expect, test } from "./fixtures.js";
-import { FAR, refocus, shot, shotBothThemes } from "./game-steps.js";
-import { codeFrom, expectAccessible, freshAddress, requestCodeFor, signUp } from "./helpers.js";
+import { FAR, joinFromLink, refocus, shot, shotBothThemes } from "./game-steps.js";
+import { expectAccessible, freshAddress, signUp } from "./helpers.js";
 import { alive, isMyTurn, placeMarker, playTile, tilesOnBoard } from "./paths-player.js";
 
 // Phones: touch in every context (the project's own device settings already have it on iPhone).
@@ -26,22 +26,6 @@ const SEATS = [
   { name: "Cy", width: 390, height: 844, corner: [5, 5] },
   { name: "Di", width: 414, height: 896, corner: [5, 0] },
 ] as const;
-
-/** A person joining from the link: sign-up on the way, then Join on the link's page. */
-async function joinFromLink(page: Page, token: string, name: string): Promise<void> {
-  await page.goto(`/join#${token}`);
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-  const address = freshAddress();
-  await requestCodeFor(page, address);
-  await page.getByLabel("Sign-in code").fill(await codeFrom(page.request, address, 0));
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.getByLabel("Display name").fill(name);
-  await page.getByLabel("I'm 13 or older").check();
-  await page.getByRole("button", { name: "Continue" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Join Paths");
-  await page.getByRole("button", { name: "Join" }).click();
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Paths lobby");
-}
 
 /** The board fits the screen: no sideways scroll, squares of 48 px or more at 320 px. */
 async function expectFits(page: Page, width: number, height: number): Promise<void> {
@@ -112,7 +96,9 @@ test("four people play a paths game from a join link and the last marker left wi
     if (page === undefined) throw new Error("no page");
     await refocus(page);
     await expect.poll(() => isMyTurn(page), FAR).toBe(true);
-    await expect(page.getByText("Your turn: choose where your marker starts.")).toBeVisible();
+    await expect(page.locator(".ym-p-vh[role=status]")).toHaveText(
+      "Your turn: choose where your marker starts.",
+    );
     await expectFits(page, seat.width, seat.height);
     if (i === 0) {
       await expectAccessible(page);
@@ -129,7 +115,10 @@ test("four people play a paths game from a join link and the last marker left wi
       [/Ann/u, /Bob/u, /Cy/u, /Di/u],
       FAR,
     );
-    await expect(page.getByText(/^(Your turn: choose a tile\.|\w+'s turn\.)$/u)).toBeVisible(FAR);
+    await expect(page.locator(".ym-p-vh[role=status]")).toHaveText(
+      /^(Your turn: choose a tile\.|\w+'s turn\.)$/u,
+      FAR,
+    );
     await expect(page.locator(".ym-p-over .ym-p-marker")).toHaveCount(4);
   }
 

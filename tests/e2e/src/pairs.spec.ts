@@ -126,8 +126,18 @@ test("three people play a pairs game from a join link: a miss, a match, a resign
     ]);
     if (i === 0) await expectAccessible(page);
   }
-  await expect(ann.locator(".ym-pr-turn")).toHaveText("Your turn: turn over a card");
-  await expect(bob.locator(".ym-pr-turn")).toHaveText("Ann to play");
+  await expect(ann.locator(".ym-pr-hint")).toHaveText("Your turn: turn over a card.");
+  await expect(bob.locator(".ym-pr-hint")).toHaveCount(0);
+  await expect(bob.locator(".ym-pr-status")).toHaveText("Ann to play.");
+  await expect(ann.locator('.ym-pr-players li[aria-current="true"]')).toContainText(
+    "Current turn: ",
+  );
+  await expect(bob.locator('.ym-pr-players li[aria-current="true"]')).toContainText(
+    "Current turn: Ann",
+  );
+  await expect(bob.locator('.ym-pr-players li[aria-current="true"][data-you="false"]')).toHaveCount(
+    1,
+  );
 
   // Play. The double remembers every face it is shown; the boards forget them.
   const memory = new Memory();
@@ -224,7 +234,7 @@ test("three people play a pairs game from a join link: a miss, a match, a resign
       const note = page.locator(".ym-pr-status");
       await expect(note).toContainText(/^A pair of [a-z]+!/u);
       if ((await note.textContent())?.includes("Your turn again.") === true) {
-        await expect(page.locator(".ym-pr-turn")).toHaveAttribute("data-yours", "true");
+        await expect(page.locator(".ym-pr-hint")).toHaveAttribute("data-yours", "true");
       } else {
         await expect(page.getByRole("region", { name: "Final result" })).toBeVisible(FAR);
       }
@@ -245,7 +255,7 @@ test("three people play a pairs game from a join link: a miss, a match, a resign
     await expect(summary).toContainText("All the pairs were found.");
     await expect(summary).toContainText(`${NAMES[i] ?? ""} found`);
     expect((await readCards(page)).every((cell) => cell.face !== null)).toBe(true);
-    await expect(page.locator(".ym-pr-turn")).toHaveCount(0);
+    await expect(page.locator(".ym-pr-hint")).toHaveCount(0);
   }
   expect(
     resigned,

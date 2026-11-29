@@ -41,7 +41,9 @@ export async function readCards(page: Page): Promise<Cell[]> {
 
 /** Whether the page's board says it is this player's turn. */
 async function isMyTurn(page: Page): Promise<boolean> {
-  return (await page.locator('.ym-pr-turn[data-yours="true"]').count()) > 0;
+  return (
+    (await page.locator('.ym-pr-players li[aria-current="true"][data-you="true"]').count()) > 0
+  );
 }
 
 /** The markup of a card that shows its back, to compare other cards with. */

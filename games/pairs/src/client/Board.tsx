@@ -148,15 +148,20 @@ function CardButton({
   );
 }
 
-/** The turn line and its tail: whose turn it is and, near the limit, how many moves are left. */
-function turnLine(view: View, who: Who, yourTurn: boolean): string {
-  const turn = view.turn;
-  const head = yourTurn
-    ? `Your turn: turn over a ${view.cards.some((row) => row.some((card) => card.state === "up")) ? "second " : ""}card`
-    : `${turn === null ? "Someone" : (who.names[turn] ?? "Someone")} to play`;
+/**
+ * What the player is to do on their turn ("Your turn: turn over a card"), or nothing off turn
+ * (the highlighted player says whose turn it is, and the status line names who is to play).
+ */
+function yourTurnLine(view: View): string {
+  const second = view.cards.some((row) => row.some((card) => card.state === "up"));
+  return `Your turn: turn over a ${second ? "second " : ""}card.`;
+}
+
+/** How many moves are left, near the limit (from when `N < 2 × p`, pairs §9), else null. */
+function movesLeft(view: View): string | null {
   const left = view.moveLimit - view.moves;
   const playing = view.out.filter((out) => out === null).length;
-  return left < 2 * playing ? `${head} · ${plural(Math.max(left, 0), "move", "moves")} left` : head;
+  return left < 2 * playing ? `${plural(Math.max(left, 0), "move", "moves")} left.` : null;
 }
 
 interface Seen {
@@ -247,6 +252,9 @@ function Table(props: Props): ReactElement {
   if (note !== null) status.push({ text: note });
   const line = shownLine(view, who, mode, yourTurn);
   if (line !== null) status.push({ text: line });
+  // Under the status, not in it: what to do on your turn and, near the limit, the moves left.
+  const left = mode === "play" ? movesLeft(view) : null;
+  const hint = [yourTurn ? yourTurnLine(view) : null, left].filter((part) => part !== null);
   if (mode === "play" && seat !== null && view.out[seat] !== null && view.out[seat] !== undefined) {
     status.push({ text: "You're out of this game. You can watch it finish." });
   }
@@ -264,10 +272,14 @@ function Table(props: Props): ReactElement {
               key={player}
               aria-current={mode === "play" && view.turn === player}
               data-out={out !== null}
+              data-you={player === seat}
             >
               <span className="ym-pr-vh">Player </span>
               <span className="ym-pr-no">{player + 1}</span>
               <span className="ym-pr-who">
+                {mode === "play" && view.turn === player ? (
+                  <span className="ym-pr-vh">Current turn: </span>
+                ) : null}
                 {name}
                 {player === seat ? <span className="ym-pr-vh">, you</span> : null}
               </span>
@@ -292,11 +304,6 @@ function Table(props: Props): ReactElement {
           );
         })}
       </ul>
-      {mode === "play" && (
-        <p className="ym-pr-turn" data-yours={yourTurn}>
-          {turnLine(view, who, yourTurn)}
-        </p>
-      )}
       <div
         className="ym-pr-board"
         role="grid"
@@ -342,6 +349,11 @@ function Table(props: Props): ReactElement {
           </span>
         ))}
       </div>
+      {hint.length > 0 && (
+        <p className="ym-pr-hint" data-yours={yourTurn}>
+          {hint.join(" ")}
+        </p>
+      )}
       {mode === "over" && (
         <section className="ym-pr-final" aria-label="How it ended">
           <h2>How it ended</h2>
