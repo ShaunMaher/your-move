@@ -67,6 +67,21 @@ function wordsIn(detail: unknown): string[] {
     : [];
 }
 
+/**
+ * A short explanation of an error from `preview` or `submit`: `text` fits the status block's lines
+ * (07 §5) and `full` is everything there is to say, which differs only when `text` names some of
+ * the refused words ("and more"). The board shows `text` and keeps `full` for assistive technology.
+ */
+export function errorParts(error: { readonly code: string; readonly detail?: unknown }): {
+  readonly text: string;
+  readonly full: string;
+} {
+  const text = errorText(error);
+  if (error.code !== "INVALID_WORDS") return { text, full: text };
+  const words = wordsIn(error.detail);
+  return { text, full: words.length === 0 ? text : `Not in the word list: ${words.join(", ")}.` };
+}
+
 /** A short explanation of an error from `preview` or `submit`, for the player. */
 export function errorText(error: { readonly code: string; readonly detail?: unknown }): string {
   switch (error.code) {

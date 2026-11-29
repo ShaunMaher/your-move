@@ -686,6 +686,24 @@ describe("playing", () => {
     expect(button("Play").hasAttribute("disabled")).toBe(false);
   });
 
+  it("reads the full list of refused words, though the shown text is shortened (A29-P-11)", async () => {
+    const words = ["aa", "bb", "cc", "dd"].map((w) => w.repeat(8));
+    setup(fresh(), {
+      submit: { ok: false, error: { code: "INVALID_WORDS", message: "", detail: { words } } },
+    });
+    place("S, 1 point", SR, SC + 2);
+    fireEvent.click(button("Play"));
+    const alert = await screen.findByRole("alert");
+    const shown = alert.querySelector("[aria-hidden='true']");
+    expect(shown?.textContent).toContain("and more");
+    const full = alert.querySelector(".ym-w-vh");
+    expect(full?.textContent).toBe(
+      `Not in the word list: ${words.map((w) => w.toUpperCase()).join(", ")}.`,
+    );
+    // Not hidden from assistive technology: the shortened text is, the full text is not.
+    expect(full?.closest("[aria-hidden='true']")).toBeNull();
+  });
+
   it.each([
     [
       { code: "INVALID_WORDS", message: "", detail: { words: ["cats", "zz"] } },
