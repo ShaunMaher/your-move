@@ -25,6 +25,7 @@ import type { z } from "zod";
 
 import { adultConfirmed } from "../accounts/children.js";
 import { validateDisplayName } from "../accounts/display-name.js";
+import { readSettings } from "../accounts/settings.js";
 import { checkLimits, liveLimitOf, windowBudget } from "../auth/limits.js";
 import { issueStepUpCode } from "../auth/otp.js";
 import { requireSession } from "../auth/require-session.js";
@@ -56,28 +57,11 @@ export interface HouseholdRouteOptions {
 
 type Child = z.infer<typeof ChildSchema>;
 
-const THEMES = new Set(["system", "light", "dark"]);
-
-/** A child's settings as the list shows them: anything unreadable counts as the default. */
+/** A child's settings as the list shows them: anything unset counts as the default. */
 function childSettings(json: string): Child["settings"] {
-  let stored: Record<string, unknown> = {};
-  try {
-    const parsed: unknown = JSON.parse(json);
-    if (typeof parsed === "object" && parsed !== null && !Array.isArray(parsed)) {
-      stored = parsed as Record<string, unknown>;
-    }
-  } catch {
-    // Unreadable settings count as unset.
-  }
-  const theme = stored["theme"];
-  return {
-    // Off unless the managing adult turned it on (06 §9.10).
-    notifications: stored["notifications"] === true,
-    theme:
-      typeof theme === "string" && THEMES.has(theme)
-        ? (theme as Child["settings"]["theme"])
-        : "system",
-  };
+  const stored = readSettings(json);
+  // Off unless the managing adult turned it on (06 §9.10).
+  return { notifications: stored.notifications === true, theme: stored.theme ?? "system" };
 }
 
 function childView(record: ChildRecord): Child {
@@ -123,12 +107,9 @@ export function registerHouseholdRoutes(
     const kept = c.req.method === "GET" || c.req.method === "DELETE";
     if (!kept || c.req.header("Authorization") !== undefined) return unregistered(c);
     const token = readSessionCookie(c.req.header("Cookie"), localDev);
-    const active =
-      token === null
-        ? null
-        : await loadSession(repos, token, now(), (task) => {
-            background(c, platform, task);
-          });
+    // Read only, never touched here: requireSession refreshes it once the request passes.
+    const loaded = token === null ? null : await loadSession(repos, token, now());
+    const active = loaded?.active ?? null;
     if (active?.user.kind !== "human") return unregistered(c);
     if (!(await repos.users.managesChildren(active.user.id))) return unregistered(c);
     return next();
