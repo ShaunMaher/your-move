@@ -1,7 +1,8 @@
 /**
  * The parts of `/settings` (07 §1) built so far: who is signed in, notifications on this device
  * (07 §4, alpha A8), the email nudges toggle (03 §7, alpha A6), the theme choice (07 §5, alpha A9),
- * the blocked players (alpha A23), the way to send feedback (alpha A28), sign out, and sign out
+ * the blocked players (alpha A23), the way to send feedback (alpha A28), the way to Household
+ * (alpha A33), sign out, and sign out
  * everywhere with the choice to revoke API tokens too (06 §4). The rest of the screen arrives with
  * its features.
  */
@@ -39,6 +40,8 @@ interface SettingsProps {
   readonly onSignedOut: () => void;
   /** `SOURCE_URL`, when the operator has set it (alpha A31). */
   readonly sourceUrl?: string | undefined;
+  /** Whether Settings › Household exists for this account (07 §1, 06 §9.1; alpha A33). */
+  readonly household?: boolean;
 }
 
 /**
@@ -297,6 +300,7 @@ export function Settings({
   onSessionLost,
   onSignedOut,
   sourceUrl,
+  household = false,
 }: SettingsProps) {
   const [confirming, setConfirming] = useState(false);
   const [revokeTokens, setRevokeTokens] = useState(true);
@@ -343,6 +347,14 @@ export function Settings({
           <Link to="/install">How to add {appName} to your Home Screen</Link>
         </p>
       </section>
+      {household ? (
+        <section className="card stack" aria-labelledby="household-heading">
+          <h2 id="household-heading">Household</h2>
+          <p>
+            <Link to="/settings/household">Your children&apos;s profiles</Link>
+          </p>
+        </section>
+      ) : null}
       <PushNotifications
         api={api}
         appName={appName}

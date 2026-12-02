@@ -143,7 +143,7 @@ in state `joined`, `playing` or `out`, or an `invited` row with their `user_id` 
 | record | TEXT NOT NULL | module `PublicRecord` JSON — public |
 | describe | TEXT NOT NULL | JSON `Text` from module `describe(record)` (02 §5) — public |
 | rng 🔒 | TEXT NULL | random draws consumed (replay), as `[maxExclusive, value]` pairs like `games.setup_rng` |
-| via | TEXT NOT NULL DEFAULT 'app' | `app` (cookie session) · `token` (an API token: an AI move, 02 §9.1) · `system` (timeouts). Public; history shows token moves as AI or AI-assisted |
+| via | TEXT NOT NULL DEFAULT 'app' | `app` (cookie session) · `token` (an API token: an AI move, 02 §9.1) · `system` (the server acting for a seat: timeouts, and account deletion's resign or decline, §Account deletion step 2). Public; history shows token moves as AI or AI-assisted |
 | created_at | INTEGER | |
 
 ### `game_resources`
@@ -595,7 +595,24 @@ can't race an onboarding that claims seats meanwhile. A user **re-prompted** aft
 of that session; their account is deleted only through the normal step-up path (06 §5, §7).
 
 If a step fails, the deletion is retried from the start by the next sweep (a `deletion_requested_at`
-marker on the user row); every step is safe to repeat.
+marker on the user row, set with step 1); every step is safe to repeat. Steps 2–5 also take at
+most a per-runtime number of steps per request and per sweep run, a step being one game's
+departure or one account's finishing batch (09 §3; the Worker's requests do step 1 only), so a
+deletion with more games, or one whose game kept losing races or failing, is finished by the
+sweep; a sweep run passes over a game whose step failed and goes on with the others, and an
+account waiting more than a day raises the `account_deletion_stalled` alert (09 §5). The final
+batch of a child's deletion is guarded on the child holding no seat step 2 takes it out of, so a
+seat added meanwhile is never left without its user.
+
+Marked, an account is unusable until it is gone (alpha A33 review, open-questions Q20): sign-in
+to it answers `400 INVALID_CODE` exactly as for a suspended account (06 §4), a session of it is
+no session (`401`), and nothing can be added to it, a child profile included (the insert is
+guarded on the adult being a human not suspended or being deleted). A child profile being deleted
+is no longer listed or counted in its household. An adult deleting their account is marked first,
+so no child can be added from then on, then every child; one whose children aren't all deleted
+when the request ends stays marked and signed out everywhere, and the sweep deletes them after
+their last child (alpha A33). The `DELETE /api/v1/me` confirmation (06 §7) is sent either way: the
+deletion has started and nothing can stop it, though the sweep may finish it later.
 
 Backups containing the user age out per the retention documented in 09 §4 (stated on the privacy
 page).

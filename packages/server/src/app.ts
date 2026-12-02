@@ -1,5 +1,7 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
 import {
+  CHILD_CONSENT_PLACEHOLDERS,
+  CHILD_CONSENT_VERSION,
   configRoute,
   healthRoute,
   SERVER_PATHS,
@@ -21,6 +23,8 @@ import { instanceGames } from "./games/instance.js";
 import { cryptoRandom, type RandomFactory } from "./games/random.js";
 import type { InstalledGame } from "./games/registry.js";
 import { registerGameRoutes } from "./games/routes.js";
+import { accountDeletion } from "./household/deletion.js";
+import { registerHouseholdRoutes } from "./household/routes.js";
 import { ApiError } from "./http/api-error.js";
 import { errorBody, loggedIssues, noteError, notedError } from "./http/error-log.js";
 import { webManifest } from "./http/manifest.js";
@@ -52,6 +56,13 @@ export interface AppOptions {
    * Each runtime sets it from its per-request budget (09 §3): Node 50, the Worker 6.
    */
   readonly blockLobbies: number;
+  /**
+   * Steps one request's account deletion takes at most after step 1, for a child profile deleted
+   * on its own or an adult's children deleted first (04 §Account deletion): a game's departure or
+   * a child's finishing batch each; the sweep does the rest. Each runtime sets it from its
+   * per-request budget (09 §3): Node 50, the Worker 0 (step 1 only).
+   */
+  readonly deletionSteps: number;
 }
 
 /** The HTTP application `createApp` returns. */
@@ -161,6 +172,12 @@ export function createApp(options: AppOptions): App {
   const { platform } = options;
   const { config, log } = platform;
   const { registry, resources } = instanceGames(platform, options.games);
+  if (config.childProfiles !== null && CHILD_CONSENT_PLACEHOLDERS.has(CHILD_CONSENT_VERSION)) {
+    // The consent and privacy wording are placeholders until the legal review (10, A37; 09 §1).
+    log.warn("child profiles are on with the placeholder consent wording", {
+      consentVersion: CHILD_CONSENT_VERSION,
+    });
+  }
 
   const app = new OpenAPIHono<AppEnv>({
     // Request validation failures never echo input values (09 §5).
@@ -258,10 +275,20 @@ export function createApp(options: AppOptions): App {
 
   let subkeys: Promise<Subkeys> | null = null;
   const keys = (): Promise<Subkeys> => (subkeys ??= deriveSubkeys(config.appSecret));
+  const random = options.random ?? cryptoRandom;
+  const deletion = accountDeletion({ platform, registry, random });
   registerAuthRoutes(app, {
     platform,
     keys,
     onboardingClaims: options.onboardingClaims,
+    deletion,
+    deletionSteps: options.deletionSteps,
+  });
+  registerHouseholdRoutes(app, {
+    platform,
+    keys,
+    deletion,
+    deletionSteps: options.deletionSteps,
   });
   registerUnsubscribeRoutes(app, { platform, keys });
   registerPushRoutes(app, platform);
@@ -271,7 +298,7 @@ export function createApp(options: AppOptions): App {
     registry,
     resources,
     keys,
-    random: options.random ?? cryptoRandom,
+    random,
     blockLobbies: options.blockLobbies,
   });
 

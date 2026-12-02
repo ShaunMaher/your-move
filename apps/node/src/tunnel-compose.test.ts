@@ -98,6 +98,7 @@ describe("docker-compose.tunnel.yml (09 §4)", () => {
       "LIMIT_OTP_EMAIL_GLOBAL_DAY",
       "LIMIT_INVITE_EMAILS_GLOBAL_DAY",
       "LIMIT_NUDGE_EMAILS_PER_DAY",
+      "LIMIT_HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY",
     ];
     for (const name of names) expect(app.environment?.[name]).toBe(`\${${name}:-}`);
     const example = readFileSync(new URL("../tunnel.env.example", import.meta.url), "utf8");

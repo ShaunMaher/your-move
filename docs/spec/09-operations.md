@@ -40,7 +40,7 @@ equal.
 | `PORT` | no | `8080` | Node only |
 | `DATABASE_PATH` | Node | `/data/app.sqlite` | An absolute file path; `:memory:` and relative paths are refused outside local-dev mode. The file is created 0600 in a 0700 directory, with its single-instance lock beside it (`<DATABASE_PATH>.lock`, 03 §5.3). An existing directory keeps its mode, and startup logs a warning if group or others have any permission on it |
 | `TURNSTILE_SITE_KEY` / `TURNSTILE_SECRET` | no | | Enables Turnstile on OTP request (manually or via the circuit breaker). On Cloudflare the web build also needs `TURNSTILE_ENABLED=true` for the static CSP (03 §9). Not built yet: setting either refuses to start (10, M4) |
-| `LIMIT_*` | no | see 08 §4 | Overrides for rate limits / instance-wide caps, as positive whole numbers. Each `LIMIT_<NAME>` is listed here; an unknown name refuses to start. Sign-in (M2): `LIMIT_OTP_REQUEST_EMAIL_HOUR` (5), `LIMIT_OTP_REQUEST_EMAIL_DAY` (10), `LIMIT_OTP_REQUEST_IP_HOUR` (20), `LIMIT_OTP_VERIFY_FAIL_EMAIL_HOUR` (10), `LIMIT_OTP_VERIFY_IP_HOUR` (50), `LIMIT_OTP_EMAIL_GLOBAL_HOUR` (200), `LIMIT_OTP_EMAIL_GLOBAL_DAY` (500), `LIMIT_OTP_VERIFY_FAIL_GLOBAL_HOUR` (500), `LIMIT_NEW_ACCOUNTS_IP_DAY` (10), `LIMIT_DISPLAY_NAME_CHANGES_30D` (3), `LIMIT_STEP_UP_USER_HOUR` (5), `LIMIT_STEP_UP_USER_DAY` (10). Games (alpha A2): `LIMIT_WRITES_USER_MINUTE` (300, every game write), `LIMIT_MOVES_USER_MINUTE` (120), `LIMIT_PREVIEWS_USER_MINUTE` (300), `LIMIT_GAMES_CREATED_USER_DAY` (30), `LIMIT_GAMES_CREATED_PAIR_DAY` (5), `LIMIT_EMAIL_INVITEES_USER_HOUR` (5), `LIMIT_EMAIL_INVITEES_USER_DAY` (10), and the inbound invitation cap `LIMIT_INVITATIONS_RECEIVED_PAIR_DAY` (1, per target and creator) and `LIMIT_INVITATIONS_RECEIVED_DAY` (3, per target). Email nudges (alpha A6): `LIMIT_NUDGE_EMAILS_PER_DAY` (150, instance-wide) and `LIMIT_NUDGE_EMAILS_PER_USER_PER_DAY` (10, per recipient). Invite emails (alpha A17): `LIMIT_INVITE_EMAILS_INVITER_DAY` (5), `LIMIT_INVITE_EMAILS_INVITER_30D` (20), `LIMIT_INVITE_EMAILS_NEW_INVITER_DAY` (2, an account younger than 7 days that hasn't completed a game, 06 §6.6), `LIMIT_INVITE_EMAILS_TARGET_30D` (3, per address) and `LIMIT_INVITE_EMAILS_GLOBAL_DAY` (100, instance-wide). Join links (alpha A18): `LIMIT_JOIN_LINK_USER_HOUR` (30, lookups and joins per user), `LIMIT_JOIN_LINK_IP_HOUR` (60, lookups and joins per IP bucket) and `LIMIT_JOIN_LINKS_CREATED_USER_DAY` (20, creations and rotations per user). Feedback (alpha A28): `LIMIT_FEEDBACK_USER_HOUR` (5), `LIMIT_FEEDBACK_USER_DAY` (10) and `LIMIT_FEEDBACK_GLOBAL_DAY` (200, instance-wide). Child profiles (06 §9), each from the slice that uses it (until then the name is unknown and refuses to start): alpha A33 adds `LIMIT_CHILDREN_PER_ADULT` (6, live), `LIMIT_CHILD_NAMES_30D` (6) and `LIMIT_HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY` (100, instance-wide, 08 §4.2); A34 `LIMIT_PAIRING_CODES_USER_DAY` (20), `LIMIT_PAIR_IP_HOUR` (10, per IP bucket) and `LIMIT_PAIR_FAIL_GLOBAL_HOUR` (100, alert only); A35 `LIMIT_HOUSEHOLD_REQUESTS_USER_DAY` (5), `LIMIT_HOUSEHOLD_REQUESTS_LIVE` (20, per requester) and `LIMIT_HOUSEHOLD_REQUESTS_TARGET_30D` (3, per address). IP limits scale 4× and 10× for the wider IPv6 buckets (08 §4.1). The instance-wide email day caps (`LIMIT_OTP_EMAIL_GLOBAL_DAY`, `LIMIT_INVITE_EMAILS_GLOBAL_DAY`, `LIMIT_NUDGE_EMAILS_PER_DAY`, and with `CHILD_PROFILES` on `LIMIT_HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY`) must fit `EMAIL_DAILY_QUOTA` (08 §4.2). Also `LIMIT_DICT_TOTAL_BYTES` (below). Later milestones add the rest of 08 §4 |
+| `LIMIT_*` | no | see 08 §4 | Overrides for rate limits / instance-wide caps, as positive whole numbers. Each `LIMIT_<NAME>` is listed here; an unknown name refuses to start. Sign-in (M2): `LIMIT_OTP_REQUEST_EMAIL_HOUR` (5), `LIMIT_OTP_REQUEST_EMAIL_DAY` (10), `LIMIT_OTP_REQUEST_IP_HOUR` (20), `LIMIT_OTP_VERIFY_FAIL_EMAIL_HOUR` (10), `LIMIT_OTP_VERIFY_IP_HOUR` (50), `LIMIT_OTP_EMAIL_GLOBAL_HOUR` (200), `LIMIT_OTP_EMAIL_GLOBAL_DAY` (500), `LIMIT_OTP_VERIFY_FAIL_GLOBAL_HOUR` (500), `LIMIT_NEW_ACCOUNTS_IP_DAY` (10), `LIMIT_DISPLAY_NAME_CHANGES_30D` (3), `LIMIT_STEP_UP_USER_HOUR` (5), `LIMIT_STEP_UP_USER_DAY` (10). Games (alpha A2): `LIMIT_WRITES_USER_MINUTE` (300, every game write), `LIMIT_MOVES_USER_MINUTE` (120), `LIMIT_PREVIEWS_USER_MINUTE` (300), `LIMIT_GAMES_CREATED_USER_DAY` (30), `LIMIT_GAMES_CREATED_PAIR_DAY` (5), `LIMIT_EMAIL_INVITEES_USER_HOUR` (5), `LIMIT_EMAIL_INVITEES_USER_DAY` (10), and the inbound invitation cap `LIMIT_INVITATIONS_RECEIVED_PAIR_DAY` (1, per target and creator) and `LIMIT_INVITATIONS_RECEIVED_DAY` (3, per target). Email nudges (alpha A6): `LIMIT_NUDGE_EMAILS_PER_DAY` (150, instance-wide) and `LIMIT_NUDGE_EMAILS_PER_USER_PER_DAY` (10, per recipient). Invite emails (alpha A17): `LIMIT_INVITE_EMAILS_INVITER_DAY` (5), `LIMIT_INVITE_EMAILS_INVITER_30D` (20), `LIMIT_INVITE_EMAILS_NEW_INVITER_DAY` (2, an account younger than 7 days that hasn't completed a game, 06 §6.6), `LIMIT_INVITE_EMAILS_TARGET_30D` (3, per address) and `LIMIT_INVITE_EMAILS_GLOBAL_DAY` (100, instance-wide). Join links (alpha A18): `LIMIT_JOIN_LINK_USER_HOUR` (30, lookups and joins per user), `LIMIT_JOIN_LINK_IP_HOUR` (60, lookups and joins per IP bucket) and `LIMIT_JOIN_LINKS_CREATED_USER_DAY` (20, creations and rotations per user). Feedback (alpha A28): `LIMIT_FEEDBACK_USER_HOUR` (5), `LIMIT_FEEDBACK_USER_DAY` (10) and `LIMIT_FEEDBACK_GLOBAL_DAY` (200, instance-wide). Child profiles (06 §9), each from the slice that uses it (until then the name is unknown and refuses to start): alpha A33 adds `LIMIT_CHILDREN_PER_ADULT` (6, live), `LIMIT_CHILD_NAMES_30D` (6) and `LIMIT_HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY` (100, instance-wide, 08 §4.2); A34 `LIMIT_PAIRING_CODES_USER_DAY` (20), `LIMIT_PAIR_IP_HOUR` (10, per IP bucket) and `LIMIT_PAIR_FAIL_GLOBAL_HOUR` (100, alert only); A35 `LIMIT_HOUSEHOLD_REQUESTS_USER_DAY` (5), `LIMIT_HOUSEHOLD_REQUESTS_LIVE` (20, per requester) and `LIMIT_HOUSEHOLD_REQUESTS_TARGET_30D` (3, per address). IP limits scale 4× and 10× for the wider IPv6 buckets (08 §4.1). The instance-wide email day caps (`LIMIT_OTP_EMAIL_GLOBAL_DAY`, `LIMIT_INVITE_EMAILS_GLOBAL_DAY`, `LIMIT_NUDGE_EMAILS_PER_DAY`, and `LIMIT_HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY`, whatever `CHILD_PROFILES` says) must fit `EMAIL_DAILY_QUOTA` (08 §4.2). Also `LIMIT_DICT_TOTAL_BYTES` (below). Later milestones add the rest of 08 §4 |
 | `ENABLED_GAMES` | no | every installed package not marked `enabled: false` in `instance.config.ts` | Comma-separated game types offered for **new** games (02 §7.3). Must name installed types only (refuse to start otherwise). Type ids match `^[a-z][a-z0-9]{1,31}$` |
 | `ADMIN_EMAILS` | no | (none) | Comma-separated addresses of admins (05 §Admin API). Matched against the normalised email of the human an admin token belongs to, on every admin request (admin access is by admin token only); an empty list disables the Admin API |
 | `ALLOW_ORPHAN_GAMES` | no | (none) | Node only: the 12-character digest the refusal to start printed for the `lobby`/`active` games of removed game types or rules versions; it accepts orphaning exactly that set (02 §7.3) and matches no other. Otherwise the server refuses to start while any exist |
@@ -245,7 +245,8 @@ that work on both runtimes, plus SMTP for Node only.
 ## 3. Cloudflare deployment
 
 - Worker with: Static Assets (built SPA), D1 binding `DB`, Durable Object binding `USER_CHANNEL`
-  (SQLite-backed DO class, declared in migrations), Cron Trigger `*/15 * * * *`.
+  (SQLite-backed DO class, declared in migrations), Cron Triggers `*/15 * * * *` (the sweep) and
+  `7,22,37,52 * * * *` (its account-deletion step on its own, below; alpha A33).
 - The Cron Trigger runs the sweep (03 §8). One invocation has a bounded budget of D1 queries and
   subrequests, so a Worker run expires at most 1 overdue lobby, claims at most 1 email-invite seat,
   deletes at most 100 expired join links and sends at most 2 email nudges (Node: 100 of each, and
@@ -315,6 +316,38 @@ that work on both runtimes, plus SMTP for Node only.
     runs out of statements leaves only some lobby effects unwritten, which the lobby's next Start or
     Accept writes (02 §4 step 1) and a repeat of the block retries, idempotently. Node changes up
     to 50 lobbies per call.
+  - Account deletion (`DELETE /api/v1/household/children/:id`, and `DELETE /api/v1/me` with an
+    adult's children deleted first; alpha A33, review A33-P-2), counted the same way. Steps 2–5
+    (04 §Account deletion) are taken in **steps**: one game's departure, or one account's
+    finishing batch. **The Worker's requests do step 1 only** (mark and sign out) and leave every
+    step to the sweep: deleting a child is about 11 statements (the session, 1–2; the write
+    limit, 2; the ownership read, 1; the mark with the sessions, tokens and pairing codes, one
+    batch of 4; the notice's cap, 2, and its alert, 2, when the cap stopped it), and with the
+    setting off the guard's session read and `managesChildren`, 2, more: at most 17.
+    `DELETE /api/v1/me` is about 23 with children (the session, 2; the code's verification, about
+    10; the adult's mark, 4; the children read, 1; their mark, 4; the confirmation's caps, 2) and
+    about 28 without (the deletion batch, 9, instead of the children's mark), 2 more when the caps
+    alert. **Node** takes up to 50 steps in the request and 100 a sweep run.
+  - **The Worker's deletion run** is a Cron Trigger invocation of its own
+    (`7,22,37,52 * * * *`, between the sweep's runs), because the sweep's other steps already
+    take up to 47 of the 50: it takes at most **3 steps**. Its statements: the list of pending
+    accounts (1); per account visited, at most 3, its games or children read (1); per step, a game's
+    departure, at most 14 for a two-seat game or an eight-seat lobby (the game's load, 3; its
+    Cancel, Leave or Decline, up to 11 for eight seats; or its Resign or Decline in a game under
+    way, about 6, and that transition's push, 4), a child's finishing batch (7), an adult's
+    deletion batch (9) or the mark of a child left unmarked (4); and the stalled check (1, and 2
+    for its alert once a UTC day): at most 1 + 3 + 3 × 14 + 3 = **49**. A resign that ends a game
+    of more than two seats writes two past-opponent rows per pair who acted, as it does in any
+    request, and a lost race reloads and retries a game (about 10 more, at most three times); a
+    run that goes over fails, and the next one resumes, every step being idempotent. The pushes
+    make one subrequest per device of the other players (at most 40 a transition): three game
+    steps can pass the Free plan's 50 subrequests only with more than about 16 devices among
+    them, and a push that can't be sent is logged and changes nothing else. Within a run a game
+    whose step failed or kept losing races is passed over, so one game that always fails costs a
+    step a run, not the whole budget; an account waiting more than a day raises
+    `account_deletion_stalled` (§5). Until then the account stays marked: unlisted, unable to
+    sign in, its children paused (04 §Account deletion). Re-measure at the first Workers
+    deployment (10).
 - `POST /api/v1/feedback` (alpha A28): about 10 statements (the session, 1, and its refresh when
   due, 1; the sender's three limits in one batch, 6; the instance-wide cap in a batch of its own,
   2, run only once the sender's limits passed; the insert, 1), inside the Free plan's 50.

@@ -250,3 +250,80 @@ describe("Worker Cron Trigger (03 §8, alpha A6)", () => {
     expect(players.find((row) => row.id === playerId)?.lastNudgedAt).toEqual(expect.any(Number));
   });
 });
+
+describe("Worker deletion Cron Trigger (03 §8, 09 §3, alpha A33)", () => {
+  it("is scheduled by the example config, and deletes a marked child after cancelling its lobby on D1", async () => {
+    const toml = readFileSync(new URL("wrangler.example.toml", WORKER_DIR), "utf8");
+    const cron = /^crons = \["\*\/15 \* \* \* \*", "([^"]+)"\]$/mu.exec(toml)?.[1];
+    expect(cron).toBe("7,22,37,52 * * * *");
+    const env = (await harness.getWorker().getEnv()) as {
+      DB: Parameters<typeof d1Repositories>[0];
+    };
+    const repos = d1Repositories(env.DB);
+    const now = Date.now();
+    const adultId = crypto.randomUUID();
+    const email = normaliseAddress(`deleting-${adultId}@example.org`);
+    if (email === null) throw new Error("bad address");
+    await repos.users.create({
+      id: adultId,
+      email,
+      displayName: "Sam",
+      onboardedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    });
+    const childId = crypto.randomUUID();
+    const window = Math.floor(now / 86_400_000) * 86_400_000;
+    expect(
+      await repos.household.createChild(
+        { id: childId, adultId, displayName: "Leo", consentVersion: "1", at: now },
+        {
+          maxLive: 6,
+          names: {
+            key: `CHILD_NAMES_30D:${adultId}`,
+            windowStart: window,
+            previousWindowStart: window - 86_400_000,
+            previousWeight: 0,
+            limit: 6,
+          },
+        },
+      ),
+    ).toBe("created");
+    const gameId = crypto.randomUUID();
+    await repos.games.create(
+      {
+        id: gameId,
+        gameType: "example",
+        gameVersion: 1,
+        options: JSON.stringify({ handSize: 3, lives: 2 }),
+        status: "lobby",
+        seats: 2,
+        turnTimeoutDays: 3,
+        seatOrder: "join",
+        aiAssistance: "off",
+        state: null,
+        lastActionAt: now,
+        createdAt: now,
+        updatedAt: now,
+      },
+      [
+        {
+          id: crypto.randomUUID(),
+          userId: childId,
+          seat: 0,
+          state: "joined",
+          joinedVia: "creator",
+          joinedAt: now,
+        },
+      ],
+    );
+    // What the Worker's request did: step 1 only (09 §3).
+    await repos.household.beginDeletion([childId], now);
+    const result = await harness
+      .getWorker()
+      .scheduled({ scheduledTime: new Date(), cron: cron ?? "" });
+    expect(result.outcome).toBe("ok");
+    expect(await repos.users.findById(childId)).toBeNull();
+    expect((await repos.games.load(gameId))?.game.status).toBe("cancelled");
+  });
+});

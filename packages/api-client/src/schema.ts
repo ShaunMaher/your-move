@@ -188,6 +188,74 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/me/step-up/otp": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Email a step-up code for one action
+     * @description Session only. Emails a code for that purpose, with a template naming the action (06 §7); the action it is then sent with (`stepUpCode`) verifies it, and a household purpose's code also opens the session's 10-minute household step-up window (06 §9.2). Counts toward the step-up limits (5 an hour, 10 a day) and the instance-wide OTP email caps: over those caps the answer is the same `202` and no email is sent.
+     */
+    post: operations["requestStepUpCode"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/household/children": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Your child profiles
+     * @description Session only, a managing adult's (06 §9.9). Oldest first. Kept with `CHILD_PROFILES` off for an adult who manages child profiles (06 §9.1).
+     */
+    get: operations["listChildren"];
+    put?: never;
+    /**
+     * Add a child profile
+     * @description Session only, an **adult** action (06 §9.2, §9.3) with the `child_create` step-up. At most `LIMIT_CHILDREN_PER_ADULT` (6) live child profiles, and `LIMIT_CHILD_NAMES_30D` (6) child names (creations and renames) per 30 days; the counts and the insert are one guarded statement. Writes `child_created`.
+     */
+    post: operations["createChild"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/household/children/{id}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Delete a child profile
+     * @description Session only, body-less, no step-up: removing is always allowed (06 §9.3). Runs account deletion for the child (04 §Account deletion): its seats resign, decline or leave and the lobbies it created are cancelled, so no game waits for it; its devices, blocks and settings go; games shared with others keep a "Deleted player". Writes `child_deleted` and emails you a notice that names no child. Kept with `CHILD_PROFILES` off for an adult who manages child profiles (06 §9.1).
+     */
+    delete: operations["deleteChild"];
+    options?: never;
+    head?: never;
+    /**
+     * Rename a child profile, change its settings or renew its consent
+     * @description Session only. The strictest gate among the fields sent (06 §9.2): `consent: true` is **adult** (purpose `household`; the consent gate itself doesn't apply to it); `displayName`, `settings.theme` and `settings.notifications: true` need an onboarded account; `settings.notifications: false` (which deletes the child's push subscriptions) needs nothing more. A rename counts toward the child-name budget. `:id` is resolved against your own household before any gate.
+     */
+    patch: operations["updateChild"];
+    trace?: never;
+  };
   "/api/v1/push/subscriptions": {
     parameters: {
       query?: never;
@@ -834,6 +902,71 @@ export interface components {
        * @example 1234 5678
        */
       code: string;
+    };
+    StepUpOtp: {
+      /**
+       * @description `child_create`: adding a child profile. `household`: changing who your children can play with (link requests, letting a child through a link, an unblock for a child), and renewing a child's consent. `child_pair`: making a pairing code. Only while the instance offers child profiles (`childProfiles` in `GET /api/v1/config`; `400` otherwise) and for an adult-confirmed account (06 §9.2).
+       * @enum {string}
+       */
+      purpose: "child_create" | "household" | "child_pair";
+    };
+    ChildList: {
+      children: components["schemas"]["Child"][];
+    };
+    Child: {
+      id: string;
+      displayName: string;
+      settings: components["schemas"]["ChildSettings"];
+      /** @description True while the child's consent was given to an older wording: every **adult** action for the child answers `403 CONSENT_REQUIRED` until `PATCH … { consent: true }` (06 §9.2). */
+      consentRequired: boolean;
+      /** @description ms since the epoch. */
+      createdAt: number;
+      /** @description How many devices are signed in to the profile. */
+      deviceCount: number;
+    };
+    ChildSettings: {
+      /** @description Whether the child's devices may receive push notifications (06 §9.10). Off by default. */
+      notifications: boolean;
+      /**
+       * @description The child's colour theme (07 §5).
+       * @enum {string}
+       */
+      theme: "system" | "light" | "dark";
+    };
+    CreatedChild: {
+      id: string;
+      displayName: string;
+    };
+    CreateChild: {
+      /** @description 1–24 characters; no links, addresses, long digit runs or reserved words (06 §5.1). Others in the household and in households the child is let through see it: not the child's full name. */
+      displayName: string;
+      /**
+       * @description The adult's consent of 06 §9.2, given on its own screen; anything but `true` is `400`. The server stores the time and its own `CHILD_CONSENT_VERSION`.
+       * @enum {boolean}
+       */
+      consent: true;
+      /** @description The emailed step-up code of the route's purpose (`POST /api/v1/me/step-up/otp`), needed outside the session's 10-minute household step-up window (06 §9.2). A verified code opens the window. */
+      stepUpCode?: string;
+    };
+    UpdateChild: {
+      /** @description 1–24 characters; no links, addresses, long digit runs or reserved words (06 §5.1). Others in the household and in households the child is let through see it: not the child's full name. */
+      displayName?: string;
+      settings?: {
+        /** @description Whether the child's devices may receive push notifications (06 §9.10). Off by default. */
+        notifications?: boolean;
+        /**
+         * @description The child's colour theme (07 §5).
+         * @enum {string}
+         */
+        theme?: "system" | "light" | "dark";
+      };
+      /**
+       * @description Gives the consent again to the current wording (06 §9.2): an **adult** action (purpose `household`), storing the time and the current `CHILD_CONSENT_VERSION`.
+       * @enum {boolean}
+       */
+      consent?: true;
+      /** @description The emailed step-up code of the route's purpose (`POST /api/v1/me/step-up/otp`), needed outside the session's 10-minute household step-up window (06 §9.2). A verified code opens the window. */
+      stepUpCode?: string;
     };
     PushSubscription: {
       /**
@@ -2166,6 +2299,435 @@ export interface operations {
         };
       };
       /** @description Too many step-up codes (`RATE_LIMITED`). */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Unexpected error. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  requestStepUpCode: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["StepUpOtp"];
+      };
+    };
+    responses: {
+      /** @description Accepted; the code is emailed. */
+      202: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["EmptyObject"];
+        };
+      };
+      /** @description A purpose this instance doesn't offer (the child-profile purposes with `CHILD_PROFILES` off), or an invalid request (`BAD_REQUEST`). */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No valid session (`UNAUTHENTICATED`). */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description `BAD_ORIGIN`, `SUSPENDED`, `CHILD_NOT_ALLOWED` (a child profile's session), or `ADULT_CONFIRMATION_REQUIRED` (no adult confirmation for the current `adultAge`, 06 §9.2). */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Body over 16 kB (`TOO_LARGE`). */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description A body that isn't `application/json` (`UNSUPPORTED_MEDIA_TYPE`). */
+      415: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Too many step-up codes (`RATE_LIMITED`). */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Unexpected error. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  listChildren: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Your child profiles. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChildList"];
+        };
+      };
+      /** @description Invalid request (`BAD_REQUEST`). */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No valid session (`UNAUTHENTICATED`). */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description `CHILD_NOT_ALLOWED` (a child profile's session) or `SUSPENDED`. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description `CHILD_PROFILES` is off and you manage no child profile: the `404` of an unregistered path (06 §9.1). */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Unexpected error. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  createChild: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["CreateChild"];
+      };
+    };
+    responses: {
+      /** @description Created, already onboarded. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["CreatedChild"];
+        };
+      };
+      /** @description A display name breaking the rules, `consent` not `true`, a wrong, expired or other-purpose `stepUpCode` (`INVALID_CODE`), or an invalid request (`BAD_REQUEST`). */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No valid session (`UNAUTHENTICATED`). */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description `BAD_ORIGIN`, `CHILD_NOT_ALLOWED`, `SUSPENDED`, `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise), `ADULT_CONFIRMATION_REQUIRED` (no adult confirmation for the current `adultAge`), `STEP_UP_REQUIRED` (no `stepUpCode` outside the household step-up window). */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description `CHILD_PROFILES` is off: the `404` of an unregistered path (06 §9.1). */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Already `LIMIT_CHILDREN_PER_ADULT` live child profiles (`TOO_MANY_CHILDREN`). */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Body over 16 kB (`TOO_LARGE`). */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description A body that isn't `application/json` (`UNSUPPORTED_MEDIA_TYPE`). */
+      415: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Too many writes, child names in 30 days, or step-up code attempts (`RATE_LIMITED`). */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Unexpected error. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  deleteChild: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Deleted. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Invalid request (`BAD_REQUEST`). */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No valid session (`UNAUTHENTICATED`). */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description `BAD_ORIGIN`, `CHILD_NOT_ALLOWED` or `SUSPENDED`. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not one of your child profiles (`NOT_FOUND`); with `CHILD_PROFILES` off, also the `404` of an unregistered path (06 §9.1). */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Too many writes (`RATE_LIMITED`). */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Unexpected error. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  updateChild: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["UpdateChild"];
+      };
+    };
+    responses: {
+      /** @description The child profile, as listed. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["Child"];
+        };
+      };
+      /** @description A display name breaking the rules, a wrong, expired or other-purpose `stepUpCode` (`INVALID_CODE`), or an invalid request (`BAD_REQUEST`). */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No valid session (`UNAUTHENTICATED`). */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description `BAD_ORIGIN`, `CHILD_NOT_ALLOWED`, `SUSPENDED`, `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise), `ADULT_CONFIRMATION_REQUIRED` (no adult confirmation for the current `adultAge`), `STEP_UP_REQUIRED` (no `stepUpCode` outside the household step-up window). */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not one of your child profiles (`NOT_FOUND`); with `CHILD_PROFILES` off, also the `404` of an unregistered path (06 §9.1). */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Body over 16 kB (`TOO_LARGE`). */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description A body that isn't `application/json` (`UNSUPPORTED_MEDIA_TYPE`). */
+      415: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Too many writes, child names in 30 days, or step-up code attempts (`RATE_LIMITED`). */
       429: {
         headers: {
           [name: string]: unknown;

@@ -30,9 +30,10 @@ import { nodeRepositories, openSqlite } from "./db/sqlite.js";
 import { nodeDictionaries } from "./dictionaries.js";
 import type { NodeConfig } from "./node-config.js";
 import { createBackgroundTracker, createNodePlatform } from "./platform.js";
-import { NODE_BLOCK_LOBBIES, NODE_ONBOARDING_CLAIMS } from "./server.js";
+import { NODE_BLOCK_LOBBIES, NODE_DELETION_STEPS, NODE_ONBOARDING_CLAIMS } from "./server.js";
 import {
   NODE_CLAIMS_PER_RUN,
+  NODE_DELETION_STEPS_PER_RUN,
   NODE_JOIN_LINKS_PER_RUN,
   NODE_LOBBIES_PER_RUN,
   NODE_NUDGES_PER_RUN,
@@ -149,6 +150,10 @@ export interface HarnessOptions {
   readonly onboardingClaims?: number;
   /** Lobbies one block changes at most (05 §Blocks); Node's 50 by default. */
   readonly blockLobbies?: number;
+  /** Steps one request's account deletion takes at most after step 1; Node's 50 by default. */
+  readonly deletionSteps?: number;
+  /** Steps one sweep run's unfinished deletions take at most; Node's 100 by default. */
+  readonly deletionStepsPerRun?: number;
   /** Wraps the capturing email sender (e.g. to fail some messages and still capture the rest). */
   readonly wrapSender?: (capture: EmailSender) => EmailSender;
   /** The installed games (the generated registry); none by default. */
@@ -202,6 +207,7 @@ export function createHarness(env: Env = PROD_ENV, options: HarnessOptions = {})
     games,
     onboardingClaims: options.onboardingClaims ?? NODE_ONBOARDING_CLAIMS,
     blockLobbies: options.blockLobbies ?? NODE_BLOCK_LOBBIES,
+    deletionSteps: options.deletionSteps ?? NODE_DELETION_STEPS,
     ...(options.random === undefined ? {} : { random: options.random }),
   });
   const sweep = createSweep({
@@ -211,6 +217,8 @@ export function createHarness(env: Env = PROD_ENV, options: HarnessOptions = {})
     claimsPerRun: options.claimsPerRun ?? NODE_CLAIMS_PER_RUN,
     lobbiesPerRun: options.lobbiesPerRun ?? NODE_LOBBIES_PER_RUN,
     joinLinksPerRun: options.joinLinksPerRun ?? NODE_JOIN_LINKS_PER_RUN,
+    deletionStepsPerRun: options.deletionStepsPerRun ?? NODE_DELETION_STEPS_PER_RUN,
+    ...(options.random === undefined ? {} : { random: options.random }),
   });
   const background = createBackgroundTracker();
   let scheduled = 0;

@@ -97,6 +97,46 @@ Design decisions (Claude as owner; spec in 06 §9):
   addresses, AI seats or AI assistance, and every child-human pair in a game is re-checked at
   accept and Start (06 §9.7).
 
+Decided in alpha A33's review (Claude as owner, 2026-12-02):
+
+- **An account being deleted is unusable, sign-in included** (review A33-P-1, A33-S-1). The spec
+  was silent on signing in to an account whose deletion is pending (an adult left marked until
+  the sweep deletes their children). It is treated like a suspended account: sign-in verify
+  answers the same `400 INVALID_CODE` and writes `otp_failed`, so the answer says nothing about
+  the account; a session of a marked account is no session (`401`); and adding a child needs an
+  adult who is a human, not suspended and not being deleted, judged in the insert itself (04
+  §Account deletion). Why: 04 already says unusable from the moment deletion starts, and anything
+  else lets a user who was told "deleted" keep playing, and even add a child the sweep then
+  deletes without notice.
+- **The onboarded gate refuses a re-prompted account** (review A33-P-5). 05 and 06 §9.2 could be
+  read either way; the stricter reading is taken, consistent with every other onboarding-gated
+  route (alpha A21): renaming a child, changing its theme or turning its notifications on answers
+  `403 ONBOARDING_REQUIRED` both for an account that never finished onboarding and for one
+  re-prompted after a `MIN_AGE` rise. Why: a re-prompted adult hasn't confirmed the current
+  minimum age, and the rest of the API already treats them as not onboarded.
+- **Account deletion's game steps run in bounded steps** (review A33-P-2, A33-P-3). A step is one
+  game's departure or one account's finishing batch. Node takes 50 a request and 100 a sweep run;
+  the Worker's requests do step 1 only (mark, sign out), and its sweep runs the deletion step in a
+  Cron Trigger invocation of its own, 3 steps a run, so it fits the Free plan's 50 statements
+  (09 §3). Within a run a game whose step failed or kept losing races is skipped, so one game that
+  always fails can't take the run's budget, and an account waiting more than a day raises the
+  `account_deletion_stalled` alert once a UTC day (09 §5). Why no persistent rotation: it needs a
+  migration for a case the alert already brings to the operator.
+- **The household notice cap counts in the email budget whatever the setting** (review A33-P-7,
+  A33-S-5): with `CHILD_PROFILES` off a managing adult can still delete a child profile and is
+  notified, so *H* is in *W* always (08 §4.2). An instance that lowered the other caps to fit a
+  small `EMAIL_DAILY_QUOTA` must lower `LIMIT_HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY` too, or it won't
+  start (docs/deploy.md).
+- **Renewing consent uses the `household` code**, whose email now names it ("Your code to change
+  who your children can play with or renew your consent", review A33-S-4), rather than a purpose
+  of its own: a fourth purpose would add a template and a limit for a rare action.
+- **No claims about features not built**: the consent and privacy wording say only what A33 builds
+  (no "see your child's games" until A36), and the server warns at startup while `CHILD_PROFILES`
+  is on with the placeholder consent wording (review A33-S-3).
+- **No end-to-end test of Settings › Household in A33** (review A33-P-12): its row asks for
+  component tests, which it has; A34's Playwright check (an adult makes a pairing code, 10) is the
+  first browser run of the adult's side, and should reach it through Settings › Household.
+
 **LEGAL — pending; for the owner's legal representative.** Each has its recommended default, which
 the spec uses until settled (research notes, not legal advice, informed the defaults; the design
 aims at the strictest common standard among Australia's Privacy Act and draft Children's Online

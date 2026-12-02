@@ -157,6 +157,12 @@ mostly painless.
   always, but the email sent is a fixed "Your account is suspended" notice instead of a code, so
   only the address holder learns of it; any request with a surviving session gets
   `403 SUSPENDED`.
+- **Deletion pending** (04 §Account deletion): an account whose deletion has started and isn't
+  finished (an adult waiting for the sweep to delete their children) can't sign in: verifying a
+  code for it answers `400 INVALID_CODE` and writes `otp_failed`, exactly as for a suspended
+  account or a wrong code, and a session of it that survived is no session (`401`). Its
+  `/otp/request` is unchanged (the code emailed can't be used) until the sweep finishes the
+  deletion (alpha A33 review).
 - **Local-dev mode** (cookie name `sid` without `Secure`/`__Host-`, `console` email provider, the
   `/__dev/*` routes) is enabled only when the *parsed* `PUBLIC_URL` has scheme `http` and host exactly
   `localhost`, `127.0.0.1` or `[::1]`. Any other `PUBLIC_URL` with these settings ⇒ refuse to start.
@@ -630,14 +636,16 @@ to the account's email (same OTP machinery and limits as sign-in, purpose-bound 
   deletion. Sends a confirmation email afterwards, counted toward the instance-wide OTP email caps
   (08 §4.2); over either cap the confirmation is skipped, since it only informs, and the account is
   deleted all the same. Immediate and irreversible (no grace period in v1); backups age out per the
-  documented retention (09 §4).
+  documented retention (09 §4). The confirmation may come before the sweep finishes a deletion
+  the request couldn't (an adult whose children's games take longer, 04 §Account deletion): the
+  account is unusable from the request on, sign-in included.
 - **Creating an API token** (purpose `token_create`, §8): the code is sent with the create
   request.
 - **Creating an admin token** (purpose `token_admin`, §8, 05 §Admin API): a separate purpose, so a
   code obtained for one action can't be used for another.
 - **Child profiles** (purposes `child_create`, `household` and `child_pair`, §9.2): adding a child
-  profile; sending or approving a household link, letting a child play through one, and unblocking
-  by an adult who manages a child; making a pairing code. A verified code of any of the three opens
+  profile; sending or approving a household link, letting a child play through one, unblocking by
+  an adult who manages a child, and renewing the consent for a child; making a pairing code. A verified code of any of the three opens
   a 10-minute household step-up window on that session, and a sign-in in the last 15 minutes
   stands in for the `child_pair` code (§9.2).
 
@@ -777,8 +785,10 @@ a younger sibling's child profile. A later item (10 §Later), not designed here.
   onboarded account that isn't re-prompted (§5), a current adult confirmation
   (`403 ADULT_CONFIRMATION_REQUIRED`), a current consent for the child concerned (below; except
   the renewal itself) and the household step-up (below). Renaming a child, changing its theme and
-  turning its notifications on need an onboarded account (`403 ONBOARDING_REQUIRED`, a re-prompted
-  one included). Everything else is open to the managing adult whatever their onboarding or adult
+  turning its notifications on need an onboarded account that isn't re-prompted: an account that
+  never finished onboarding and one re-prompted after a `MIN_AGE` rise (§5) both get
+  `403 ONBOARDING_REQUIRED`, as on every other onboarding-gated route (alpha A21; decided in alpha
+  A33's review, open-questions Q20 decisions). Everything else is open to the managing adult whatever their onboarding or adult
   confirmation: reading, deleting a child, signing out a device, unlinking, declining or
   withdrawing a request, taking a child off a link, a block, taking a child out of a game, turning
   notifications off. Restricting is never gated.
@@ -817,9 +827,9 @@ a younger sibling's child profile. A later item (10 §Later), not designed here.
   below, each template and the code-entry screen also say "This code also lets that device make
   other changes to your household for 10 minutes. Never read it out or send it to anyone.":
   - `child_create`, "Your code to add a child profile": creating a child profile;
-  - `household`, "Your code to change who your children can play with": sending or approving a
-    household link request, letting a child play through a link, and an unblock of §9.9 or
-    05 §Blocks;
+  - `household`, "Your code to change who your children can play with or renew your consent":
+    sending or approving a household link request, letting a child play through a link, an unblock
+    of §9.9 or 05 §Blocks, and renewing the consent for a child (`consent: true`, above);
   - `child_pair`, "Your code to sign a child profile in on a device": making a pairing code
     (§9.4).
 - **The household step-up window.** Verifying a code of any of the three purposes opens a
