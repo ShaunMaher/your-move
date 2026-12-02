@@ -58,6 +58,10 @@
             "type": "string",
             "description": "The operator's statement of how long logs, backups and the email provider's copies of sent messages are kept (PRIVACY_RETENTION), for the privacy page; absent when not set."
           },
+          "sourceUrl": {
+            "type": "string",
+            "description": "Where the instance's source code lives: an absolute https URL (SOURCE_URL); absent when not set."
+          },
           "vapidPublicKey": {
             "type": "string",
             "description": "Web Push application server key, when push is configured."
@@ -69,6 +73,26 @@
           "uploadsEnabled": {
             "type": "boolean",
             "description": "Whether players may upload word lists (DICTIONARY_UPLOADS)."
+          },
+          "games": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": { "type": "string", "description": "The game type's id." },
+                "name": {
+                  "type": "string",
+                  "description": "Neutral display name from the manifest."
+                },
+                "description": {
+                  "type": "string",
+                  "description": "One-line description from the manifest."
+                }
+              },
+              "required": ["type", "name", "description"],
+              "additionalProperties": false
+            },
+            "description": "The enabled game types, in installation order, for the signed-out landing page; the full catalog needs a session."
           },
           "childProfiles": {
             "type": "object",
@@ -83,7 +107,14 @@
             "description": "Present only while the instance offers child profiles and household links (CHILD_PROFILES, 06 §9)."
           }
         },
-        "required": ["appName", "appShortName", "operatorContact", "minAge", "uploadsEnabled"],
+        "required": [
+          "appName",
+          "appShortName",
+          "operatorContact",
+          "minAge",
+          "uploadsEnabled",
+          "games"
+        ],
         "additionalProperties": false
       },
       "EmptyObject": { "type": "object", "properties": {}, "additionalProperties": false },

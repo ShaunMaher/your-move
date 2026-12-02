@@ -160,6 +160,31 @@ describe("parseConfig: valid configurations", () => {
     expect(parseConfig({ ...PROD_ENV, PRIVACY_RETENTION: text }, NODE).privacyRetention).toBe(text);
   });
 
+  it("keeps SOURCE_URL when it is an absolute https URL, and treats it as unset when empty", () => {
+    expect(
+      parseConfig({ ...PROD_ENV, SOURCE_URL: "https://example.org/you/repo" }, NODE).sourceUrl,
+    ).toBe("https://example.org/you/repo");
+    expect(parseConfig({ ...PROD_ENV, SOURCE_URL: "" }, NODE).sourceUrl).toBeNull();
+    expect(parseConfig(PROD_ENV, NODE).sourceUrl).toBeNull();
+  });
+
+  it.each([
+    "javascript:alert(1)",
+    "http://example.org/you/repo",
+    "/you/repo",
+    "example.org/you/repo",
+    "https://user:pass@example.org/repo",
+    "data:text/html,x",
+    "https://example.org/you/repo?token=x",
+    "https://example.org/you/repo#readme",
+    "https://example.org/you/repo?",
+    `https://example.org/${"a".repeat(2048)}`,
+  ])("refuses SOURCE_URL %s", (value) => {
+    expect(() => parseConfig({ ...PROD_ENV, SOURCE_URL: value }, NODE)).toThrow(
+      /SOURCE_URL: must be an absolute https URL/u,
+    );
+  });
+
   it("accepts gmail when GMAIL_SENDER equals the EMAIL_FROM address", () => {
     const config = parseConfig(GMAIL_ENV, NODE);
     expect(config.email).toMatchObject({ provider: "gmail", sender: "no-reply@example.org" });

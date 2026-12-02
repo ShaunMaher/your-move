@@ -10,6 +10,10 @@ export const CONFIG = {
   operatorContact: "ops@example.org",
   minAge: 13,
   uploadsEnabled: false,
+  games: [
+    { type: "words", name: "Words", description: "Build words on a shared board." },
+    { type: "paths", name: "Paths", description: "Lay tiles to build a path." },
+  ],
 };
 
 export const ME = {

@@ -11,11 +11,25 @@ import { z } from "zod";
 import { instanceConfigSchema } from "../instance/define.js";
 import { readGamePackage, type GamePackage, type PackageResolver } from "./packages.js";
 
-const manifestSchema = z
+/** C0/C1 controls and the bidirectional overrides and isolates, which can make text lie (A31-S-4). */
+const UNSAFE_TEXT = /[\p{Cc}\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/u;
+
+/** Text shown to everyone, signed out included: bounded, one plain line. */
+function shownText(max: number) {
+  return z
+    .string()
+    .min(1)
+    .max(max)
+    .refine((value) => !UNSAFE_TEXT.test(value), {
+      error: "must not contain control or bidirectional-override characters",
+    });
+}
+
+export const manifestSchema = z
   .object({
     type: z.string(),
-    name: z.string().min(1),
-    description: z.string().min(1),
+    name: shownText(40),
+    description: shownText(200),
     // Sanitised at build from M1 (02 §7.3); M0 only checks it is a string.
     icon: z.string(),
     licence: z.string().min(1),

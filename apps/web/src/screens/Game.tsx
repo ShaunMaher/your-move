@@ -109,6 +109,8 @@ interface GameProps {
   /** The instance's VAPID public key, for the notifications offer after accepting (03 §7). */
   readonly pushKey?: string | undefined;
   readonly id: string;
+  /** `SOURCE_URL`, when set (alpha A31). */
+  readonly sourceUrl?: string | undefined;
   /** The session is gone (401). */
   readonly onSessionLost: () => void;
   /** How a game type's client module is loaded; the generated import map unless a test says otherwise. */
@@ -120,6 +122,7 @@ export function Game({
   appName,
   pushKey,
   id,
+  sourceUrl,
   onSessionLost,
   loadClient = loadGameClient,
 }: GameProps) {
@@ -528,6 +531,7 @@ export function Game({
         onRematch={rematch}
         onAddPlayer={addToPlayers}
         onSessionLost={onSessionLost}
+        sourceUrl={sourceUrl}
         notice={notice}
       />
     </>

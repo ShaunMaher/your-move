@@ -731,8 +731,8 @@ package except through these three entry points.
 ```ts
 interface GameManifest {
   type: string;            // ^[a-z][a-z0-9]{1,31}$, globally unique within an instance; the game_type stored in rows
-  name: string;            // neutral display name ("Words"); no trademarks (CLAUDE.md)
-  description: string;     // one line for the new-game picker
+  name: string;            // neutral display name ("Words"), at most 40 characters; no trademarks (CLAUDE.md)
+  description: string;     // one line for the new-game picker and the public landing page, at most 200 characters
   icon: string;            // SVG markup of original artwork, sanitised at build (no scripts, no external references)
   licence: string;         // SPDX id, must equal package.json "license"
   resources: ResourceRequest["kind"][];  // framework resource kinds the engine may request (§2.1 rule 7)
@@ -743,6 +743,10 @@ interface GameManifest {
   homepage?: string;       // source repository or docs
 }
 ```
+
+`name` and `description` are shown to everyone, signed out included (05 `GET /api/v1/config`),
+so the build refuses a manifest whose text has a control or bidirectional-override character or
+exceeds those lengths (alpha A31).
 
 SDK compatibility is stated once, by the package's `peerDependencies` range for `@your-move/sdk`;
 the manifest doesn't repeat it. The manifest must agree with the engine: the kit checks that
