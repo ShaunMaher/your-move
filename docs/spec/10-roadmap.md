@@ -518,6 +518,39 @@ Everything below is as proposed then.
   subject line carries a single code for autofill, and the number of codes in the email reveals the
   household's size to anyone with the inbox.
 
+## Layout beyond the phone in portrait (after M7, 2026-12-02)
+Committed, before any further **major** layout decision (owner, 2026-12-02): new screens follow the
+existing patterns (the centred column, 07 §5's thumb-zone rule) until this is done. 07 says desktop
+is "a centred column with a larger board" and that landscape "must not break", but nothing has been
+looked at: the column caps at 32rem, so the board stays phone-sized on a tablet or monitor, and
+07 §5's no-scrolling fit assumes a tall screen, which a phone in landscape (about 375 px tall) isn't.
+- **First:** screenshots of every screen (landing, sign-in, game list, new game, lobby, both boards,
+  finished, Settings) at phone landscape, tablet portrait and landscape, and desktop, to see what is
+  actually wrong before deciding how far to go.
+- **Then decide and specify in 07:** from letting the board grow on large screens up to a
+  side-by-side landscape layout (board on one side; rack and controls on the other, within thumb
+  reach).
+- **Accept:** e2e projects for a landscape phone and a tablet beside `webkit-iphone` and `chromium`,
+  with the layout checks 07 §5 already makes for portrait.
+
+## Words for 3–4 players (after M7, 2026-12-02)
+Committed, low priority: after the child-profile slices (M7), before new game modules. The classic
+crossword-tile game takes 2–4 players; `words` takes exactly 2 (the rulesets' `minPlayers`/`maxPlayers`, words §8)
+only because the first spec deferred the multi-player rules. The framework already seats up to 8
+(`paths` plays 2–8), so this is mostly a module change plus the words board UI.
+- **Rules to specify first (words spec):** resignation and timeout with 3–4 seats (the game goes on;
+  the leaver's rack returns to the bag and is re-shuffled, and they rank last among those still
+  seated when they left — an amendment to words §3.4 and §5–§6); going out collects every
+  remaining opponent's rack; the scoreless streak counted in rounds of the seats still playing;
+  ranks 1st–4th with ties, through the framework's existing ranking (02).
+- **Rulesets:** `maxPlayers: 4` in both MVP rulesets (100 tiles ≥ 4 × 7, the ruleset check in words §8).
+- **UI:** three or four scores in the board's header within the thumb-zone layout (07 §5), whose
+  turn it is, and the finished screen's ranking.
+- **Product note:** an asynchronous 4-player round waits on three people, so a game runs much longer
+  than a 2-player one with the same turn timeout; the new-game flow should say so.
+- **Accept:** the generic test kit with 3 and 4 seats; engine tests for each departure case and
+  the final scoring; a Playwright 3-player game to the end.
+
 ## M8 — AI players and MCP
 - AI accounts (02 §9.2): create/rename/delete in Settings (daily limit, rename budget), tokens for
   them (`read` + `play` only, refused while the owner isn't onboarded), seating by the owner at
@@ -617,7 +650,7 @@ all playing seats, so their clocks start together and give the round a common de
   power-ups, timed "blitz" games, daily shared-rack puzzle.
 - More dictionaries (permissively licensed English lists, other languages with their own rulesets'
   tile sets), and possibly per-game custom house-rule word lists.
-- In-game chat (with block/report), 3–4 player word games, play vs. bot, word definitions (needs a
+- In-game chat (with block/report), play vs. bot, word definitions (needs a
   permissively licensed dictionary source), stats, rematch button, spectators.
 
 ### Older siblings in a household (idea, 2026-12-02)
