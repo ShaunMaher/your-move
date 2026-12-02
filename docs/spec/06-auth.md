@@ -929,9 +929,9 @@ mail app, and lets the adult see and revoke every device a child uses.
   the redemption ends a session of a different child profile (a device moved from one child to
   another, or another adult's code typed on a child's device), that child's managing adult is
   emailed too, on the same terms: "A device that was signed in to a profile in your household has
-  been signed in to another profile." (08 T39).
+  been signed in to another profile." (08 T39). When both profiles are the same adult's, that adult gets both notices (alpha A34).
 - **Guessing odds.** Redemptions are limited per IP bucket (10 / h, `LIMIT_PAIR_IP_HOUR`, with the
-  IPv6 layering of 08 §4.1) and failures instance-wide alert at 100 / h
+  IPv6 layering of 08 §4.1; every well-formed code counts, before the lookup) and failures instance-wide alert at 100 / h
   (`LIMIT_PAIR_FAIL_GLOBAL_HOUR`). Each guess succeeds with probability (live codes) × 2⁻⁵⁰, and
   there are never more live codes than child profiles (one each). With 1,000 child profiles all
   holding a live code at once, an upper bound, each guess succeeds with probability below 2⁻⁴⁰,
