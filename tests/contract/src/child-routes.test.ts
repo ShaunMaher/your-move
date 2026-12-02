@@ -5,7 +5,8 @@
  * creates no child through the API). With `CHILD_PROFILES` on, the routes listed below answer
  * anything but `403 CHILD_NOT_ALLOWED` and every other authenticated route answers it: deny by
  * default, so a route added later fails here until the Child column and `auth/child-routes.ts`
- * list it. With the setting off, the same session is no session (`401`, 06 §9.1). Afterwards,
+ * list it. With the setting off, the same session is no session (`401`, 06 §9.1), and the
+ * household routes are the `404` of an unregistered path (alpha A33). Afterwards,
  * nothing the walk did broke 04 invariant 8.
  *
  * Both compositions run in process over one migrated SQLite platform: what is under test is which
@@ -211,6 +212,9 @@ describe.each([
       const answer = `${String(status)} ${code ?? ""}`;
       if (PUBLIC.has(key)) {
         if (status === 401 || code === "CHILD_NOT_ALLOWED") wrong.push(`${key}: ${answer}`);
+      } else if (setting === "off" && key.includes(" /api/v1/household/")) {
+        // The household routes are the unregistered 404 to anyone but a managing adult (06 §9.1).
+        if (status !== 404 || code !== "NOT_FOUND") wrong.push(`${key}: ${answer}`);
       } else if (setting === "off") {
         // No session at all (06 §9.1).
         if (status !== 401 || code !== "UNAUTHENTICATED") wrong.push(`${key}: ${answer}`);
