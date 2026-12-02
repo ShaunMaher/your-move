@@ -133,7 +133,9 @@ copy marked LEGAL in 06 §9 is a placeholder until the legal review (Q20) and is
   sign-in screen; it remembers nothing.
 - **Step-up**: an **adult** action answered `403 STEP_UP_REQUIRED` asks for the emailed code of its
   purpose (requesting it with `POST /api/v1/me/step-up/otp`) and sends the action again with it;
-  inside the 10-minute window nothing is asked (06 §9.2). `403 CONSENT_REQUIRED` shows the consent
+  the code field says "This code also lets this device make other changes to your household for
+  10 minutes. Never read it out or send it to anyone."; inside the 10-minute window nothing is
+  asked (06 §9.2). `403 CONSENT_REQUIRED` shows the consent
   screen for that child first.
 - **Household** (`/settings/household`, Settings' "Household" section for an adult, onboarded
   account): the adult-age confirmation when it isn't current ("I'm <ADULT_AGE> or older"; LEGAL
@@ -156,21 +158,23 @@ copy marked LEGAL in 06 §9 is a placeholder until the legal review (Q20) and is
   Block.
 - **Reduced Household** (an adult with `managesChildren` while `GET /api/v1/config` has no
   `childProfiles`, 06 §9.1): Settings › Household lists the children with their games, **Take
-  <name> out of this game** and **Delete <name>'s profile**, and says "Child profiles are turned
+  <name> out of this game**, their devices with Sign out and Sign out everywhere, and **Delete
+  <name>'s profile**, and says "Child profiles are turned
   off on this site." Nothing else of the above shows.
 - **Sign out everywhere** for an adult who manages child profiles adds "Also sign out your
   children's devices", checked by default (06 §9.9).
 - **Game list for an adult**: received household requests appear in a *Requests* section above
   *Invitations*, with an in-app badge; each opens its Approve / Decline / Block screen.
-- **New game flow**: in a game type that declares `freeText: false` (02 §7.2), the players step
+- **New game flow**: in a game type that can seat a child (`childProfiles` in its catalog entry,
+  02 §7.2), the players step
   adds "Your household" and linked children from `GET /api/v1/players/household` (a child as
   "<name> (<adultName>'s)") to the picks, and, once a child is picked, the linked adults from the
   same list; once a child is picked, the address fields, the join-link toggle, "Add my AI" and AI
   assistance are hidden with a one-line reason ("Games with a child profile use picked players
   only."). If the options chose an uploaded word list, the players step says "Games with a child
   profile use the built-in word lists." with **Change word list**, back to Options, and Create
-  waits until it is changed. For a child, the Game step lists only types that declare
-  `freeText: false`, Options never show "Your uploads" or "Upload a word list…", and the players
+  waits until it is changed. For a child, the Game step lists only types that can seat a
+  child, Options never show "Your uploads" or "Upload a word list…", and the players
   step shows only the household list.
 - **Child mode** (a child profile's session, `kind: "child"`): the game list, lobby, game menu
   and finished screen carry the child notice (06 §9.8) as a short line with an "About your

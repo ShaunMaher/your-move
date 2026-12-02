@@ -6,8 +6,10 @@ managed by one adult, adult-made pairing codes, households and household links, 
 games with a child, the adult's view, threats T33–T40, and the legal points left open as Q20's
 sub-items. The implementation slices are A32–A38 (10).
 
-It had one round of the picky review (A30-P) and one of the security review (A30-S). The owner
-decided P-3, P-4, P-13, P-14, P-15, P-27, S-1, S-6, S-7 and S-9; the coder resolved the rest.
+It had two rounds of the picky review (A30-P, A30-P2) and two of the security review (A30-S,
+A30-S2); the coordinator checked the final fix pass. The owner
+decided P-3, P-4, P-13, P-14, P-15, P-27, S-1, S-6, S-7 and S-9; the coder resolved the rest. In round 2 the owner decided S2-1 to S2-8 and the approach to
+P2-1, P2-5, P2-6, P2-7 and P2-8.
 Findings that overlap were resolved once: P-1 with S-4, P-2 with S-3, P-6 with S-8, P-11 with S-2,
 P-14 with S-15, and P-23 with S-7.
 
@@ -67,3 +69,24 @@ P-14 with S-15, and P-23 with S-7.
 | A30-S-14 | Fixed. Requests across a block don't count toward the target's inbound cap. | 06 §9.6, 08 §4 |
 | A30-S-15 | Fixed with A30-P-14. A new link lets no child through, whatever Q20f decides. | 06 §9.6, open-questions Q20f |
 | A30-S-16 | Fixed. The adult of a child whose session a redemption ends is emailed. T39 gains the residual and its tests. | 06 §9.4, 08 T39 |
+| A30-P-2 (round 2, partial) | Completed with A30-P2-3: a pick after a typed request to the same person is its own `inert` row. | 06 §9.6 |
+| A30-P-10 (round 2, partial) | Completed with A30-P2-5. | 06 §9.7 rule 5 |
+| A30-P-20 (round 2, partial) | Completed with A30-P2-4 and A30-P2-8. | 05 `…/start`, 03 §5.2 |
+| A30-P-25 (round 2, partial) | Completed with A30-P2-7. | 10 A32–A36 |
+| A30-P-28 (round 2, partial) | Completed with A30-P2-6. | 05 §Admin API, 06 §9.11, 10 A33 |
+| A30-P2-1 | Fixed. `received` carries `fromUserId` for the request's Block. | 05 §Households, 10 A35 |
+| A30-P2-2 | Fixed. A `PATCH` takes the strictest gate among the fields it sends, listed per field in 06 and in each row. | 06 §9.2, 05 §Households |
+| A30-P2-3 | Fixed. A pick after a typed request to the same person gets an `inert` row; a linked adult may be picked by `userId` as a no-op. | 06 §9.6, 05 |
+| A30-P2-4 | Fixed. The Start row has the allowed() re-check, the household guard and `409 STALE_GAME`. | 05 `…/start` |
+| A30-P2-5 | Fixed. Lobbies have no seat index yet, so the tie-break is joining order, as 02 §4 step 1 orders a block, then the greater `user_id`. | 06 §9.7 rule 5 |
+| A30-P2-6 | Fixed. The admin suspend and unsuspend rows say what they do to children; the suspension effects come with those routes (M3), not A33. | 05 §Admin API, 06 §9.11, 10 A33 |
+| A30-P2-7 | Fixed. `kind` and `adultName` are in A32; the reduced Household grows with A33, A34 and A36; A35 owns the household blocks routes and the unblock gate. | 10 A32–A36 |
+| A30-P2-8 | Fixed. The household guard is a named predicate in 03 §5.2 beside the block guard. | 03 §5.2, 06 §9.7 rule 4 |
+| A30-S2-1 | Fixed (owner). Only `enum`, `const` or a probed closed set pass; unmarked arrays of closed strings fail; composed values are the author's promise. The operator's `childProfiles: true` in the instance config remembers the declaration, so an upgrade that drops it fails `games:verify`. Running games finish under their pinned rules version (02 §7.4). | 02 §7.2, §7.3, 04 invariant 8, 05 catalog, 08 T40 |
+| A30-S2-2 | Fixed (owner). Three-step check order; T37's residual reworded. | 06 §9.7 rule 1, 05 §Games, 08 T37 |
+| A30-S2-3 | Fixed (owner). Without the step-up a request only deletes rows; inserts are guarded on the link; approval clears rows left for the pair. | 06 §9.6, 04, 05, 08 T34, T37 |
+| A30-S2-4 | Fixed (owner). Every id is resolved against the viewer's household before any gate. | 06 §9.2, 05 §Households, 08 T34 |
+| A30-S2-5 | Fixed (owner). `signOutChildren` and suspension delete live pairing codes; the reduced Household keeps devices and sign-out. | 06 §4, §9.1, 05, 07, 08 T34, T35 |
+| A30-S2-6 | Fixed (owner). The notices have their own instance-wide day cap; the "announced by email" wording now says it holds while that cap allows. | 08 §4, §4.2, 09 §1, 06 §9.4, §9.9, F-28 |
+| A30-S2-7 | Fixed (owner). Consent renewal is an **adult** action. | 06 §9.2, 05 |
+| A30-S2-8 | Fixed (owner). The templates and the code field say the code allows household changes on that device for 10 minutes; T34 has the case. | 06 §9.2, 07 §1, 08 T34 |

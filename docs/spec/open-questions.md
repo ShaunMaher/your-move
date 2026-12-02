@@ -75,8 +75,10 @@ Design decisions (Claude as owner; spec in 06 §9):
   a family takes two or three codes, not seven (review A30-P-4); the window is a T34 residual.
 - **The adult can see their child's hidden information** by pairing a device as the child: an
   accepted residual (F-28; review A30-S-6), since a parent can always look at the child's screen.
-- **Game types.** Only game types whose manifest declares `freeText: false` can seat a child,
-  checked by `games:verify` where it can (review A30-S-7); display names are the one free text a
+- **Game types.** Only game types whose manifest declares `freeText: false`, and which the operator
+  marks `childProfiles: true` in the instance config, can seat a child; `games:verify` checks the
+  declaration where it can and fails when an upgrade drops it, and running games finish under
+  their pinned rules version (review A30-S-7, A30-S2-1); display names are the one free text a
   child reads.
 - **Notices.** The adult is emailed (naming no child) when a device is paired to a child and when a
   child profile is deleted; sign out everywhere can include the children's devices (review

@@ -124,8 +124,8 @@ mostly painless.
 - Logout deletes the session row and clears the cookie; logout-all deletes all rows for the user
   and, when asked (`revokeTokens`, offered and pre-checked in the app), also revokes every API token
   of the user and their AI accounts (§8), and, when asked (`signOutChildren`, offered and pre-checked
-  for an adult who manages child profiles), deletes every session of their child profiles too
-  (§9.9).
+  for an adult who manages child profiles), deletes every session and live pairing code of their
+  child profiles too (§9.9).
 - **Revocation is complete**: deleting a session (logout, logout-all, revoke from the sessions list,
   account deletion) also deletes push subscriptions bound to it (FK cascade, 04) and closes its live
   WebSockets (the server publishes a `session.revoked` control message to the user's realtime
@@ -740,9 +740,11 @@ a younger sibling's child profile. A later item (10 §Later), not designed here.
   (`GET /api/v1/me` then says `managesChildren: true`) keeps a reduced Settings › Household
   (07 §1) and its routes, which answer as with the setting on: the list of their children
   (`GET /api/v1/household/children`), a child's games and taking the child out of one
-  (`GET …/children/:id/games`, `POST …/children/:id/games/:gameId/leave`), and deleting a child
-  (`DELETE …/children/:id`, which resigns or leaves its seats, §9.11). So a family can always see
-  and remove what is kept about their child, and free the other players' games. These routes
+  (`GET …/children/:id/games`, `POST …/children/:id/games/:gameId/leave`), a child's devices and
+  signing them out (`GET …/children/:id/devices`, `DELETE …/children/:id/devices*`), and deleting a
+  child (`DELETE …/children/:id`, which resigns or leaves its seats, §9.11). So a family can always
+  see and remove what is kept about their child, end a lost device's session before the setting
+  comes back, and free the other players' games. These routes
   answer the `404` above to an adult who manages none. An adult who manages a child profile can't
   unblock anyone while the setting is off (`403 NOT_ALLOWED`): the unblock would widen who reaches
   the child once it is on again, and §9.2's step-up can't be had meanwhile.
@@ -767,14 +769,23 @@ a younger sibling's child profile. A later item (10 §Later), not designed here.
 - **Which actions need it.** The **adult** routes (05 §Households) are the ones that add a child or
   widen who can reach one: creating a child, making a pairing code, sending or approving a link
   request, letting a child play through a link, and unblocking for a child (or, while they manage a
-  child, for themselves, 05 §Blocks). They need an onboarded account that isn't re-prompted (§5), a
-  current adult confirmation (`403 ADULT_CONFIRMATION_REQUIRED`), a current consent for the child
-  concerned (below) and the household step-up (below). Renaming a child and turning its
-  notifications on need an onboarded account (`403 ONBOARDING_REQUIRED`, a re-prompted one
-  included). Everything else is open to the managing adult whatever their onboarding or adult
+  child, for themselves, 05 §Blocks), and renewing a child's consent (below). They need an
+  onboarded account that isn't re-prompted (§5), a current adult confirmation
+  (`403 ADULT_CONFIRMATION_REQUIRED`), a current consent for the child concerned (below; except
+  the renewal itself) and the household step-up (below). Renaming a child, changing its theme and
+  turning its notifications on need an onboarded account (`403 ONBOARDING_REQUIRED`, a re-prompted
+  one included). Everything else is open to the managing adult whatever their onboarding or adult
   confirmation: reading, deleting a child, signing out a device, unlinking, declining or
   withdrawing a request, taking a child off a link, a block, taking a child out of a game, turning
   notifications off. Restricting is never gated.
+- **Gates per field, and ownership first.** A request that carries several changes (a `PATCH` of a
+  child or of a link) takes the strictest gate among the fields it sends: `consent: true` or adding
+  a child to a link is **adult**, a rename, a theme or `notifications: true` is onboarded, and
+  `notifications: false` or taking a child off a link is open. Before any gate, every id the
+  request names (`:id`, `:sessionId`, `:gameId`, `:userId`, each `childIds` entry) is resolved
+  against the viewer's own household, links and requests, answering the route's `404` (or
+  `400 BAD_REQUEST` for a `childIds` entry), so no gate's answer tells anyone about someone
+  else's child.
 - **Consent** (LEGAL, Q20b). Creating a child profile takes an explicit consent from the adult on
   one screen, not pre-ticked, which says at least: who runs the instance and how to contact them
   (`OPERATOR_CONTACT`); what is kept about the child (the display name the adult picks, their
@@ -790,14 +801,17 @@ a younger sibling's child profile. A later item (10 §Later), not designed here.
     `child_consent_version` is older has `consentRequired: true` in
     `GET /api/v1/household/children`, and every **adult** route for that child answers
     `403 CONSENT_REQUIRED` until the adult gives it again (`PATCH …/children/:id` with
-    `consent: true`, which stores the new time and version). The child plays on meanwhile, and
+    `consent: true`, an **adult** action, which stores the new time and version). The child plays
+    on meanwhile, and
     restricting stays open. Settings › Household shows the consent screen first while any child
     needs it.
   - Recommended defaults: the wording above in plain language; no confirming email ("email plus")
     unless the legal review asks for it, in which case it is a new email counted under the OTP caps
     (08 §4.2) and its own slice.
 - **Step-up** (§7). Three new purposes, each with its own template naming the action and never a
-  child's name (sent mail is kept by the provider, 08 §5):
+  child's name (sent mail is kept by the provider, 08 §5). Because any of them opens the window
+  below, each template and the code-entry screen also say "This code also lets that device make
+  other changes to your household for 10 minutes. Never read it out or send it to anyone.":
   - `child_create`, "Your code to add a child profile": creating a child profile;
   - `household`, "Your code to change who your children can play with": sending or approving a
     household link request, letting a child play through a link, and an unblock of §9.9 or
@@ -821,7 +835,8 @@ a younger sibling's child profile. A later item (10 §Later), not designed here.
   more request. Approving a request received costs one code, or none inside a window.
 - These are the actions that let someone new reach a child, so a stolen adult session can't take
   any of them without the adult's mailbox, except inside a window or 15 minutes of a sign-in that
-  the thief happens upon (08 T34 records both residuals).
+  the thief happens upon, or by talking the adult into reading out a code (08 T34 records these
+  residuals).
 
 ### 9.3 Child profiles
 
@@ -851,9 +866,9 @@ a younger sibling's child profile. A later item (10 §Later), not designed here.
 - **Deleted** by the managing adult at any time (`DELETE /api/v1/household/children/:id`, no
   step-up: removing is always allowed), and with the managing adult's own account (§9.11). The
   adult is then emailed "A child profile was deleted from your household. If this wasn't you, sign
-  in and check Settings › Household." (no name; counted under the OTP email caps and skipped over
-  them, since it only informs, as §7's deletion confirmation; never sent while the adult's own
-  account is being deleted).
+  in and check Settings › Household." (no name; counted under the household notice cap, 08 §4.2,
+  and skipped over it, since it only informs; never sent while the adult's own account is being
+  deleted).
 
 ### 9.4 Signing a child in: pairing codes
 
@@ -895,7 +910,8 @@ mail app, and lets the adult see and revoke every device a child uses.
   for every well-formed code, and a malformed one is `400 BAD_REQUEST`.
 - **Telling the adult.** Each redemption emails the managing adult "A device was signed in to a
   profile in your household. If this wasn't you, open Settings › Household and sign it out." No
-  child's name; counted under the OTP email caps and skipped over them, since it only informs. When
+  child's name; counted under its own instance-wide day cap (the household notice cap, 08 §4.2,
+  which nothing but these notices can fill) and skipped over it, since it only informs. When
   the redemption ends a session of a different child profile (a device moved from one child to
   another, or another adult's code typed on a child's device), that child's managing adult is
   emailed too, on the same terms: "A device that was signed in to a profile in your household has
@@ -984,9 +1000,14 @@ opponents); a child eligible as in §9.4 (not suspended, being deleted or paused
   children may play through it (04 `household_link_children`;
   `PATCH /api/v1/household/links/:userId { childIds }`). Adding a child is **adult** (with that
   child's current consent and the household step-up); taking one off needs neither and has
-  §9.7 rule 5's lobby effects at once. So a second parent who is linked reaches exactly the
-  children the managing adult put on that link, and no other link changes (08 T39). The rows go
-  with the link.
+  §9.7 rule 5's lobby effects at once. A request that passes no **adult** gate only ever deletes
+  rows (those not in `childIds`), never inserts one, so a stale request can't put back a child
+  just taken off; under the gate, each added row is inserted by one statement guarded on the link
+  row still existing (`INSERT … SELECT … WHERE EXISTS`), so an add racing an unlink or a block
+  leaves nothing behind. So a second parent who is linked reaches exactly the children the
+  managing adult put on that link, and no other link changes (08 T39). The rows go with the link,
+  and approving a link first deletes any rows left for the pair, so a new link lets no child
+  through.
 - **A typed address never reveals whether it has an account** (Q3), exactly as §6.1: the same
   `202 {}`, reads and writes for every valid address; the request is stored with the address's
   `emailId` and, only for the requester's display, the typed address until the request ends
@@ -1001,10 +1022,13 @@ opponents); a child eligible as in §9.4 (not suspended, being deleted or paused
   the requester and the typed address's `emailId`, or the requester and the picked `userId` (04).
   A typed address and a pick that reach the same person are two requests, and a typed address that
   resolves to someone who already has a live request from the requester, or a link with them, gets
-  its own row, `inert`, as §6.1's "already added" seat. Only a literal repeat (the same address, or
-  the same `userId`) of a live request changes nothing and answers the same `202`; so does picking
-  someone already linked (the requester can see the link). Sending deletes an expired request with
-  the same key in the same batch.
+  its own row, `inert`, as §6.1's "already added" seat; likewise a pick of someone to whom a live
+  typed request from the requester already resolved gets its own row, `inert`, so the target sees
+  one request and the requester sees two "Waiting" entries either way. Both are counted toward the
+  target's inbound cap, as sent. Only a literal repeat (the same address, or the same `userId`) of
+  a live request changes nothing and answers the same `202`; so does picking an adult already
+  linked, who may be picked by `userId` for that reason alone (the requester can see the link).
+  Sending deletes an expired request with the same key in the same batch.
 - **Delivery**: a request is `inert` (never shown, never approvable, expiring like the rest) when
   its pair has a block in either direction, when it is over the target's inbound cap, or as above.
   The inbound cap is 3 per 30 days from all requesters (`LIMIT_HOUSEHOLD_REQUESTS_TARGET_30D`),
@@ -1031,8 +1055,9 @@ opponents); a child eligible as in §9.4 (not suspended, being deleted or paused
   `GET /api/v1/players/household`. The approval screen says "Only approve people you know in real
   life. Then each of you chooses which of your children may play with the other household."
 - **Approving** needs both adults still adult-confirmed and no block between them: the link is
-  written in one statement guarded on no block in either direction, and anything else is the same
-  `404` as an unknown id. The approved request goes, and so do the approver's own live requests to
+  written in one statement guarded on no block in either direction (after deleting any
+  `household_link_children` rows left for the pair), and anything else is the same `404` as an
+  unknown id. The approved request goes, and so do the approver's own live requests to
   the requester (the approver has just seen their address); the requester's other live requests to
   the approver become `inert` and show as before until they expire. Approval lets no child through
   (above), and reveals the target's account to the requester: a residual that needs the target to
@@ -1061,18 +1086,28 @@ creation on. These rules hold whatever the setting (§9.1). Rules (MUST unless s
    children) may bring together adults it linked with, as it vouched for each. Otherwise
    `400 INVALID_INVITEES`, the same answer as any invitee that can't be picked. Children and linked
    adults are picked by this rule, not as past opponents; a request without a child is judged
-   exactly as before.
-2. **Only picks.** A game with a child is of a game type whose manifest declares
-   `freeText: false` (02 §7.2), and has no typed address, no join link, no AI seat and
+   exactly as before. **Order** (three steps, so a refused request answers nothing about the
+   invitees' links with each other):
+   1. each pick is one the creator may pick: someone who can be picked at all (§9.6), allowed with
+      the creator where either is a child, and for an adult pick the rule above; otherwise
+      `400 INVALID_INVITEES`;
+   2. then a token request picking a child is `403 NOT_ALLOWED`, and rule 2's refusals are
+      `400 CHILD_RESTRICTED`;
+   3. only then allowed() among the invitees themselves (pairs without the creator); otherwise
+      `400 INVALID_INVITEES`.
+
+   So no one who isn't allowed with a child learns from step 2 that it is one, and the answer
+   about two invitees comes only with a request that is otherwise valid and, if it passes,
+   creates the game and sends its invitations.
+2. **Only picks.** A game with a child is of a game type that can seat a child (its manifest declares `freeText: false` and the instance config marks it `childProfiles: true`, 02 §7.2), and has no typed address, no join link, no AI seat and
    `aiAssistance = off`: each is refused at creation with `400 CHILD_RESTRICTED`
    (`detail: "gameType" | "emailInvitees" | "joinLink" | "agents" | "aiAssistance"`, the first that
    applies in that order; the creator chose each, so naming it reveals nothing), and
    `POST …/join-link` on its lobby is `403 NOT_ALLOWED`. It uses no uploaded resource: an upload in
    its options is refused exactly as someone else's upload is (02 §2.1 rule 7). It is created
-   through a session only: a token request picking a child is `403 NOT_ALLOWED`. **Order**: the
-   pickability and allowed() checks of rule 1 come first; the token refusal and
-   `CHILD_RESTRICTED` are answered only when every pick can be picked, so neither tells anyone
-   holding a user id whether it is a child's.
+   through a session only: a token request picking a child is `403 NOT_ALLOWED`. Both answers come
+   at rule 1's step 2, after the creator's own picks are checked, so neither tells anyone holding
+   a user id whether it is a child's.
 3. **Always invitations.** Every pick in a game with a child is an invitation, never an auto-join,
    whatever anyone's `whoCanAddMe`; a child's own `whoCanAddMe` is fixed at `nobody`. Invitations
    to a child are never `hidden` and don't count toward the inbound cap (§6.7): every inviter is
@@ -1084,15 +1119,17 @@ creation on. These rules hold whatever the setting (§9.1). Rules (MUST unless s
    all joined members at Start, alongside the block checks (02 §4 step 1, 05 `…/accept`): a pair
    no longer allowed is handled exactly as a block between them — the accept is written as the
    accepter's Decline and answers `404`; an outstanding effect is written as its own transition and
-   the Start or accept answers `409 STALE_GAME`. The accept's and the Start's write is guarded, in
-   the same statement, on every pair's still being allowed (the link and `household_link_children`
-   rows it rests on still there, no block between them), as the block guard is (alpha A23); a lost
-   guard answers `409 STALE_GAME`, and the next try re-checks.
+   the Start or accept answers `409 STALE_GAME`. The accept's and the Start's write carries the
+   **household guard** (03 §5.2) beside the block guard (alpha A23): a link, a child taken off a
+   link or a block committed first makes it `409 STALE_GAME`, and the next try re-checks.
 5. **A pair that stops being allowed** (a link removed, a child taken off a link, a block) has, at
    once and in the same call, the lobby effects of a block between the two (§6.10), with the child
    as the blocker: in each `lobby` they share, the child's seat is declined, or, where the child
    created it, the other's seat is removed. When both are children, the one who created the lobby
-   counts as the blocker; when neither did, the child whose row was created later is declined. At
+   counts as the blocker; when neither did, the later of the two in joining order is declined, as
+   02 §4 step 1 orders a block (the later `joined_at`, a row never joined counting as later than any
+   joined one), and between two rows equal there (both never joined, or joined at the same time)
+   the one with the greater `user_id`. (Seat indexes don't exist yet in a lobby, 04.) At
    most the per-runtime number of lobbies per call, the rest at their next Start or accept
    (rule 4). Every row of a game with a child was picked by `userId`, so every row can be
    attributed and no lobby is skipped for Q3's sake. Games already `active` carry on, as after a
@@ -1107,8 +1144,8 @@ creation on. These rules hold whatever the setting (§9.1). Rules (MUST unless s
    `kind: "child"`.
 8. **No free text to or from a child (MUST), except display names.** A child sets no text another
    person reads: the adult picks the display name; there is no chat, no feedback (§9.10), no
-   uploaded word list; and a child plays only game types that declare `freeText: false`, which
-   `pnpm games:verify` checks where it can (02 §7.2), so what a child plays is the game's own
+   uploaded word list; and a child plays only game types that can seat a child, whose
+   `freeText: false` declaration `pnpm games:verify` checks where it can (02 §7.2), so what a child plays is the game's own
    vocabulary (in the word game, dictionary words, filtered by the removals list, words §9). The
    one free text that reaches a child is the display names of the people its adult allowed,
    checked by §5.1. Child profiles get **no messaging of any kind**; the quick-messages idea
@@ -1158,8 +1195,9 @@ summary of a child's game. That is not a guarantee that the adult learns nothing
 can make a pairing code, sign a device in as the child and see what the child sees, the child's own
 hidden information included, and act for the child. In a game where the adult, or someone they
 are with, holds another seat, that lets them read their child's hand. This is accepted
-(docs/security/findings.md F-28, 08 T40): a parent can always look over their child's shoulder, and
-every such device is listed and announced by email (§9.4).
+(docs/security/findings.md F-28, 08 T40): a parent can always look over their child's shoulder,
+every such device is listed in the adult's view, and each pairing is announced by email while the
+household notice cap allows (§9.4).
 
 ### 9.10 Notifications, email and feedback
 
@@ -1172,7 +1210,8 @@ every such device is listed and announced by email (§9.4).
 - **Email**: never to a child (there is no address) and never naming a child. In a game with a
   child, the turn-nudge and invitation emails to its other players name no player and carry no
   `describe` text (03 §7, §6.2); the emails of this section (the three step-up codes, the
-  redemption and deletion notices, and the inactive-profile warning if it is built) name no child.
+  redemption and deletion notices, counted under the household notice cap, and the
+  inactive-profile warning if it is built) name no child.
   No email is sent about a household link request (the requester tells the person).
 - **Feedback**: a child can't send feedback (`403 CHILD_NOT_ALLOWED`; Q20 records why): it is free
   text from a child to a person outside the household (the operator), it would keep a child's own
@@ -1185,7 +1224,8 @@ every such device is listed and announced by email (§9.4).
   pause; nothing is written on the child's row), and suspending the adult deletes their children's
   sessions and live pairing codes in the same batch (a complete revocation, §4). Unsuspending the
   adult lifts it. An admin may also suspend one child profile by id (its own `suspended_at`), which
-  stays until lifted by id, whatever happens to the adult.
+  stays until lifted by id, whatever happens to the adult. Both come with the admin suspend and
+  unsuspend routes (05 §Admin API, M3); until those exist nothing suspends an account.
 - **Deletion**: deleting a child profile runs 04 §Account deletion for it, game steps included
   (resign, cancel, leave: built for child profiles in A33, 10), with no step-up; deleting an adult
   deletes their children first, as with AI accounts (04 step 1). The child's seats in shared games

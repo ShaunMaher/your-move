@@ -222,6 +222,16 @@ dependent writes (its UPDATE already bumped the version), and guarding on `versi
 would let the loser's dependent writes through after the winner bumped it. A per-write token can
 only match the writer that set it.
 
+**The household guard** (child profiles, 06 §9.7 rule 4). An accept or a Start in a game with a
+child adds one predicate to statement 1's `WHERE`, beside the accept's block guard (A23-S-4): for
+every pair the transition's allowed() check judged allowed (06 §9.6), each `household_links` row
+and each `household_link_children` row that check read still exists (`EXISTS` by primary key), and
+no `blocks` row exists, in either direction, between the pair's members and their managing adults
+(`NOT EXISTS` over the ids the check read). The rows are known from step 1, so the predicate is a
+fixed conjunction of key lookups, at most a few per pair. An unlink, an untick or a block that
+commits first makes statement 1 match nothing, so the transition is stale (`409 STALE_GAME`) and
+the next try re-checks and writes the lobby effect (06 §9.7 rules 4–5).
+
 Belt and braces: `PRIMARY KEY(game_id, seq)` on `game_actions` makes a duplicate action a constraint error
 that aborts the whole batch/transaction.
 

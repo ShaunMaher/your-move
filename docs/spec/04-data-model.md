@@ -199,8 +199,10 @@ Written only by approving a household request; deleted by either adult, by a blo
 
 PK(child_id, other_user_id). A row exists only while a `household_links` row joins the child's
 managing adult with `other_user_id`: removing the link (by either adult, by a block, or with
-either account) deletes its rows in the same batch. Written only by the managing adult (an
-**adult** action with the step-up), deleted by them at any time.
+either account) deletes its rows in the same batch, and approving a link first deletes any rows
+left for the pair. Written only by the managing adult (an **adult** action with the step-up), each
+insert one statement guarded on the link row existing (`INSERT … SELECT … WHERE EXISTS`); deleted
+by them at any time, and a request without the step-up only ever deletes (06 §9.6).
 
 ### `household_requests` (06 §9.6)
 | Column | Type | Notes |
@@ -537,8 +539,9 @@ Framework-level (module-specific invariants live in each game doc):
    tokens, AI accounts, feedback, uploaded dictionaries, `past_opponents` rows, household links or
    requests, never owns a child profile, never holds a `game_players` row with `invite_email` set
    or `joined_via` `added`, `join_link` or `email_invite`, and is never in a game that has a typed
-   address, a join link, an AI seat or `ai_assistance = allowed`, or whose game type doesn't
-   declare `freeText: false` (02 §7.2). Every pair of a child and another human seated together was
+   address, a join link, an AI seat or `ai_assistance = allowed`, or whose game type couldn't
+   seat a child when the game was created (02 §7.2; a game already running when its type stops
+   qualifying finishes under its pinned rules version). Every pair of a child and another human seated together was
    allowed (06 §9.6) when the later of them was seated, accepted or started. A
    `household_link_children` row's child is managed by an adult linked with its `other_user_id`.
    These hold whatever `CHILD_PROFILES` says (06 §9.1).
