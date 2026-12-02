@@ -67,6 +67,17 @@ describe("the privacy page (08 §5)", () => {
     expect(screen.getByRole("link", { name: "Back" }).getAttribute("href")).toBe("/signin");
   });
 
+  it("has the For kids and grown-ups section only while child profiles are offered (alpha A33)", () => {
+    render(<Privacy back="/" config={CONFIG} />);
+    expect(screen.queryByRole("heading", { name: "For kids and grown-ups" })).toBeNull();
+    cleanup();
+    render(<Privacy back="/" config={{ ...CONFIG, childProfiles: { adultAge: 18 } }} />);
+    expect(screen.getByRole("heading", { name: "For kids and grown-ups" })).toBeDefined();
+    expect(text()).toContain(
+      "Family Games is for friends and family. Child profiles are for children whose parent or carer has an account here.",
+    );
+  });
+
   it("never markets the service to children", () => {
     render(<Privacy back="/" config={CONFIG} />);
     expect(text()).not.toMatch(/\bkids?\b|for children|family fun|all ages/iu);

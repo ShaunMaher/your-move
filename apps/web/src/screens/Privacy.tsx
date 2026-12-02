@@ -1,11 +1,14 @@
 /**
  * The privacy page (07 §1, 08 §5): what the instance keeps and who sees it, its minimum age and
  * that children play through a parent's or carer's account, the email provider's copies and the
- * operator's own retention statement (`PRIVACY_RETENTION`, 09 §1), and how to reach the operator.
+ * operator's own retention statement (`PRIVACY_RETENTION`, 09 §1), and how to reach the operator;
+ * with child profiles offered, the "For kids and grown-ups" section (06 §9.1, 08 §5; a LEGAL
+ * placeholder, alpha A33).
  * Anyone may read it, signed in or not. Every statement here must stay true of what is built:
  * Turnstile, for one, isn't mentioned until its widget ships (startup refuses its keys today).
  */
 import type { ClientConfig } from "../auth-api.js";
+import { kidsAndGrownUps } from "../household-consent.js";
 import { Link } from "../router.js";
 import { Page } from "./Page.js";
 
@@ -36,6 +39,16 @@ export function Privacy({ config, back }: PrivacyProps) {
           address.
         </p>
       </section>
+
+      {config.childProfiles === undefined ? null : (
+        // LEGAL: pending. A placeholder until the legal review of Q20 (10, A37).
+        <section className="stack" aria-labelledby="privacy-kids">
+          <h2 id="privacy-kids">For kids and grown-ups</h2>
+          {kidsAndGrownUps(appName).map((paragraph) => (
+            <p key={paragraph}>{paragraph}</p>
+          ))}
+        </section>
+      )}
 
       <section className="stack" aria-labelledby="privacy-keep">
         <h2 id="privacy-keep">What we keep</h2>
