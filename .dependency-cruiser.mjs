@@ -145,6 +145,14 @@ export default {
       to: { path: "^apps/node/src/db/sqlite[.]ts$" },
     },
     {
+      name: "production-not-to-node-test-harness",
+      comment:
+        "@your-move/node/test-harness (an in-process app on a migrated SQLite file) is for tests: the Node tests, their games-support helpers and tests/contract's route enumeration (alpha A32).",
+      severity: "error",
+      from: { pathNot: ["[.]test[.]ts$", "^tests/", "^apps/node/src/games-support[.]ts$"] },
+      to: { path: "^apps/node/src/test-harness[.]ts$" },
+    },
+    {
       name: "generated-only-from-apps",
       comment: "Only apps/worker, apps/node and apps/web import generated/ (11 §5).",
       severity: "error",

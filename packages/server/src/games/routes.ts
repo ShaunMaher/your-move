@@ -32,7 +32,7 @@ import {
 } from "@your-move/shared";
 import type { Context } from "hono";
 
-import { needsOnboarding } from "../accounts/onboarding.js";
+import { accountNeedsOnboarding } from "../accounts/children.js";
 import { checkLimits, type LimitName } from "../auth/limits.js";
 import { requireSession } from "../auth/require-session.js";
 import type { Subkeys } from "../crypto/subkeys.js";
@@ -45,6 +45,7 @@ import type {
 } from "../db/repositories.js";
 import { ApiError } from "../http/api-error.js";
 import { background, logBackgroundFailure } from "../http/background.js";
+import { honoPath } from "../http/hono-path.js";
 import type { AppEnv, Platform } from "../platform.js";
 import { sendAddedPushes, sendNewInvitationPushes, sendTransitionPushes } from "../push/notify.js";
 import { registerBlockRoutes } from "./block-routes.js";
@@ -120,11 +121,6 @@ export interface GameRouteOptions {
   readonly blockLobbies: number;
 }
 
-/** OpenAPI's `{id}` path parameters as Hono's `:id`, for middleware registration. */
-function honoPath(path: string): string {
-  return path.replace(/\{([a-zA-Z]+)\}/gu, ":$1");
-}
-
 /** The list cursor: the last listed game's `last_action_at` and id. */
 const LIST_CURSOR = /^([0-9]{1,16}):([0-9a-f-]{36})$/u;
 
@@ -179,10 +175,10 @@ export function registerGameRoutes(app: OpenAPIHono<AppEnv>, options: GameRouteO
 
   /**
    * The onboarding gate of 06 §5's gated endpoints: onboarding incomplete, or a re-prompt after a
-   * `MIN_AGE` rise (alpha A21).
+   * `MIN_AGE` rise (alpha A21); for a child profile, a pause derived from its adult (06 §9.5).
    */
-  const onboarded = (user: UserRecord): void => {
-    if (needsOnboarding(user, config.minAge)) throw ApiError.of("ONBOARDING_REQUIRED");
+  const onboarded = (c: Context<AppEnv>): void => {
+    if (accountNeedsOnboarding(c.get("session"), config)) throw ApiError.of("ONBOARDING_REQUIRED");
   };
 
   const limit = async (user: UserRecord, ...names: LimitName[]): Promise<void> => {
@@ -354,10 +350,10 @@ export function registerGameRoutes(app: OpenAPIHono<AppEnv>, options: GameRouteO
       at: number,
       pairs: readonly BlockPair[],
     ) => GameWriteSet | ModuleOutcome | Settled | Outstanding | Refusal,
-    options: { readonly gate?: (user: UserRecord) => void; readonly blocks?: boolean } = {},
+    options: { readonly gate?: (c: Context<AppEnv>) => void; readonly blocks?: boolean } = {},
   ) => {
     const user = userOf(c);
-    options.gate?.(user);
+    options.gate?.(c);
     await limit(user, "WRITES_USER_MINUTE");
     const { loaded, viewer } = await loadMember(gameId, user);
     const ctx = contextOf(loaded);
@@ -512,7 +508,7 @@ export function registerGameRoutes(app: OpenAPIHono<AppEnv>, options: GameRouteO
 
   app.openapi(createGameRoute, async (c) => {
     const user = userOf(c);
-    onboarded(user);
+    onboarded(c);
     await limit(user, "WRITES_USER_MINUTE");
     const body = c.req.valid("json");
     const created = await createGame(
@@ -588,7 +584,7 @@ export function registerGameRoutes(app: OpenAPIHono<AppEnv>, options: GameRouteO
 
   app.openapi(rematchRoute, async (c) => {
     const user = userOf(c);
-    onboarded(user);
+    onboarded(c);
     await limit(user, "WRITES_USER_MINUTE");
     const { id } = c.req.valid("param");
     // A finished game's members are exactly its players (04 §Membership): everyone else is `404`,
@@ -659,7 +655,7 @@ export function registerGameRoutes(app: OpenAPIHono<AppEnv>, options: GameRouteO
   app.openapi(addPlayerRoute, async (c) => {
     const user = userOf(c);
     // Gated like game creation (06 §5, alpha A19 review S-2).
-    onboarded(user);
+    onboarded(c);
     await limit(user, "WRITES_USER_MINUTE");
     const { id } = c.req.valid("param");
     const { userId } = c.req.valid("json");
@@ -673,14 +669,14 @@ export function registerGameRoutes(app: OpenAPIHono<AppEnv>, options: GameRouteO
 
   app.openapi(recentPlayersRoute, async (c) => {
     const user = userOf(c);
-    onboarded(user);
+    onboarded(c);
     const players = await repos.users.recentOpponents(user.id, RECENT_PLAYERS);
     return c.json({ players }, 200);
   });
 
   app.openapi(listGamesRoute, async (c) => {
     const user = userOf(c);
-    onboarded(user);
+    onboarded(c);
     const query = c.req.valid("query");
     const at = now();
     const after = parseListCursor(query.cursor);

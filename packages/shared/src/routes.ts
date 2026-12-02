@@ -72,6 +72,18 @@ export const ClientConfigSchema = z
         description:
           "The enabled game types, in installation order, for the signed-out landing page; the full catalog needs a session.",
       }),
+    childProfiles: z
+      .object({
+        adultAge: z.number().int().openapi({
+          description: "The age an account confirms before it manages child profiles (ADULT_AGE).",
+        }),
+      })
+      .strict()
+      .optional()
+      .openapi({
+        description:
+          "Present only while the instance offers child profiles and household links (CHILD_PROFILES, 06 §9).",
+      }),
   })
   .strict()
   .openapi("ClientConfig");

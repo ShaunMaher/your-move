@@ -3,6 +3,7 @@
  * the OpenAPI document and of `@your-move/api-client` (docs/spec/05-api.md §Versioning).
  */
 export {
+  ADULT_AGE_FLOOR,
   deleteMeRoute,
   SESSION_COOKIE_SCHEME,
   DeleteMeBodySchema,

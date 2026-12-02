@@ -15,17 +15,20 @@ import {
   type Me,
   otpRequestRoute,
   otpVerifyRoute,
+  PatchMeBodySchema,
   patchMeRoute,
   underAgeRoute,
-  UserSettingsSchema,
 } from "@your-move/shared";
 import type { Context } from "hono";
 import { z } from "zod";
 
+import { accountNeedsOnboarding, adultConfirmed } from "../accounts/children.js";
 import { validateDisplayName } from "../accounts/display-name.js";
 import { normaliseAddress } from "../accounts/email.js";
 import { ageConfirmed, needsOnboarding } from "../accounts/onboarding.js";
+import { readSettings } from "../accounts/settings.js";
 import { isLocalDev } from "../config/local-dev.js";
+import type { AppConfig } from "../config/parse.js";
 import { emailId, type Subkeys } from "../crypto/subkeys.js";
 import type { UserRecord, UserUpdate } from "../db/repositories.js";
 import type { EmailMessage } from "../email/sender.js";
@@ -71,6 +74,7 @@ type Code = Extract<
   | "UNAUTHENTICATED"
   | "SUSPENDED"
   | "ONBOARDING_REQUIRED"
+  | "CHILD_NOT_ALLOWED"
   | "WRONG_STATUS"
   | "RATE_LIMITED"
 >;
@@ -81,6 +85,7 @@ const MESSAGES: Readonly<Record<Code, string>> = {
   UNAUTHENTICATED: "Please sign in.",
   SUSPENDED: "This account is suspended.",
   ONBOARDING_REQUIRED: "Finish setting up your account first.",
+  CHILD_NOT_ALLOWED: "That isn't available on this profile.",
   WRONG_STATUS: "Your account is already set up.",
   RATE_LIMITED: "Too many requests. Please wait and try again.",
 };
@@ -94,42 +99,52 @@ function fail<S extends ErrorStatus, C extends Code>(
   return c.json(errorBody(c, code, MESSAGES[code], reason === undefined ? {} : { reason }), status);
 }
 
-/**
- * Stored settings: known keys only, each read on its own, so one unreadable value counts as unset
- * without taking the others with it (A6-P-12).
- */
-const storedSettings = z
-  .object({
-    whoCanAddMe: UserSettingsSchema.shape.whoCanAddMe.optional().catch(undefined),
-    emailNudges: UserSettingsSchema.shape.emailNudges.optional().catch(undefined),
-    theme: UserSettingsSchema.shape.theme.optional().catch(undefined),
-  })
-  .catch({});
+/** The account a `Me` describes: a user, and a child profile's managing adult (06 §9). */
+interface MeAccount {
+  readonly user: UserRecord;
+  readonly manager: UserRecord | null;
+  /** Whether the user manages a child profile (`managesChildren`, 06 §9.1). */
+  readonly managesChildren: boolean;
+}
 
-/** The `Me` view of a user (05 §Auth & account). */
-function toMe(user: UserRecord, adminEmails: readonly string[], minAge: number): Me {
-  let parsed: unknown = {};
-  try {
-    parsed = JSON.parse(user.settings);
-  } catch {
-    // Unreadable settings count as unset.
-  }
-  const settings = storedSettings.parse(parsed);
+/** Whether a `PATCH /api/v1/me` body sends nothing but `settings.theme` (06 §9.5). */
+function onlyTheme(body: z.infer<typeof PatchMeBodySchema>): boolean {
+  const { settings, ...others } = body;
+  return (
+    Object.keys(others).length === 0 && Object.keys(settings ?? {}).every((key) => key === "theme")
+  );
+}
+
+/** The `Me` view of an account (05 §Auth & account). */
+function toMe(account: MeAccount, config: AppConfig): Me {
+  const { user, manager } = account;
+  const settings = readSettings(user.settings);
+  const child = user.kind === "child";
+  // Again true for a user re-prompted after a MIN_AGE rise (06 §5); a child's is its adult's
+  // (06 §9.5).
+  const onboarding = accountNeedsOnboarding(account, config);
   return {
     id: user.id,
     kind: user.kind,
     email: user.email,
     displayName: user.displayName,
     settings: {
-      whoCanAddMe: settings.whoCanAddMe ?? "pastOpponents",
+      // A child profile's are fixed: everything is an invitation, and it has no address (04).
+      whoCanAddMe: child ? "nobody" : (settings.whoCanAddMe ?? "pastOpponents"),
       // Off unless turned on (03 §7).
-      emailNudges: settings.emailNudges ?? false,
+      emailNudges: child ? false : (settings.emailNudges ?? false),
       theme: settings.theme ?? "system",
     },
-    ageAttested: ageConfirmed(user, minAge),
-    // Again true for a user re-prompted after a MIN_AGE rise (06 §5).
-    needsOnboarding: needsOnboarding(user, minAge),
-    isAdmin: user.email !== null && adminEmails.includes(user.email),
+    // A child confirms no age (06 §9.3), so there is never one to ask for: no client shows a child
+    // the age step or the under-age exit (§9.5), paused or not.
+    ageAttested: child || ageConfirmed(user, config.minAge),
+    needsOnboarding: onboarding,
+    isAdmin: user.email !== null && config.adminEmails.includes(user.email),
+    ...(config.childProfiles === null
+      ? {}
+      : { adultAttested: !child && adultConfirmed(user, config.childProfiles.adultAge) }),
+    ...(child ? { adultName: manager?.displayName ?? null } : {}),
+    ...(account.managesChildren ? { managesChildren: true as const } : {}),
   };
 }
 
@@ -232,6 +247,17 @@ export function registerAuthRoutes(app: OpenAPIHono<AppEnv>, options: AuthRouteO
     return c.json({}, 202);
   });
 
+  /** The `Me` of an account (a sign-in's or a session's), freshly judged (`managesChildren` read now). */
+  const meOf = async (user: UserRecord, manager: UserRecord | null): Promise<Me> =>
+    toMe(
+      {
+        user,
+        manager,
+        managesChildren: user.kind === "human" && (await repos.users.managesChildren(user.id)),
+      },
+      config,
+    );
+
   app.openapi(otpVerifyRoute, async (c) => {
     const body = c.req.valid("json");
     const email = normaliseAddress(body.email);
@@ -279,8 +305,10 @@ export function registerAuthRoutes(app: OpenAPIHono<AppEnv>, options: AuthRouteO
     // Rotated on sign-in (06 §4): a session this browser presents is replaced, not left behind.
     const presented = readSessionCookie(c.req.header("Cookie"), localDev);
     if (presented !== null) {
-      const previous = await loadSession(repos, presented, context.now, () => undefined);
-      if (previous !== null) await repos.sessions.delete(previous.user.id, previous.session.id);
+      const previous = (await loadSession(repos, presented, context.now))?.active;
+      if (previous !== undefined) {
+        await repos.sessions.delete(previous.user.id, previous.session.id);
+      }
     }
     const token = await createSession(repos, user.id, context.now, c.req.header("User-Agent"));
     await repos.authEvents.record({
@@ -290,7 +318,8 @@ export function registerAuthRoutes(app: OpenAPIHono<AppEnv>, options: AuthRouteO
       createdAt: context.now,
     });
     c.header("Set-Cookie", sessionCookie(token, localDev));
-    const me = toMe(user, config.adminEmails, config.minAge);
+    // A sign-in is always a human's: a child signs in by pairing (06 §9.4).
+    const me = await meOf(user, null);
     return c.json({ user: me, needsOnboarding: me.needsOnboarding }, 200);
   });
 
@@ -317,15 +346,26 @@ export function registerAuthRoutes(app: OpenAPIHono<AppEnv>, options: AuthRouteO
     return c.body(null, 204);
   });
 
-  app.openapi(getMeRoute, (c) => {
+  app.openapi(getMeRoute, async (c) => {
     const active = c.get("session");
-    return c.json(toMe(active.user, config.adminEmails, config.minAge), 200);
+    return c.json(await meOf(active.user, active.manager), 200);
   });
 
   app.openapi(patchMeRoute, async (c) => {
     const active = c.get("session");
     const body = c.req.valid("json");
     let user = active.user;
+    // A child profile changes its theme and nothing else (06 §9.5); the strict schema has already
+    // refused unknown fields with 400.
+    if (user.kind === "child" && !onlyTheme(body)) return fail(c, 403, "CHILD_NOT_ALLOWED");
+    // The adult confirmation exists only while the operator offers child profiles (06 §9.1).
+    if (body.adultAttested !== undefined && config.childProfiles === null) {
+      // Exactly as the strict schema refuses any unknown field (06 §9.1, A32-P-8).
+      return c.json(
+        errorBody(c, "BAD_REQUEST", "Invalid request.", { issues: "json:unrecognized_keys" }),
+        400,
+      );
+    }
     const at = now();
     if (await writesLimited(user.id, at)) return fail(c, 429, "RATE_LIMITED");
     // Everything is checked before anything is written, so a refused request changes nothing.
@@ -350,6 +390,16 @@ export function registerAuthRoutes(app: OpenAPIHono<AppEnv>, options: AuthRouteO
     const done = after.displayName !== null && ageConfirmed(after, config.minAge);
     if (body.settings?.emailNudges === true && !done) {
       return fail(c, 403, "ONBOARDING_REQUIRED");
+    }
+    if (body.adultAttested === true && config.childProfiles !== null) {
+      // An onboarded human confirms it, as this request leaves onboarding (06 §9.2).
+      if (!done) return fail(c, 403, "ONBOARDING_REQUIRED");
+      const { adultAge } = config.childProfiles;
+      if (!adultConfirmed(user, adultAge)) {
+        // The time and the ADULT_AGE in force: a later rise asks again (06 §9.2).
+        set.adultAttestedAt = at;
+        set.adultAttestedAge = adultAge;
+      }
     }
     if (rename) {
       const [limit] = await checkLimits(repos, config, at, [
@@ -404,7 +454,7 @@ export function registerAuthRoutes(app: OpenAPIHono<AppEnv>, options: AuthRouteO
       await repos.users.setTheme(user.id, theme, now());
       user = (await repos.users.findById(user.id)) ?? user;
     }
-    return c.json(toMe(user, config.adminEmails, config.minAge), 200);
+    return c.json(await meOf(user, active.manager), 200);
   });
 
   /**

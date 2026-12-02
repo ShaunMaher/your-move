@@ -10,8 +10,10 @@
  * Only the core's repository implementations (`src/db/`) import this module; everything else uses
  * the repository interfaces (03 §4).
  */
+import { sql } from "drizzle-orm";
 import {
   type AnySQLiteColumn,
+  check,
   index,
   integer,
   primaryKey,
@@ -30,7 +32,8 @@ export const users = sqliteTable(
   "users",
   {
     id: text("id").primaryKey(),
-    kind: text("kind", { enum: ["human", "agent"] })
+    /** `child` is a child profile (06 §9), with `owner_user_id` its managing adult. */
+    kind: text("kind", { enum: ["human", "agent", "child"] })
       .notNull()
       .default("human"),
     ownerUserId: text("owner_user_id").references((): AnySQLiteColumn => users.id, {
@@ -46,6 +49,12 @@ export const users = sqliteTable(
     settings: text("settings").notNull().default("{}"),
     ageAttestedAt: integer("age_attested_at"),
     ageAttestedMinAge: integer("age_attested_min_age"),
+    /** When a human confirmed they are at least `ADULT_AGE`, and the value then (06 §9.2). */
+    adultAttestedAt: integer("adult_attested_at"),
+    adultAttestedAge: integer("adult_attested_age"),
+    /** A child profile's consent: when, and the server's `CHILD_CONSENT_VERSION` (06 §9.2). */
+    childConsentAt: integer("child_consent_at"),
+    childConsentVersion: text("child_consent_version"),
     onboardedAt: integer("onboarded_at"),
     deletionRequestedAt: integer("deletion_requested_at"),
     suspendedAt: integer("suspended_at"),
@@ -84,6 +93,8 @@ export const sessions = sqliteTable(
     lastSeenAt: integer("last_seen_at").notNull(),
     expiresAt: integer("expires_at").notNull(),
     userAgent: text("user_agent"),
+    /** End of the household step-up window (06 §9.2); never extended by use. */
+    householdStepUpUntil: integer("household_step_up_until"),
   },
   (table) => [index("sessions_user_id").on(table.userId)],
 );
@@ -324,6 +335,105 @@ export const pushSubscriptions = sqliteTable(
   (table) => [
     index("push_subscriptions_user_id").on(table.userId),
     index("push_subscriptions_session_id").on(table.sessionId),
+  ],
+);
+
+/**
+ * A child profile's one live pairing code (06 §9.4), stored only as its HMAC; a new code replaces
+ * the row.
+ */
+export const pairingCodes = sqliteTable(
+  "pairing_codes",
+  {
+    childId: text("child_id")
+      .primaryKey()
+      .references(() => users.id, { onDelete: "cascade" }),
+    codeHash: text("code_hash").notNull().unique(),
+    createdBy: text("created_by")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: integer("created_at").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (table) => [
+    index("pairing_codes_expires_at").on(table.expiresAt),
+    // The cascade from the adult who made it: the partial index can't serve it (A32-P-4).
+    index("pairing_codes_created_by").on(table.createdBy),
+  ],
+);
+
+/** A household link between two adults (06 §9.6): one row per pair, `user_a < user_b`. */
+export const householdLinks = sqliteTable(
+  "household_links",
+  {
+    userA: text("user_a")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    userB: text("user_b")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.userA, table.userB] }),
+    index("household_links_user_b").on(table.userB),
+    check("household_links_ordered", sql`${table.userA} < ${table.userB}`),
+  ],
+);
+
+/** A child its managing adult lets play through the link with `other_user_id` (06 §9.6). */
+export const householdLinkChildren = sqliteTable(
+  "household_link_children",
+  {
+    childId: text("child_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    otherUserId: text("other_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    createdAt: integer("created_at").notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.childId, table.otherUserId] }),
+    index("household_link_children_other_user_id").on(table.otherUserId),
+  ],
+);
+
+/**
+ * A household link request (06 §9.6), keyed by what was typed (`target_email_hash`) or picked
+ * (`target_user_id` with no hash), never by whom an address resolves to (Q3).
+ */
+export const householdRequests = sqliteTable(
+  "household_requests",
+  {
+    id: text("id").primaryKey(),
+    requesterId: text("requester_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    targetUserId: text("target_user_id").references(() => users.id, { onDelete: "set null" }),
+    /** The typed address's `emailId` (09 §1.1); NULL exactly for a pick. */
+    targetEmailHash: text("target_email_hash"),
+    /** The typed address, shown only to the requester while the request lives. */
+    inviteEmail: text("invite_email"),
+    delivery: text("delivery", { enum: ["normal", "inert"] })
+      .notNull()
+      .default("normal"),
+    createdAt: integer("created_at").notNull(),
+    expiresAt: integer("expires_at").notNull(),
+  },
+  (table) => [
+    uniqueIndex("household_requests_typed")
+      .on(table.requesterId, table.targetEmailHash)
+      .where(sql`${table.targetEmailHash} IS NOT NULL`),
+    uniqueIndex("household_requests_picked")
+      .on(table.requesterId, table.targetUserId)
+      .where(sql`${table.targetEmailHash} IS NULL`),
+    // Lookups and the cascade by requester alone: the partial unique indexes can't serve them,
+    // since SQLite uses a partial index only when the query implies its condition (A32-P-4).
+    index("household_requests_requester_id").on(table.requesterId),
+    index("household_requests_target_user_id").on(table.targetUserId),
+    index("household_requests_target_email_hash").on(table.targetEmailHash),
+    index("household_requests_expires_at").on(table.expiresAt),
   ],
 );
 

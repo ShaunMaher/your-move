@@ -1,4 +1,5 @@
 import { isGameType } from "@your-move/sdk";
+import { ADULT_AGE_FLOOR } from "@your-move/shared";
 import { z } from "zod";
 
 import { isSendableAddress, normaliseAddress, type NormalisedEmail } from "../accounts/email.js";
@@ -90,6 +91,11 @@ export interface AppConfig {
   /** `SOURCE_URL`: where this instance's source code lives, an absolute `https:` URL (09 §1). */
   readonly sourceUrl: string | null;
   readonly minAge: number;
+  /**
+   * Child profiles and household links (`CHILD_PROFILES`, 06 §9): null while off, the default;
+   * when on, the `ADULT_AGE` an account confirms before it manages child profiles (06 §9.2).
+   */
+  readonly childProfiles: { readonly adultAge: number } | null;
   readonly turnstile: { readonly siteKey: string; readonly secret: string } | null;
   /** `LIMIT_*` overrides, keyed by the name after the prefix, e.g. `DICT_TOTAL_BYTES`. */
   readonly limits: Readonly<Record<string, number>>;
@@ -179,6 +185,12 @@ function decodeBase64(value: string): Uint8Array | null {
 }
 
 /** Every variable the framework reads, as raw strings. Unknown variables are ignored. */
+/** The age an account confirms before it manages child profiles (09 §1): 18 by default. */
+const DEFAULT_ADULT_AGE = 18;
+
+/** `MIN_AGE` (09 §1): its default and its floor. */
+const MIN_AGE_FLOOR = 13;
+
 const envSchema = z.looseObject({
   APP_NAME: text.optional(),
   APP_SHORT_NAME: text.optional(),
@@ -221,8 +233,13 @@ const envSchema = z.looseObject({
     .optional(),
   MIN_AGE: z
     .string()
-    .regex(POSITIVE_INTEGER, { error: "must be a whole number of at least 13" })
+    .regex(POSITIVE_INTEGER, {
+      error: `must be a whole number of at least ${String(MIN_AGE_FLOOR)}`,
+    })
     .optional(),
+  CHILD_PROFILES: z.enum(["true", "false"], { error: "must be true or false" }).optional(),
+  // Read and checked only while CHILD_PROFILES is on (09 §1), so its rule is a cross-variable one.
+  ADULT_AGE: z.string().optional(),
   TURNSTILE_SITE_KEY: z.string().optional(),
   TURNSTILE_SECRET: z.string().optional(),
   ENABLED_GAMES: z.string().optional(),
@@ -356,9 +373,10 @@ function crossFieldIssues(raw: RawEnv, options: ParseConfigOptions): string[] {
     issues.push("TURNSTILE_SITE_KEY, TURNSTILE_SECRET: set both to enable Turnstile, or neither");
   }
 
-  if (raw.MIN_AGE !== undefined && Number(raw.MIN_AGE) < 13) {
-    issues.push("MIN_AGE: must be a whole number of at least 13");
+  if (minAgeOf(raw) < MIN_AGE_FLOOR) {
+    issues.push(`MIN_AGE: must be a whole number of at least ${String(MIN_AGE_FLOOR)}`);
   }
+  issues.push(...adultAgeIssues(raw));
 
   const installed = new Set(options.installedGames.map((game) => game.type));
   for (const type of list(raw.ENABLED_GAMES) ?? []) {
@@ -407,6 +425,30 @@ function crossFieldIssues(raw: RawEnv, options: ParseConfigOptions): string[] {
 
   issues.push(...emailBudgetIssues(raw));
   return [...new Set(issues)];
+}
+
+/** `MIN_AGE` as configured, or its default. */
+function minAgeOf(raw: RawEnv): number {
+  return raw.MIN_AGE === undefined ? MIN_AGE_FLOOR : Number(raw.MIN_AGE);
+}
+
+/** `ADULT_AGE` as configured, or its default. */
+function adultAgeOf(raw: RawEnv): number {
+  return raw.ADULT_AGE === undefined ? DEFAULT_ADULT_AGE : Number(raw.ADULT_AGE);
+}
+
+/**
+ * `ADULT_AGE` (09 §1): read and checked only while `CHILD_PROFILES` is on, so an instance that
+ * never turns child profiles on is never refused for it. A whole number, at least
+ * `ADULT_AGE_FLOOR` and at least `MIN_AGE`; the default counts too, so raising `MIN_AGE` above it
+ * needs `ADULT_AGE` set.
+ */
+function adultAgeIssues(raw: RawEnv): string[] {
+  if (raw.CHILD_PROFILES !== "true") return [];
+  const rule = `ADULT_AGE: must be a whole number of at least ${String(ADULT_AGE_FLOOR)} and at least MIN_AGE`;
+  if (raw.ADULT_AGE !== undefined && !POSITIVE_INTEGER.test(raw.ADULT_AGE)) return [rule];
+  const adultAge = adultAgeOf(raw);
+  return adultAge < ADULT_AGE_FLOOR || adultAge < minAgeOf(raw) ? [rule] : [];
 }
 
 /**
@@ -513,7 +555,8 @@ function toConfig(raw: RawEnv, options: ParseConfigOptions): AppConfig {
     operatorContact: raw.OPERATOR_CONTACT,
     privacyRetention: raw.PRIVACY_RETENTION ?? null,
     sourceUrl: raw.SOURCE_URL === undefined ? null : new URL(raw.SOURCE_URL).href,
-    minAge: raw.MIN_AGE === undefined ? 13 : Number(raw.MIN_AGE),
+    minAge: minAgeOf(raw),
+    childProfiles: raw.CHILD_PROFILES === "true" ? { adultAge: adultAgeOf(raw) } : null,
     turnstile:
       raw.TURNSTILE_SITE_KEY !== undefined && raw.TURNSTILE_SECRET !== undefined
         ? { siteKey: raw.TURNSTILE_SITE_KEY, secret: raw.TURNSTILE_SECRET }

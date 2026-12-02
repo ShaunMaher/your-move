@@ -12,3 +12,4 @@ export { createSession } from "../auth/session.js";
 export { unsubscribeToken } from "../email/unsubscribe-token.js";
 export { decryptPushMessage, testClientKeys, type TestClientKeys } from "../push/decrypt.js";
 export * as schema from "./schema.js";
+export { childInvariantViolations } from "./child-invariants.js";

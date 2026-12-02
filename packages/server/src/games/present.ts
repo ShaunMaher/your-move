@@ -6,6 +6,7 @@
  */
 import type { GameEnvelope, ListSummary, ResourceMeta, Text } from "@your-move/sdk";
 
+import { shownKind } from "../accounts/children.js";
 import type {
   GamePlayerRecord,
   GameRecord,
@@ -146,7 +147,8 @@ function playerOf(row: ShownRow, input: PlayersInput, creatorView: boolean): Env
     seat: row.seat,
     userId: joined ? row.userId : null,
     displayName: joined ? (user?.displayName ?? null) : null,
-    kind: user?.kind ?? "human",
+    // A child profile shows as a person, with no marker (06 §9.7 rule 7).
+    kind: shownKind(user?.kind ?? "human"),
     ...(invitedAs === undefined ? {} : { invitedAs }),
     state: row.state,
     ...(row.outReason === null ? {} : { outReason: row.outReason }),

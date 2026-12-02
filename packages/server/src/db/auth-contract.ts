@@ -398,7 +398,8 @@ export function authRepositoryContract(target: () => AuthTarget): void {
       };
       await repos().sessions.create(session);
       const found = await repos().sessions.findByTokenHash(session.tokenHash);
-      expect(found?.session).toEqual(session);
+      // A new session has no household step-up window (06 §9.2).
+      expect(found?.session).toEqual({ ...session, householdStepUpUntil: null });
       expect(found?.user.id).toBe(user.id);
       await repos().sessions.touch(session.id, T0 + 5, T0 + 10);
       expect((await repos().sessions.findByTokenHash(session.tokenHash))?.session).toMatchObject({

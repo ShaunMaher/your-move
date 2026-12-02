@@ -70,7 +70,10 @@ export const listBlocksRoute = createRoute({
       description: "Your blocks.",
       content: { "application/json": { schema: BlockListSchema } },
     },
-    ...errors({ ...COMMON_ERRORS, 403: "`SUSPENDED`." }),
+    ...errors({
+      ...COMMON_ERRORS,
+      403: "`SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
+    }),
   },
 });
 
@@ -91,7 +94,7 @@ export const createBlockRoute = createRoute({
     204: { description: "Blocked." },
     ...errors({
       ...COMMON_ERRORS,
-      403: "`BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`.",
+      403: "`BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
       404: "No one you can block by that id (`NOT_FOUND`): no shared game or past game, yourself, or an AI account.",
       413: "Body over 16 kB (`TOO_LARGE`).",
       415: "A body that isn't `application/json` (`UNSUPPORTED_MEDIA_TYPE`).",
@@ -115,7 +118,7 @@ export const deleteBlockRoute = createRoute({
     204: { description: "Unblocked." },
     ...errors({
       ...COMMON_ERRORS,
-      403: "`BAD_ORIGIN`, `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5) or `SUSPENDED`.",
+      403: "`BAD_ORIGIN`, `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5) or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
       404: "You haven't blocked that person (`NOT_FOUND`).",
       429: "Too many writes (`RATE_LIMITED`).",
     }),

@@ -5,6 +5,7 @@
  */
 import type { GameEnvelope } from "@your-move/sdk";
 
+import { shownKind } from "../accounts/children.js";
 import { toBase64Url } from "../base64.js";
 import type {
   GamePlayerRecord,
@@ -86,7 +87,7 @@ export function previewOf(input: {
     creatorName: creator === undefined ? null : (userOf(creator)?.displayName ?? null),
     players: joined.map((row) => ({
       displayName: userOf(row)?.displayName ?? null,
-      kind: userOf(row)?.kind ?? "human",
+      kind: shownKind(userOf(row)?.kind ?? "human"),
     })),
     openSeats: openSeats(game, players),
     expiresAt: link.expiresAt,

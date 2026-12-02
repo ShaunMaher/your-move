@@ -17,6 +17,7 @@ const MESSAGES: Partial<Record<ErrorCode, string>> = {
   UNKNOWN_GAME: "That game isn't available.",
   NOT_ALLOWED: "You can't do that in this game.",
   ONBOARDING_REQUIRED: "Finish setting up your account first.",
+  CHILD_NOT_ALLOWED: "That isn't available on this profile.",
   NOT_FOUND: "Not found.",
   STALE_GAME: "The game has changed. Refresh and try again.",
   GAME_NOT_ACTIVE: "This game isn't in progress.",
