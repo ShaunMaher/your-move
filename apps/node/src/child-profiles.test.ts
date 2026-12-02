@@ -6,7 +6,7 @@
  * child here is seeded through the repositories, with its session. The Child column itself is
  * walked route by route in tests/contract (child-routes.test.ts).
  */
-import { normaliseAddress, toBase64Url } from "@your-move/server";
+import { type Env, normaliseAddress, toBase64Url } from "@your-move/server";
 import { createSession, testClientKeys } from "@your-move/server/testing";
 import { afterEach, describe, expect, it } from "vitest";
 
@@ -122,6 +122,9 @@ describe("with CHILD_PROFILES off (the default, 06 §9.1)", () => {
     const adult = await signUp(h, "Sam");
     const refused = await patchMe(adult, { adultAttested: true });
     expect([refused.status, codeOf(refused.body)]).toEqual([400, "BAD_REQUEST"]);
+    // As for any unknown field (A32-P-8): the same answer.
+    const unknown = await patchMe(adult, { somethingElse: true });
+    expect(refused.body).toEqual(unknown.body);
     expect(h.query("SELECT adult_attested_at FROM users WHERE id = ?", adult.id)).toEqual([
       { adult_attested_at: null },
     ]);
@@ -164,6 +167,28 @@ describe("with CHILD_PROFILES off (the default, 06 §9.1)", () => {
     expect(me.body).toMatchObject({ kind: "human", managesChildren: true });
     expect(me.body).not.toHaveProperty("adultAttested");
   });
+});
+
+describe("a refused request isn't use of the session (06 §9.1, A32-P-3, A32-S-1)", () => {
+  it.each<[string, Env, AdultState, number]>([
+    ["the setting is off", PROD_ENV, {}, 401],
+    ["its adult is suspended", ON, { suspendedAt: T0 }, 403],
+    ["nothing stops it", ON, {}, 200],
+  ])(
+    "a child's session moves on only when it is let through: %s",
+    async (_when, env, state, status) => {
+      h = createHarness(env);
+      const leo = await seedChild(await seedAdult(state));
+      // Long past the hourly refresh.
+      h.advance(DAY);
+      const response = await get(leo, "/api/v1/me");
+      expect(response.status).toBe(status);
+      await h.drain();
+      expect(h.query("SELECT last_seen_at FROM sessions WHERE user_id = ?", leo.id)).toEqual([
+        { last_seen_at: status === 200 ? T0 + DAY : T0 },
+      ]);
+    },
+  );
 });
 
 describe("the adult confirmation (06 §9.2)", () => {
@@ -327,7 +352,8 @@ describe("a child paused or suspended with its adult (06 §9.5, §9.11)", () => 
     const paused = what !== "the adult is onboarded and adult-confirmed";
     const me = await get(leo, "/api/v1/me");
     expect(me.status, JSON.stringify(me.body)).toBe(200);
-    expect(me.body).toMatchObject({ needsOnboarding: paused, ageAttested: !paused });
+    // Paused or not, a child has no age to confirm (05 `GET /api/v1/me`, review A32-P-1).
+    expect(me.body).toMatchObject({ needsOnboarding: paused, ageAttested: true });
     // A gated endpoint (06 §5): accepting an invitation. The gate comes before the game is looked
     // up, so an unpaused child gets the 404 of a game it isn't in.
     const accept = await call(h, leo, "POST", `/api/v1/games/${crypto.randomUUID()}/accept`, {

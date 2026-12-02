@@ -34,6 +34,7 @@ CREATE TABLE `household_requests` (
 --> statement-breakpoint
 CREATE UNIQUE INDEX `household_requests_typed` ON `household_requests` (`requester_id`,`target_email_hash`) WHERE "household_requests"."target_email_hash" IS NOT NULL;--> statement-breakpoint
 CREATE UNIQUE INDEX `household_requests_picked` ON `household_requests` (`requester_id`,`target_user_id`) WHERE "household_requests"."target_email_hash" IS NULL;--> statement-breakpoint
+CREATE INDEX `household_requests_requester_id` ON `household_requests` (`requester_id`);--> statement-breakpoint
 CREATE INDEX `household_requests_target_user_id` ON `household_requests` (`target_user_id`);--> statement-breakpoint
 CREATE INDEX `household_requests_target_email_hash` ON `household_requests` (`target_email_hash`);--> statement-breakpoint
 CREATE INDEX `household_requests_expires_at` ON `household_requests` (`expires_at`);--> statement-breakpoint
@@ -49,6 +50,7 @@ CREATE TABLE `pairing_codes` (
 --> statement-breakpoint
 CREATE UNIQUE INDEX `pairing_codes_code_hash_unique` ON `pairing_codes` (`code_hash`);--> statement-breakpoint
 CREATE INDEX `pairing_codes_expires_at` ON `pairing_codes` (`expires_at`);--> statement-breakpoint
+CREATE INDEX `pairing_codes_created_by` ON `pairing_codes` (`created_by`);--> statement-breakpoint
 ALTER TABLE `sessions` ADD `household_step_up_until` integer;--> statement-breakpoint
 ALTER TABLE `users` ADD `adult_attested_at` integer;--> statement-breakpoint
 ALTER TABLE `users` ADD `adult_attested_age` integer;--> statement-breakpoint

@@ -112,7 +112,10 @@ export const catalogRoute = createRoute({
     "Enabled game types only (`ENABLED_GAMES`). The module catalog sees the enabled built-in dictionaries; it never contains word-list contents, hashes or sizes.",
   responses: {
     200: { description: "The catalog.", content: json(CatalogSchema) },
-    ...errors({ ...COMMON_ERRORS, 403: "`SUSPENDED`." }),
+    ...errors({
+      ...COMMON_ERRORS,
+      403: "`SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
+    }),
   },
 });
 
@@ -233,7 +236,7 @@ export const createGameRoute = createRoute({
     ...errors({
       ...COMMON_ERRORS,
       400: "`UNKNOWN_GAME`, `INVALID_OPTIONS` (`detail: { code, detail? }` with the module's code), `INVALID_SEAT_COUNT`, `INVALID_TIMEOUT`, `INVALID_INVITEES`, `CANNOT_PLAY_SELF` or `BAD_REQUEST`.",
-      403: "`BAD_ORIGIN`, `ONBOARDING_REQUIRED` or `SUSPENDED`.",
+      403: "`BAD_ORIGIN`, `ONBOARDING_REQUIRED` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
       409: "`INVALID_SEATS` (the module's `validateStart`, `detail: { code, detail? }`) or `TOO_MANY_GAMES`.",
       429: "Too many games, email invitees or join links (`RATE_LIMITED`); nothing is created.",
     }),
@@ -262,7 +265,7 @@ export const rematchRoute = createRoute({
     ...errors({
       ...COMMON_ERRORS,
       400: "As `POST /api/v1/games`: `UNKNOWN_GAME`, `INVALID_OPTIONS` (the stored options no longer resolve; `detail: { code, detail? }` with the module's code), `INVALID_SEAT_COUNT`, `INVALID_INVITEES` (another player can't be picked) or `BAD_REQUEST`.",
-      403: "`BAD_ORIGIN`, `ONBOARDING_REQUIRED` or `SUSPENDED`.",
+      403: "`BAD_ORIGIN`, `ONBOARDING_REQUIRED` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
       404: "No such game, you weren't a player of it, or you're no longer a member of its rematch (`NOT_FOUND`).",
       409: "`WRONG_STATUS` (the game isn't `finished`, or the rematch's lobby ended meanwhile), `REMATCH_UNAVAILABLE` (too few players left for the game), `STALE_GAME` (accepting or creating it kept losing races; try again), `INVALID_SEATS` (`detail: { code, detail? }`), `TOO_MANY_GAMES` or `GAME_UNAVAILABLE`.",
       429: "Too many games or game writes (`RATE_LIMITED`); nothing is created.",
@@ -296,7 +299,7 @@ export const addPlayerRoute = createRoute({
     204: { description: "Answered: added, already added, or a silent no-op." },
     ...errors({
       ...COMMON_ERRORS,
-      403: "`BAD_ORIGIN`, `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5) or `SUSPENDED`.",
+      403: "`BAD_ORIGIN`, `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5) or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
       404: "No such game, you're not its creator, it isn't `finished`, or that player didn't join it through a link and act in it (`NOT_FOUND`, the same in every case).",
       429: "Too many game writes (`RATE_LIMITED`).",
     }),
@@ -359,7 +362,10 @@ export const listGamesRoute = createRoute({
   },
   responses: {
     200: { description: "Your games.", content: json(GameListSchema) },
-    ...errors({ ...COMMON_ERRORS, 403: "`ONBOARDING_REQUIRED` or `SUSPENDED`." }),
+    ...errors({
+      ...COMMON_ERRORS,
+      403: "`ONBOARDING_REQUIRED` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
+    }),
   },
 });
 
@@ -367,7 +373,7 @@ export const listGamesRoute = createRoute({
 
 const MEMBER_ERRORS = {
   ...COMMON_ERRORS,
-  403: "`SUSPENDED`.",
+  403: "`SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
   404: "No such game, or you're not a member of it (`NOT_FOUND`).",
 } as const;
 
@@ -448,7 +454,7 @@ export const ActionResultSchema = z
 
 const PLAY_ERRORS = {
   ...MEMBER_ERRORS,
-  403: "`BAD_ORIGIN` or `SUSPENDED`.",
+  403: "`BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
   429: "Too many requests (`RATE_LIMITED`).",
 } as const;
 
@@ -548,7 +554,7 @@ export const startGameRoute = transitionRoute({
   description:
     "Creator only, with at least the minimum number of seats joined. Unfilled seats are dropped.",
   errors: {
-    403: "`NOT_ALLOWED` (not the creator), `BAD_ORIGIN` or `SUSPENDED`.",
+    403: "`NOT_ALLOWED` (not the creator), `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
     409: "`STALE_GAME`, `WRONG_STATUS`, `NOT_ENOUGH_PLAYERS`, `INVALID_SEATS` (`detail: { code, detail? }`) or `GAME_UNAVAILABLE` (this build no longer has the game's engine).",
   },
 });
@@ -561,7 +567,7 @@ export const acceptInvitationRoute = transitionRoute({
   description:
     "The holder of an invitation, in the lobby. The game starts by itself once every seat is joined.",
   errors: {
-    403: "`ONBOARDING_REQUIRED`, `BAD_ORIGIN` or `SUSPENDED`.",
+    403: "`ONBOARDING_REQUIRED`, `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
     409: "`STALE_GAME`, `WRONG_STATUS` or `GAME_UNAVAILABLE` (this build no longer has the game's engine).",
   },
 });
@@ -577,7 +583,7 @@ export const declineGameRoute = transitionRoute({
     "An invited or joined player other than the creator, in the lobby (`204`: you are no longer a member); or any playing seat before its first action (`200`). Never a loss: too few players left ends the game `declined` with no ranking.",
   mayLeave: true,
   errors: {
-    403: "`NOT_ALLOWED` (the creator in the lobby: cancel instead), `BAD_ORIGIN` or `SUSPENDED`.",
+    403: "`NOT_ALLOWED` (the creator in the lobby: cancel instead), `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
     409: "`STALE_GAME`, `ALREADY_ACTED`, `WRONG_STATUS` or `GAME_UNAVAILABLE` (this build no longer has the game's engine).",
   },
 });
@@ -589,7 +595,7 @@ export const resignGameRoute = transitionRoute({
   summary: "Resign",
   description: "Any playing seat of an active game. A resignation is a loss.",
   errors: {
-    403: "`BAD_ORIGIN` or `SUSPENDED`.",
+    403: "`BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
     409: "`STALE_GAME`, `WRONG_STATUS` or `GAME_UNAVAILABLE` (this build no longer has the game's engine).",
   },
 });
@@ -601,7 +607,7 @@ export const cancelGameRoute = transitionRoute({
   summary: "Cancel a game in the lobby",
   description: "Creator only, in the lobby.",
   errors: {
-    403: "`NOT_ALLOWED` (not the creator), `BAD_ORIGIN` or `SUSPENDED`.",
+    403: "`NOT_ALLOWED` (not the creator), `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
     409: "`STALE_GAME`, `WRONG_STATUS` or `GAME_UNAVAILABLE` (this build no longer has the game's engine).",
   },
 });
@@ -625,7 +631,7 @@ export const markSeenRoute = createRoute({
     204: { description: "Marked." },
     ...errors({
       ...MEMBER_ERRORS,
-      403: "`BAD_ORIGIN` or `SUSPENDED`.",
+      403: "`BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
       429: "Too many game writes (`RATE_LIMITED`).",
     }),
   },
@@ -662,7 +668,10 @@ export const recentPlayersRoute = createRoute({
     "People you've finished a game with, both having acted (04 `past_opponents`), newest first, at most 50, across all game types; never anyone with a block between you either way (06 §6.9).",
   responses: {
     200: { description: "Your past opponents.", content: json(RecentPlayersSchema) },
-    ...errors({ ...COMMON_ERRORS, 403: "`ONBOARDING_REQUIRED` or `SUSPENDED`." }),
+    ...errors({
+      ...COMMON_ERRORS,
+      403: "`ONBOARDING_REQUIRED` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
+    }),
   },
 });
 
@@ -693,7 +702,7 @@ export const removeSeatRoute = createRoute({
     200: { description: "The game after the removal.", content: json(GameWithViewSchema) },
     ...errors({
       ...MEMBER_ERRORS,
-      403: "`NOT_ALLOWED` (not the creator), `BAD_ORIGIN` or `SUSPENDED`.",
+      403: "`NOT_ALLOWED` (not the creator), `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
       404: "No such game, you're not a member of it, or no such seat to remove in it (`NOT_FOUND`).",
       409: "`STALE_GAME`, `WRONG_STATUS` or `GAME_UNAVAILABLE` (this build no longer has the game's engine).",
       429: "Too many game writes (`RATE_LIMITED`).",
@@ -730,7 +739,7 @@ export const createJoinLinkRoute = createRoute({
     200: { description: "The new link.", content: json(JoinLinkSchema) },
     ...errors({
       ...MEMBER_ERRORS,
-      403: "`NOT_ALLOWED` (not the creator), `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5), `BAD_ORIGIN` or `SUSPENDED`.",
+      403: "`NOT_ALLOWED` (not the creator), `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5), `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
       409: "`WRONG_STATUS` (the lobby has ended).",
       429: "Too many join links today (`RATE_LIMITED`).",
     }),
@@ -752,7 +761,7 @@ export const revokeJoinLinkRoute = createRoute({
     204: { description: "Revoked." },
     ...errors({
       ...MEMBER_ERRORS,
-      403: "`NOT_ALLOWED` (not the creator), `BAD_ORIGIN` or `SUSPENDED`.",
+      403: "`NOT_ALLOWED` (not the creator), `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
       429: "Too many game writes (`RATE_LIMITED`).",
     }),
   },
@@ -813,7 +822,7 @@ export const JoinPreviewSchema = z
 const JOIN_ERRORS = {
   ...COMMON_ERRORS,
   400: "Invalid request (`BAD_REQUEST`), a cookie and a bearer token together, or no client address on a proxied deployment.",
-  403: "`ONBOARDING_REQUIRED`, `BAD_ORIGIN` or `SUSPENDED`.",
+  403: "`ONBOARDING_REQUIRED`, `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
   404: JOIN_404,
   429: "Too many join-link lookups and joins from you or your network (`RATE_LIMITED`).",
 } as const;

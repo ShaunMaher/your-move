@@ -69,10 +69,14 @@ const CHILD_ROUTES: ReadonlySet<string> = new Set(
 );
 
 /**
- * Whether a child profile's session may call the route this request matched: the first route
- * registered for its method, which is the API route itself (middleware is registered for every
- * method, and a runtime's own routes come after the core's). Anything else, an unknown method on a
- * known path included, is refused.
+ * Whether a child profile's session may call the route this request matched: the first match
+ * registered for the request's exact method. Middleware registered for every method (`ALL`) is
+ * passed over; the games routes register their session middleware per method on exactly their
+ * own paths, so that entry has the API route's key either way. A per-method middleware on a wider
+ * pattern would change the key and refuse the child (deny by default), and the route walk in
+ * tests/contract would show it. A runtime's own routes come after the core's. Anything else is
+ * refused: an unknown method on a known path, and `HEAD` (Hono answers it as `GET`, but the
+ * method stays `HEAD`).
  */
 export function childMayCall(c: Context): boolean {
   const route = matchedRoutes(c).find((candidate) => candidate.method === c.req.method);

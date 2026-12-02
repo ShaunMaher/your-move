@@ -119,7 +119,9 @@ mostly painless.
   `__Host-sid=<token>; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=34560000` (400 days, the
   browser maximum).
 - Sliding expiry: session valid for **180 days since last use**; `last_seen_at` refreshed at most
-  once per hour per session to limit writes. Absolute cap 400 days, then re-verify.
+  once per hour per session to limit writes, and only by a request the session gate lets through:
+  a request refused as suspended, or a child's while `CHILD_PROFILES` is off (§9.1), isn't use
+  (alpha A32 review S-1). Absolute cap 400 days, then re-verify.
 - Session tokens are rotated on sign-in only (no privilege changes exist that would need rotation).
 - Logout deletes the session row and clears the cookie; logout-all deletes all rows for the user
   and, when asked (`revokeTokens`, offered and pre-checked in the app), also revokes every API token
@@ -735,10 +737,11 @@ a younger sibling's child profile. A later item (10 §Later), not designed here.
   for a child, and no push goes to a child's subscriptions.
 - **Turned off after child profiles exist**, the profiles, links and games stay in the database
   untouched. A child profile's session counts as no session (`401`; the session row and its cookie
-  are kept, not cleared, so the device is still paired when the setting is back), so a child's
-  seat takes no action and its games wait at its turn as for a suspended player (turn timeouts,
-  once built, apply, 02 §4); the other players can leave or resign as always. A managing adult
-  (`GET /api/v1/me` then says `managesChildren: true`) keeps a reduced Settings › Household
+  are kept, not cleared, so the device is still paired when the setting is back, and the refused
+  requests don't refresh it, §4), so a child's seat takes no action and its games wait at its
+  turn as for a suspended player (turn timeouts, once built, apply, 02 §4); the other players can
+  leave or resign as always. A managing adult (`GET /api/v1/me` then says
+  `managesChildren: true`) keeps a reduced Settings › Household
   (07 §1) and its routes, which answer as with the setting on: the list of their children
   (`GET /api/v1/household/children`), a child's games and taking the child out of one
   (`GET …/children/:id/games`, `POST …/children/:id/games/:gameId/leave`), a child's devices and

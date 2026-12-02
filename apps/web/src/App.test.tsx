@@ -422,6 +422,26 @@ describe("onboarding", () => {
     expect(calls.some((call) => call.path === "/api/v1/auth/logout")).toBe(true);
   });
 
+  it("never asks a paused child its age: it sees whom to ask instead (06 §9.5, A32-P-1)", async () => {
+    const child = {
+      ...ME,
+      kind: "child" as const,
+      email: null,
+      displayName: "Leo",
+      ageAttested: true,
+      needsOnboarding: true,
+      adultName: "Sam",
+    };
+    const { api } = fakeApi({ ...signedIn(child) });
+    render(<App api={api} />);
+    expect(await screen.findByText("Ask Sam to open Family Games.")).toBeDefined();
+    expect(screen.queryByText("I'm under 13")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Welcome to Family Games" })).toBeNull();
+    await waitFor(() => {
+      expect(window.location.pathname).toBe("/welcome");
+    });
+  });
+
   it('"I\'m under 13" asks for a child profile where the instance offers them (06 §9.1)', async () => {
     await toWelcome(json(ME), {
       "GET /api/v1/config": json({ ...CONFIG, childProfiles: { adultAge: 18 } }),

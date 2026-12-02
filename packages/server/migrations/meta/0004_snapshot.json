@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "bcef8a2f-7dd0-427a-9c38-d3fce0c67813",
+  "id": "ef33cc4d-968f-4ad4-b89f-8e0994ee00a8",
   "prevId": "e482366d-e61b-4712-b0e7-b427d82eb862",
   "tables": {
     "admin_audit": {
@@ -1489,6 +1489,13 @@
           "isUnique": true,
           "where": "\"household_requests\".\"target_email_hash\" IS NULL"
         },
+        "household_requests_requester_id": {
+          "name": "household_requests_requester_id",
+          "columns": [
+            "requester_id"
+          ],
+          "isUnique": false
+        },
         "household_requests_target_user_id": {
           "name": "household_requests_target_user_id",
           "columns": [
@@ -1839,6 +1846,13 @@
           "name": "pairing_codes_expires_at",
           "columns": [
             "expires_at"
+          ],
+          "isUnique": false
+        },
+        "pairing_codes_created_by": {
+          "name": "pairing_codes_created_by",
+          "columns": [
+            "created_by"
           ],
           "isUnique": false
         }

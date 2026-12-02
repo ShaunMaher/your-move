@@ -14,6 +14,7 @@ import {
   rememberReturnPath,
 } from "./return-path.js";
 import { navigate, usePath } from "./router.js";
+import { ChildPaused } from "./screens/ChildPaused.js";
 import { Feedback } from "./screens/Feedback.js";
 import { Game } from "./screens/Game.js";
 import { Home } from "./screens/Home.js";
@@ -301,6 +302,9 @@ export function App({ api }: AppProps) {
       ) : (
         <SignIn api={api} appName={boot.config.appName} onSignedIn={signedInHere} />
       );
+  } else if (place === "/welcome" && me.kind === "child") {
+    // A child is never asked its age or offered the under-age exit (06 §9.5).
+    screen = <ChildPaused appName={boot.config.appName} adultName={me.adultName ?? null} />;
   } else if (place === "/welcome") {
     screen = (
       <Welcome
