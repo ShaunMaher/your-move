@@ -42,6 +42,7 @@ import {
 import { ApiError } from "../http/api-error.js";
 import { background } from "../http/background.js";
 import { errorBody } from "../http/error-log.js";
+import { honoPath } from "../http/hono-path.js";
 import type { AppEnv, Platform } from "../platform.js";
 import type { AccountDeletion } from "./deletion.js";
 import { type Gate, passGate, strictest } from "./gates.js";
@@ -77,7 +78,7 @@ function childView(record: ChildRecord): Child {
 
 /** The paths of this module's household routes, as Hono matches them. */
 const CHILDREN_PATH = listChildrenRoute.path;
-const CHILD_PATH = updateChildRoute.path.replace("{id}", ":id");
+const CHILD_PATH = honoPath(updateChildRoute.path);
 
 export function registerHouseholdRoutes(
   app: OpenAPIHono<AppEnv>,
