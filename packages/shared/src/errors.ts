@@ -51,6 +51,14 @@ export const ERROR_STATUS = {
   RATE_LIMITED: 429,
   INTERNAL: 500,
   UPLOADS_FULL: 503,
+  // Child profiles (alpha A30, 06 §9); reserved now, used from A32 on.
+  CHILD_RESTRICTED: 400,
+  CHILD_NOT_ALLOWED: 403,
+  ADULT_CONFIRMATION_REQUIRED: 403,
+  STEP_UP_REQUIRED: 403,
+  CONSENT_REQUIRED: 403,
+  TOO_MANY_CHILDREN: 409,
+  TOO_MANY_HOUSEHOLD_REQUESTS: 409,
 } as const;
 
 export type ErrorCode = keyof typeof ERROR_STATUS;
