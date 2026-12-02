@@ -45,6 +45,7 @@ export async function buildOpenApiDocument(): Promise<unknown> {
     // No database behind this app (detached repositories): nothing is ever claimed.
     onboardingClaims: 0,
     blockLobbies: 0,
+    deletionGames: 0,
   });
   const response = await app.request("/api/v1/openapi.json");
   if (!response.ok) throw new Error(`openapi.json answered ${String(response.status)}`);

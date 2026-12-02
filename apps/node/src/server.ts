@@ -24,6 +24,12 @@ export const NODE_ONBOARDING_CLAIMS = 50;
 /** Lobbies one block changes at most on Node (05 §Blocks, 09 §3); a repeat changes any left. */
 export const NODE_BLOCK_LOBBIES = 50;
 
+/**
+ * Games one request's account-deletion game steps take at most on Node (04 §Account deletion,
+ * 09 §3): only a bound on one request; the sweep does the rest.
+ */
+export const NODE_DELETION_GAMES = 50;
+
 export interface NodeAppOptions {
   readonly platform: Platform;
   readonly games: readonly InstalledGame[];
@@ -42,6 +48,7 @@ export function createNodeApp(options: NodeAppOptions): App {
     games: options.games,
     onboardingClaims: NODE_ONBOARDING_CLAIMS,
     blockLobbies: NODE_BLOCK_LOBBIES,
+    deletionGames: NODE_DELETION_GAMES,
   });
   // Server paths (/api/*, /__dev/*, /manifest.webmanifest) are answered by createApp and never
   // reach the handlers below.

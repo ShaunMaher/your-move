@@ -110,6 +110,50 @@ export function accountDeletedEmail(to: NormalisedEmail, context: TemplateContex
   ]);
 }
 
+/** The child-profile step-up purposes (06 §9.2). */
+export type HouseholdPurpose = "child_create" | "household" | "child_pair";
+
+/** What each household code is for, as its subject and first line say it (06 §9.2). */
+const HOUSEHOLD_ACTIONS: Readonly<Record<HouseholdPurpose, string>> = {
+  child_create: "add a child profile",
+  household: "change who your children can play with",
+  child_pair: "sign a child profile in on a device",
+};
+
+/**
+ * The step-up code of a child-profile purpose (06 §7, §9.2): a template per purpose, naming the
+ * action and never a child, distinct from sign-in. Any of them also opens the household step-up
+ * window on the device that uses it, which it says, with the warning never to pass it on.
+ */
+export function householdCodeEmail(
+  to: NormalisedEmail,
+  purpose: HouseholdPurpose,
+  code: string,
+  context: TemplateContext,
+): EmailMessage {
+  const action = HOUSEHOLD_ACTIONS[purpose];
+  return message(to, `Your code to ${action}`, [
+    `Your ${context.appName} code to ${action} is: ${groupCode(code)}`,
+    "This code also lets that device make other changes to your household for 10 minutes. Never read it out or send it to anyone.",
+    "It expires in 10 minutes.",
+    NEVER_ASK,
+    "If you didn't ask for this, don't use this code: someone may be using your account. Sign out everywhere from Settings.",
+    `Requested at about ${context.requestedAt}.`,
+  ]);
+}
+
+/**
+ * The notice of a child profile's deletion to its managing adult (06 §9.3): it names no child,
+ * since sent mail is kept by the provider (08 §5).
+ */
+export function childDeletedEmail(to: NormalisedEmail, context: TemplateContext): EmailMessage {
+  return message(to, `A child profile was deleted from your ${context.appName} household`, [
+    "A child profile was deleted from your household. If this wasn't you, sign in and check Settings › Household.",
+    { text: `Sign in to ${context.appName}:`, href: context.publicUrl },
+    `Deleted at about ${context.requestedAt}.`,
+  ]);
+}
+
 /** "Ann", "Ann and Bo", "Ann, Bo and Cy". */
 function namesList(names: readonly string[]): string {
   if (names.length <= 1) return names[0] ?? "";

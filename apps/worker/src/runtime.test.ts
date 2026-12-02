@@ -19,6 +19,7 @@ describe("workerRuntime", () => {
       games: [],
       onboardingClaims: 8,
       blockLobbies: 6,
+      deletionGames: 6,
     });
     expect(createSweep).toHaveBeenCalledWith({
       platform,
@@ -27,6 +28,7 @@ describe("workerRuntime", () => {
       claimsPerRun: 1,
       lobbiesPerRun: 1,
       joinLinksPerRun: 100,
+      deletionGamesPerRun: 1,
     });
   });
 });

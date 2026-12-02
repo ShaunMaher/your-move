@@ -21,6 +21,8 @@ import { instanceGames } from "./games/instance.js";
 import { cryptoRandom, type RandomFactory } from "./games/random.js";
 import type { InstalledGame } from "./games/registry.js";
 import { registerGameRoutes } from "./games/routes.js";
+import { accountDeletion } from "./household/deletion.js";
+import { registerHouseholdRoutes } from "./household/routes.js";
 import { ApiError } from "./http/api-error.js";
 import { errorBody, loggedIssues, noteError, notedError } from "./http/error-log.js";
 import { webManifest } from "./http/manifest.js";
@@ -52,6 +54,12 @@ export interface AppOptions {
    * Each runtime sets it from its per-request budget (09 §3): Node 50, the Worker 6.
    */
   readonly blockLobbies: number;
+  /**
+   * Games one request's account-deletion game steps take at most, for a child profile deleted on
+   * its own or an adult's children deleted first (04 §Account deletion step 2); the sweep does the
+   * rest. Each runtime sets it from its per-request budget (09 §3): Node 50, the Worker 6.
+   */
+  readonly deletionGames: number;
 }
 
 /** The HTTP application `createApp` returns. */
@@ -258,10 +266,20 @@ export function createApp(options: AppOptions): App {
 
   let subkeys: Promise<Subkeys> | null = null;
   const keys = (): Promise<Subkeys> => (subkeys ??= deriveSubkeys(config.appSecret));
+  const random = options.random ?? cryptoRandom;
+  const deletion = accountDeletion({ platform, registry, random });
   registerAuthRoutes(app, {
     platform,
     keys,
     onboardingClaims: options.onboardingClaims,
+    deletion,
+    deletionGames: options.deletionGames,
+  });
+  registerHouseholdRoutes(app, {
+    platform,
+    keys,
+    deletion,
+    deletionGames: options.deletionGames,
   });
   registerUnsubscribeRoutes(app, { platform, keys });
   registerPushRoutes(app, platform);
@@ -271,7 +289,7 @@ export function createApp(options: AppOptions): App {
     registry,
     resources,
     keys,
-    random: options.random ?? cryptoRandom,
+    random,
     blockLobbies: options.blockLobbies,
   });
 

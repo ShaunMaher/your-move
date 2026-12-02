@@ -9,6 +9,7 @@ const clean: SweepReport = {
   claims: { claimed: 1, skipped: 0 },
   joinLinks: 0,
   nudges: { due: 1, sent: 1, failed: 0, skipped: 0, capped: false },
+  deletions: 0,
 };
 
 function controller() {
@@ -36,6 +37,7 @@ describe("runScheduled", () => {
     ["a failed nudge step", { ...clean, nudges: null }],
     ["a failed claim step", { ...clean, claims: null }],
     ["a failed lobby step", { ...clean, lobbies: null }],
+    ["a failed deletion step", { ...clean, deletions: null }],
     [
       "a failed nudge",
       { ...clean, nudges: { due: 2, sent: 1, failed: 1, skipped: 0, capped: false } },

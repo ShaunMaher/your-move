@@ -8,6 +8,7 @@ import { ERROR_STATUS, type ErrorCode } from "@your-move/shared";
 /** Display messages of the codes handlers refuse with; clients branch on the code (05). */
 const MESSAGES: Partial<Record<ErrorCode, string>> = {
   BAD_REQUEST: "The request was rejected.",
+  INVALID_CODE: "That code is wrong or has expired.",
   INVALID_ACTION: "That isn't a valid move for this game.",
   INVALID_OPTIONS: "Those game options can't be used.",
   INVALID_SEAT_COUNT: "That number of players isn't possible for this game.",
@@ -18,6 +19,9 @@ const MESSAGES: Partial<Record<ErrorCode, string>> = {
   NOT_ALLOWED: "You can't do that in this game.",
   ONBOARDING_REQUIRED: "Finish setting up your account first.",
   CHILD_NOT_ALLOWED: "That isn't available on this profile.",
+  ADULT_CONFIRMATION_REQUIRED: "Confirm you're an adult first.",
+  CONSENT_REQUIRED: "Give your consent for this child profile first.",
+  STEP_UP_REQUIRED: "Enter the code we emailed you first.",
   NOT_FOUND: "Not found.",
   STALE_GAME: "The game has changed. Refresh and try again.",
   GAME_NOT_ACTIVE: "This game isn't in progress.",
@@ -29,6 +33,7 @@ const MESSAGES: Partial<Record<ErrorCode, string>> = {
   ALREADY_ACTED: "You've already played in this game.",
   ALREADY_JOINED: "You've already joined this game.",
   TOO_MANY_GAMES: "You have too many games in progress.",
+  TOO_MANY_CHILDREN: "You already have as many child profiles as you can.",
   REMATCH_UNAVAILABLE: "Too few players from this game are left to play it again.",
   RATE_LIMITED: "Too many requests. Please wait and try again.",
 };

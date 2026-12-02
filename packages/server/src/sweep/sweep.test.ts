@@ -4,15 +4,27 @@ import { describe, expect, it } from "vitest";
 import { testPlatform } from "../test-support.js";
 import { createSweep } from "./sweep.js";
 
-const PER_RUN = { nudgesPerRun: 10, claimsPerRun: 10, lobbiesPerRun: 10, joinLinksPerRun: 10 };
+const PER_RUN = {
+  nudgesPerRun: 10,
+  claimsPerRun: 10,
+  lobbiesPerRun: 10,
+  joinLinksPerRun: 10,
+  deletionGamesPerRun: 10,
+};
 
 describe("sweep", () => {
   it("logs each failing step by class, reports it as null, runs the rest and never rejects", async () => {
     // No database: every step's first read fails.
     const platform = testPlatform();
     const report = await createSweep({ platform, games: [], ...PER_RUN })();
-    expect(report).toEqual({ lobbies: null, claims: null, joinLinks: null, nudges: null });
-    for (const step of ["lobbies", "claims", "joinLinks", "nudges"]) {
+    expect(report).toEqual({
+      lobbies: null,
+      claims: null,
+      joinLinks: null,
+      nudges: null,
+      deletions: null,
+    });
+    for (const step of ["lobbies", "claims", "joinLinks", "nudges", "deletions"]) {
       expect(platform.lines).toContainEqual(
         expect.objectContaining({
           level: "error",
@@ -29,6 +41,7 @@ describe("sweep", () => {
       claimsFailedStep: true,
       joinLinksFailedStep: true,
       nudgesFailedStep: true,
+      deletionsFailedStep: true,
     });
   });
 
@@ -44,6 +57,7 @@ describe("sweep", () => {
       games: { ...platform.repos.games, allOverdueLobbies: () => Promise.resolve([]) },
       invites: { ...platform.repos.invites, pending: () => Promise.resolve([]) },
       joinLinks: { ...platform.repos.joinLinks, deleteExpired: () => Promise.resolve(2) },
+      household: { ...platform.repos.household, pendingDeletions: () => Promise.resolve([]) },
     };
     const report = await createSweep({ platform: { ...platform, repos }, games: [], ...PER_RUN })();
     expect(report).toEqual({
@@ -51,6 +65,7 @@ describe("sweep", () => {
       claims: { claimed: 0, skipped: 0 },
       joinLinks: 2,
       nudges: { due: 0, sent: 0, failed: 0, skipped: 0, capped: false },
+      deletions: 0,
     });
     expect(platform.lines.at(-1)).toMatchObject({
       msg: "sweep finished",
@@ -58,6 +73,7 @@ describe("sweep", () => {
       invitesClaimed: 0,
       joinLinksExpired: 2,
       nudgesSent: 0,
+      accountDeletionsFinished: 0,
     });
   });
 });

@@ -26,6 +26,13 @@ const WORKER_ONBOARDING_CLAIMS = 8;
  * about 44 (09 §3); a repeat changes any left.
  */
 const WORKER_BLOCK_LOBBIES = 6;
+/**
+ * Games one request's account-deletion game steps take at most (04 §Account deletion step 2): about
+ * 6 statements each, like a block's lobby, so 6 keep the request near 44 (09 §3); the sweep does the
+ * rest, one game a run (about 6 statements, then the deletion's own batch).
+ */
+const WORKER_DELETION_GAMES = 6;
+const WORKER_DELETION_GAMES_PER_RUN = 1;
 
 export interface Built {
   readonly app: ReturnType<typeof createApp>;
@@ -40,6 +47,7 @@ export function workerRuntime(platform: Platform, games: readonly InstalledGame[
       games,
       onboardingClaims: WORKER_ONBOARDING_CLAIMS,
       blockLobbies: WORKER_BLOCK_LOBBIES,
+      deletionGames: WORKER_DELETION_GAMES,
     }),
     sweep: createSweep({
       platform,
@@ -48,6 +56,7 @@ export function workerRuntime(platform: Platform, games: readonly InstalledGame[
       claimsPerRun: WORKER_CLAIMS_PER_RUN,
       lobbiesPerRun: WORKER_LOBBIES_PER_RUN,
       joinLinksPerRun: WORKER_JOIN_LINKS_PER_RUN,
+      deletionGamesPerRun: WORKER_DELETION_GAMES_PER_RUN,
     }),
   };
 }

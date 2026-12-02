@@ -41,6 +41,7 @@ import {
   type TemplateContext,
 } from "../email/templates.js";
 import { type Claimant, claimInvitations } from "../games/claim.js";
+import type { AccountDeletion } from "../household/deletion.js";
 import { background } from "../http/background.js";
 import { errorBody, type ErrorReason } from "../http/error-log.js";
 import type { AppEnv, Platform } from "../platform.js";
@@ -171,6 +172,10 @@ export interface AuthRouteOptions {
   readonly keys: () => Promise<Subkeys>;
   /** Email-invite seats completing onboarding claims at most; the sweep claims the rest. */
   readonly onboardingClaims: number;
+  /** Deletes an adult's child profiles before the adult (04 §Account deletion step 1). */
+  readonly deletion: AccountDeletion;
+  /** Games the child profiles' game steps take at most in the request; the sweep does the rest. */
+  readonly deletionGames: number;
 }
 
 export function registerAuthRoutes(app: OpenAPIHono<AppEnv>, options: AuthRouteOptions): void {
@@ -543,18 +548,30 @@ export function registerAuthRoutes(app: OpenAPIHono<AppEnv>, options: AuthRouteO
     );
     if (outcome === "limited") return fail(c, 429, "RATE_LIMITED");
     if (outcome === "invalid") return fail(c, 400, "INVALID_CODE");
-    // 04 §Account deletion. Its game steps (resign, cancel, leave) are M4's: until then a deleted
-    // user's game rows lose their user, and the lobbies they created lose their join links in the
-    // same batch (alpha A18), so no one joins a lobby whose creator has gone.
-    await repos.users.deleteAccount(
-      { id: active.user.id, email },
-      {
-        userId: active.user.id,
-        type: "account_deleted",
-        ipHash: buckets.ipBuckets[0]?.hash ?? null,
-        createdAt: context.now,
+    // 04 §Account deletion, children first (step 1, 06 §9.11): their game steps run now within
+    // the request's budget. Whatever is left, the adult stays marked and unusable, sessions gone,
+    // and the sweep deletes them after their last child (03 §8); the answer is the same.
+    const childrenGone = await options.deletion.childrenFirst(
+      active.user.id,
+      options.deletionGames,
+      (task) => {
+        background(c, platform, task);
       },
     );
+    // The adult's own game steps (resign, cancel, leave) are M4's: until then a deleted user's
+    // game rows lose their user, and the lobbies they created lose their join links in the same
+    // batch (alpha A18), so no one joins a lobby whose creator has gone.
+    if (childrenGone) {
+      await repos.users.deleteAccount(
+        { id: active.user.id, email },
+        {
+          userId: active.user.id,
+          type: "account_deleted",
+          ipHash: buckets.ipBuckets[0]?.hash ?? null,
+          createdAt: context.now,
+        },
+      );
+    }
     // The confirmation is informational: over the instance-wide OTP email caps it is skipped, and
     // the account is deleted all the same (06 §7, 08 §4.2). So is a failure to count it: the
     // deletion has happened, so it is logged by class only (09 §5) and the answer is still 204.

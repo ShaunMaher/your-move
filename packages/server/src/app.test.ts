@@ -14,7 +14,13 @@ import { PROD_ENV, TEST_VAPID, testPlatform } from "./test-support.js";
 
 function setup(env = PROD_ENV) {
   const platform = testPlatform(env);
-  const app = createApp({ platform, games: [], onboardingClaims: 8, blockLobbies: 6 });
+  const app = createApp({
+    platform,
+    games: [],
+    onboardingClaims: 8,
+    blockLobbies: 6,
+    deletionGames: 6,
+  });
   return { platform, app };
 }
 
@@ -103,6 +109,7 @@ describe("GET /api/v1/config", () => {
       ],
       onboardingClaims: 8,
       blockLobbies: 6,
+      deletionGames: 6,
     });
     const body = (await (await app.request("/api/v1/config")).json()) as { games: unknown };
     expect(body.games).toEqual([
@@ -160,10 +167,13 @@ describe("GET /api/v1/openapi.json", () => {
       "/api/v1/games/{id}/seen",
       "/api/v1/games/{id}/start",
       "/api/v1/health",
+      "/api/v1/household/children",
+      "/api/v1/household/children/{id}",
       "/api/v1/join",
       "/api/v1/join/lookup",
       "/api/v1/me",
       "/api/v1/me/delete/otp",
+      "/api/v1/me/step-up/otp",
       "/api/v1/me/under-age",
       "/api/v1/players/recent",
       "/api/v1/push/subscriptions",
@@ -278,6 +288,7 @@ describe("errors and logging", () => {
       games: [],
       onboardingClaims: 8,
       blockLobbies: 6,
+      deletionGames: 6,
     });
     const failed = await app.request("/api/v1/config");
     expect(failed.status).toBe(500);
@@ -312,6 +323,7 @@ describe("errors and logging", () => {
         games: [],
         onboardingClaims: 8,
         blockLobbies: 6,
+        deletionGames: 6,
       }),
     };
   }
@@ -436,6 +448,7 @@ describe("errors and logging", () => {
       games: [],
       onboardingClaims: 8,
       blockLobbies: 6,
+      deletionGames: 6,
     });
     await app.request("/api/v1/health");
     expect(platform.lines.at(-1)).toMatchObject({ durationMs: 25 });
@@ -555,6 +568,7 @@ describe("errors and logging", () => {
         games: [],
         onboardingClaims: 8,
         blockLobbies: 6,
+        deletionGames: 6,
       });
       const res = await app.request(OTP, post(JSON.stringify({ email: "a@example.org" })));
       expect(res.status).toBe(400);
@@ -630,6 +644,7 @@ describe("errors and logging", () => {
             games: [],
             onboardingClaims: 8,
             blockLobbies: 6,
+            deletionGames: 6,
           }),
         };
       }
