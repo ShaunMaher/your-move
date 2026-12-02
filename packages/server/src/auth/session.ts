@@ -81,6 +81,11 @@ function isLive(session: SessionRecord, cutoffs: SessionCutoffs): boolean {
 export interface ActiveSession {
   readonly session: SessionRecord;
   readonly user: UserRecord;
+  /**
+   * A child profile's managing adult (06 §9.3), whose state the child's onboarding and suspension
+   * derive from (§9.5, §9.11); null for every other account, and for a child whose adult is gone.
+   */
+  readonly manager: UserRecord | null;
 }
 
 /**
@@ -101,12 +106,16 @@ export async function loadSession(
     await repos.sessions.delete(user.id, session.id);
     return null;
   }
+  const manager =
+    user.kind === "child" && user.ownerUserId !== null
+      ? await repos.users.findById(user.ownerUserId)
+      : null;
   if (now - session.lastSeenAt >= TOUCH_INTERVAL_MS) {
     const expiresAt = slidingExpiry(session.createdAt, now);
     defer(() => repos.sessions.touch(session.id, now, expiresAt));
-    return { session: { ...session, lastSeenAt: now, expiresAt }, user };
+    return { session: { ...session, lastSeenAt: now, expiresAt }, user, manager };
   }
-  return found;
+  return { session, user, manager };
 }
 
 /** Creates a session for a user and returns its token (the cookie value). */

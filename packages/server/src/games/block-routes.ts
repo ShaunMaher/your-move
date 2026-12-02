@@ -36,7 +36,7 @@ const BLOCKS_PAGE = 100;
 export interface BlockRouteDeps {
   readonly platform: Platform;
   readonly userOf: (c: Context<AppEnv>) => UserRecord;
-  readonly onboarded: (user: UserRecord) => void;
+  readonly onboarded: (c: Context<AppEnv>) => void;
   readonly limit: (user: UserRecord, ...names: LimitName[]) => Promise<void>;
   /** The module context, or `409 GAME_UNAVAILABLE` for an orphaned game (02 §7.3). */
   readonly contextOf: (loaded: LoadedGame) => GameContext;
@@ -142,7 +142,7 @@ export function registerBlockRoutes(app: OpenAPIHono<AppEnv>, deps: BlockRouteDe
   app.openapi(deleteBlockRoute, async (c) => {
     const user = userOf(c);
     // Unblocking reopens contact, like making a join link: gated (06 §5).
-    onboarded(user);
+    onboarded(c);
     await limit(user, "WRITES_USER_MINUTE");
     const { userId } = c.req.valid("param");
     if (!(await repos.users.unblock(user.id, userId))) throw ApiError.of("NOT_FOUND");

@@ -52,6 +52,18 @@ export const ClientConfigSchema = z
     uploadsEnabled: z
       .boolean()
       .openapi({ description: "Whether players may upload word lists (DICTIONARY_UPLOADS)." }),
+    childProfiles: z
+      .object({
+        adultAge: z.number().int().openapi({
+          description: "The age an account confirms before it manages child profiles (ADULT_AGE).",
+        }),
+      })
+      .strict()
+      .optional()
+      .openapi({
+        description:
+          "Present only while the instance offers child profiles and household links (CHILD_PROFILES, 06 §9).",
+      }),
   })
   .strict()
   .openapi("ClientConfig");

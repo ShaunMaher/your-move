@@ -15,6 +15,24 @@ import { ApiError } from "../http/api-error.js";
 import type { AppEnv, Platform } from "../platform.js";
 import { MAX_SUBSCRIPTIONS_PER_USER, parseEndpoint, parseKeys } from "./endpoint.js";
 
+/**
+ * A child profile's `settings.notifications` (04 `users.settings`, 06 §9.3): off unless its managing
+ * adult turned it on; anything unreadable counts as off.
+ */
+function childNotificationsOn(user: UserRecord): boolean {
+  try {
+    const settings: unknown = JSON.parse(user.settings);
+    return (
+      typeof settings === "object" &&
+      settings !== null &&
+      "notifications" in settings &&
+      settings.notifications === true
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function registerPushRoutes(app: OpenAPIHono<AppEnv>, platform: Platform): void {
   const { repos, config } = platform;
   const now = (): number => platform.now().getTime();
@@ -32,6 +50,10 @@ export function registerPushRoutes(app: OpenAPIHono<AppEnv>, platform: Platform)
 
   app.openapi(subscribePushRoute, async (c) => {
     const { session, user } = c.get("session");
+    // A child profile's device subscribes only while its adult allows notifications (06 §9.10).
+    if (user.kind === "child" && !childNotificationsOn(user)) {
+      throw ApiError.of("CHILD_NOT_ALLOWED");
+    }
     await limit(user);
     const body = c.req.valid("json");
     const endpoint = parseEndpoint(body.endpoint);

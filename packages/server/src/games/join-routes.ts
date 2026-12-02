@@ -37,7 +37,7 @@ export interface JoinRouteDeps {
   readonly platform: Platform;
   readonly keys: () => Promise<Subkeys>;
   readonly userOf: (c: Context<AppEnv>) => UserRecord;
-  readonly onboarded: (user: UserRecord) => void;
+  readonly onboarded: (c: Context<AppEnv>) => void;
   readonly limit: (user: UserRecord, ...names: LimitName[]) => Promise<void>;
   readonly loadMember: (
     gameId: string,
@@ -79,7 +79,7 @@ export function registerJoinRoutes(app: OpenAPIHono<AppEnv>, deps: JoinRouteDeps
     const user = userOf(c);
     // Making or rotating a link brings new people into the lobby: gated (06 §5, A21-S-5).
     // Revoking it stays open to a re-prompted creator.
-    onboarded(user);
+    onboarded(c);
     await limit(user, "WRITES_USER_MINUTE");
     const { id } = c.req.valid("param");
     const { loaded } = await loadAsCreator(id, user);
@@ -166,7 +166,7 @@ export function registerJoinRoutes(app: OpenAPIHono<AppEnv>, deps: JoinRouteDeps
 
   app.openapi(joinLookupRoute, async (c) => {
     const user = userOf(c);
-    onboarded(user);
+    onboarded(c);
     await joinLimits(c, user, false);
     const { link, loaded, verdict } = await resolveJoin(c.req.valid("json").token, user);
     if (verdict.kind === "refused") throw ApiError.of("NOT_FOUND");
@@ -190,7 +190,7 @@ export function registerJoinRoutes(app: OpenAPIHono<AppEnv>, deps: JoinRouteDeps
 
   app.openapi(joinRoute, async (c) => {
     const user = userOf(c);
-    onboarded(user);
+    onboarded(c);
     await joinLimits(c, user, true);
     const { token } = c.req.valid("json");
     // A server-started transition: a lost race reloads and judges again (03 §5.2), so a seat

@@ -1,0 +1,80 @@
+/**
+ * The route table's **Child** column (docs/spec/05-api.md §Token scopes, 06 §9.5, 08 T35): the
+ * routes a child profile's session may call. Deny by default: every other route answers a child
+ * `403 CHILD_NOT_ALLOWED`, so a route added later refuses children until it is listed here. The
+ * session gate checks it for every authenticated route (`requireSession`); what a listed route
+ * lets a child send (`PATCH /api/v1/me`'s `settings.theme`, a push subscription only while its
+ * `notifications` setting is on) its handler checks.
+ */
+import {
+  acceptInvitationRoute,
+  cancelGameRoute,
+  catalogRoute,
+  createBlockRoute,
+  declineGameRoute,
+  getGameRoute,
+  getMeRoute,
+  historyRoute,
+  listBlocksRoute,
+  listGamesRoute,
+  logoutRoute,
+  markSeenRoute,
+  patchMeRoute,
+  previewRoute,
+  recentPlayersRoute,
+  removeSeatRoute,
+  resignGameRoute,
+  startGameRoute,
+  submitActionRoute,
+  subscribePushRoute,
+  unsubscribePushRoute,
+} from "@your-move/shared";
+import type { Context } from "hono";
+import { matchedRoutes } from "hono/route";
+
+import { honoPath } from "../http/hono-path.js";
+
+/**
+ * `POST /api/v1/games` and `…/rematch` join this list when games with a child are built (alpha
+ * A36); `GET /api/v1/players/household` and the WebSocket when they exist.
+ */
+const CHILD_ROUTES: ReadonlySet<string> = new Set(
+  [
+    // Its own account, the catalog and its games.
+    getMeRoute,
+    catalogRoute,
+    listGamesRoute,
+    getGameRoute,
+    historyRoute,
+    previewRoute,
+    // Acting in its games.
+    submitActionRoute,
+    resignGameRoute,
+    markSeenRoute,
+    declineGameRoute,
+    acceptInvitationRoute,
+    // Lobbies it created, and the people it played with.
+    startGameRoute,
+    cancelGameRoute,
+    removeSeatRoute,
+    recentPlayersRoute,
+    // Its theme, blocking, push and signing out.
+    patchMeRoute,
+    listBlocksRoute,
+    createBlockRoute,
+    subscribePushRoute,
+    unsubscribePushRoute,
+    logoutRoute,
+  ].map((route) => `${route.method.toUpperCase()} ${honoPath(route.path)}`),
+);
+
+/**
+ * Whether a child profile's session may call the route this request matched: the first route
+ * registered for its method, which is the API route itself (middleware is registered for every
+ * method, and a runtime's own routes come after the core's). Anything else, an unknown method on a
+ * known path included, is refused.
+ */
+export function childMayCall(c: Context): boolean {
+  const route = matchedRoutes(c).find((candidate) => candidate.method === c.req.method);
+  return route !== undefined && CHILD_ROUTES.has(`${route.method} ${route.path}`);
+}
