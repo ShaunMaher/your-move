@@ -269,6 +269,48 @@ export function contractSuite(name: string, target: () => Target): void {
       expect(refused.response.status).toBe(400);
     });
 
+    it("a child profile's session is no session while CHILD_PROFILES is off (06 §9.1, alpha A32)", async () => {
+      const repos = await target().repos();
+      const now = Date.now();
+      const adultId = crypto.randomUUID();
+      const email = normaliseAddress(`contract-${adultId}@example.org`);
+      if (email === null) throw new Error("not an address");
+      await repos.users.createOrGetByEmail({
+        id: adultId,
+        email,
+        displayName: "Sam",
+        onboardedAt: now,
+        ageAttestedAt: now,
+        ageAttestedMinAge: 13,
+        createdAt: now,
+        updatedAt: now,
+      });
+      // Seeded through the repositories: nothing creates a child through the API yet (A33).
+      const childId = crypto.randomUUID();
+      await repos.users.create({
+        id: childId,
+        kind: "child",
+        ownerUserId: adultId,
+        displayName: "Leo",
+        onboardedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      });
+      const token = await createSession(repos, childId, now, undefined);
+      const headers = { Cookie: `__Host-sid=${token}`, Origin: CONTRACT_ORIGIN };
+      const me = await client().GET("/api/v1/me", { headers });
+      expect(me.response.status).toBe(401);
+      expect(me.error?.error.code).toBe("UNAUTHENTICATED");
+      const theme = await client().PATCH("/api/v1/me", {
+        body: { settings: { theme: "dark" } },
+        headers,
+      });
+      expect(theme.response.status).toBe(401);
+      // The instance offers no child profiles.
+      const config = await client().GET("/api/v1/config");
+      expect(config.data).not.toHaveProperty("childProfiles");
+    });
+
     it("GET /api/v1/openapi.json serves the committed document", async () => {
       const response = await raw("/api/v1/openapi.json");
       expect(response.status).toBe(200);
