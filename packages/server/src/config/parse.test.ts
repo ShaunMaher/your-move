@@ -555,6 +555,38 @@ describe("parseConfig: the outbound email budget (08 §4.2)", () => {
     expect(issuesOf({ ...GMAIL_ENV, ...empty, LIMIT_OTP_EMAIL_GLOBAL_DAY: "751" })).toHaveLength(1);
   });
 
+  it("adds the household notices' cap with CHILD_PROFILES on, and only then (alpha A33)", () => {
+    const on = { ...GMAIL_ENV, CHILD_PROFILES: "true" };
+    // 2 × (500 + 100 + 150 + 100) = 1,700, under 2,000.
+    expect(issuesOf(on)).toEqual([]);
+    expect(issuesOf({ ...on, LIMIT_HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY: "251" })).toEqual([
+      "LIMIT_OTP_EMAIL_GLOBAL_DAY=500, LIMIT_INVITE_EMAILS_GLOBAL_DAY=100, " +
+        "LIMIT_NUDGE_EMAILS_PER_DAY=150, LIMIT_HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY=251: they can " +
+        "send W = 2 × (500 + 100 + 150 + 251) = 2002 in some 24 hours, more than " +
+        "EMAIL_DAILY_QUOTA 2000 (gmail default); lower them, or set EMAIL_DAILY_QUOTA to the " +
+        "provider's real limit (docs/spec/08-security.md §4.2)",
+    ]);
+    // Off, the household cap sends nothing, so it isn't counted.
+    expect(issuesOf({ ...GMAIL_ENV, LIMIT_HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY: "251" })).toEqual([]);
+  });
+
+  it("accepts the child-profile limits as LIMIT_* overrides", () => {
+    const limits = parseConfig(
+      {
+        ...PROD_ENV,
+        LIMIT_CHILDREN_PER_ADULT: "3",
+        LIMIT_CHILD_NAMES_30D: "4",
+        LIMIT_HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY: "5",
+      },
+      NODE,
+    ).limits;
+    expect(limits).toMatchObject({
+      CHILDREN_PER_ADULT: 3,
+      CHILD_NAMES_30D: 4,
+      HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY: 5,
+    });
+  });
+
   it("accepts gmail at exactly the quota", () => {
     expect(issuesOf({ ...GMAIL_ENV, LIMIT_OTP_EMAIL_GLOBAL_DAY: "750" })).toEqual([]);
   });

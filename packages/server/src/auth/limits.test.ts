@@ -10,7 +10,7 @@ import { testPlatform } from "../test-support.js";
 import {
   checkLimits,
   countInFixedWindow,
-  EMAIL_DAY_CAPS,
+  emailDayCaps,
   emailWorstCasePer24h,
   type LimitName,
 } from "./limits.js";
@@ -117,30 +117,44 @@ describe("a sliding day cap (08 §4.2)", () => {
 });
 
 describe("the outbound email budget (08 §4.2)", () => {
-  it("covers the three instance-wide email day caps", () => {
-    expect(EMAIL_DAY_CAPS).toEqual([
+  it("covers the three instance-wide email day caps, and the household notices' with child profiles", () => {
+    expect(emailDayCaps(false)).toEqual([
       "OTP_EMAIL_GLOBAL_DAY",
       "INVITE_EMAILS_GLOBAL_DAY",
       "NUDGE_EMAILS_PER_DAY",
     ]);
+    expect(emailDayCaps(true)).toEqual([
+      "OTP_EMAIL_GLOBAL_DAY",
+      "INVITE_EMAILS_GLOBAL_DAY",
+      "NUDGE_EMAILS_PER_DAY",
+      "HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY",
+    ]);
   });
 
   it("sends at most 1,500 in any 24 hours with the defaults, a quarter under gmail's 2,000", () => {
-    const worst = emailWorstCasePer24h({ limits: {} });
+    const worst = emailWorstCasePer24h({ limits: {} }, false);
     expect(worst).toBe(2 * (500 + 100 + 150));
     expect(worst).toBeLessThanOrEqual(0.75 * 2000);
   });
 
+  it("sends at most 1,700 with child profiles on, a margin of 300 under gmail's 2,000", () => {
+    expect(emailWorstCasePer24h({ limits: {} }, true)).toBe(2 * (500 + 100 + 150 + 100));
+  });
+
   it("counts each override twice", () => {
     expect(
-      emailWorstCasePer24h({
-        limits: {
-          OTP_EMAIL_GLOBAL_DAY: 10,
-          INVITE_EMAILS_GLOBAL_DAY: 20,
-          NUDGE_EMAILS_PER_DAY: 30,
+      emailWorstCasePer24h(
+        {
+          limits: {
+            OTP_EMAIL_GLOBAL_DAY: 10,
+            INVITE_EMAILS_GLOBAL_DAY: 20,
+            NUDGE_EMAILS_PER_DAY: 30,
+            HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY: 40,
+          },
         },
-      }),
-    ).toBe(120);
+        true,
+      ),
+    ).toBe(200);
   });
 });
 
