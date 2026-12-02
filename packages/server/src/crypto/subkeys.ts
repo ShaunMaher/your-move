@@ -20,6 +20,8 @@ export const SUBKEY_LABELS = {
   emailId: "email-id/v1",
   /** API token hashing (06 §8). */
   token: "token/v1",
+  /** Pairing-code hashing (06 §9.4): how a code is stored and found. */
+  pair: "pair/v1",
 } as const;
 
 export type SubkeyName = keyof typeof SUBKEY_LABELS;

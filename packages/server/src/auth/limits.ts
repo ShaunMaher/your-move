@@ -80,6 +80,11 @@ const LIMITS = {
   // and the household notices instance-wide (pairing and deletion notices, 08 §4.2).
   CHILD_NAMES_30D: { limit: 6, windowMs: 30 * DAY },
   HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY: { limit: 100, windowMs: DAY },
+  // Pairing codes (alpha A34, 06 §9.4): made per adult, redemptions per IP bucket, and failed
+  // redemptions instance-wide, which only alert (refusing them would let anyone stop every pairing).
+  PAIRING_CODES_USER_DAY: { limit: 20, windowMs: DAY },
+  PAIR_IP_HOUR: { limit: 10, windowMs: HOUR },
+  PAIR_FAIL_GLOBAL_HOUR: { limit: 100, windowMs: HOUR },
 } as const satisfies Record<string, LimitRule>;
 
 /**

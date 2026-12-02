@@ -45,6 +45,14 @@ const COUNTED: Readonly<
       childDeletedEmail: "takeHouseholdNoticeRoom",
     },
   },
+  // HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY: the pairing notices (06 §9.4, alpha A34).
+  "packages/server/src/household/pair-route.ts": {
+    sends: 1,
+    templates: {
+      childPairedEmail: "takeHouseholdNoticeRoom",
+      childDeviceMovedEmail: "takeHouseholdNoticeRoom",
+    },
+  },
   // INVITE_EMAILS_GLOBAL_DAY: the invite email and, since alpha A20, the invitation email to a
   // user with email nudges on (06 §6.2), through the same tiers.
   "packages/server/src/games/invite-mail.ts": {

@@ -209,6 +209,10 @@
             "type": "string",
             "enum": ["system", "light", "dark"],
             "description": "Colour theme: \"system\" follows the device, \"light\" and \"dark\" override it (07 §5). \"system\" by default."
+          },
+          "notifications": {
+            "type": "boolean",
+            "description": "A child profile's own session only: whether its managing adult lets its devices receive push notifications (06 §9.10)."
           }
         },
         "required": ["whoCanAddMe", "emailNudges", "theme"]
@@ -238,6 +242,10 @@
           "revokeTokens": {
             "type": "boolean",
             "description": "Also revoke every API token of the user and their AI accounts (06 §4)."
+          },
+          "signOutChildren": {
+            "type": "boolean",
+            "description": "Also delete every session and live pairing code of the child profiles you manage, writing `child_device_signed_out` (06 §9.9), whatever `CHILD_PROFILES` says. Nothing for an account that manages none."
           }
         },
         "additionalProperties": false
@@ -287,6 +295,40 @@
             "maxLength": 32,
             "description": "The 8-digit code from the email; spaces and dashes are ignored.",
             "example": "1234 5678"
+          }
+        },
+        "required": ["code"],
+        "additionalProperties": false
+      },
+      "PairResponse": {
+        "type": "object",
+        "properties": {
+          "user": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string" },
+              "kind": { "type": "string", "enum": ["child"] },
+              "displayName": { "type": "string" }
+            },
+            "required": ["id", "kind", "displayName"],
+            "additionalProperties": false
+          },
+          "needsOnboarding": {
+            "type": "boolean",
+            "description": "As `POST /api/v1/auth/otp/verify`'s: false here, since a paused child can't be signed in."
+          }
+        },
+        "required": ["user", "needsOnboarding"],
+        "additionalProperties": false
+      },
+      "Pair": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 32,
+            "description": "The 10-character pairing code the managing adult made (06 §9.4), typed on the child's device: case-insensitive, spaces and dashes ignored, `O` read as `0` and `I`, `L` as `1`.",
+            "example": "K7Q2M-9XH4P"
           }
         },
         "required": ["code"],
@@ -416,6 +458,55 @@
             "description": "The emailed step-up code of the route's purpose (`POST /api/v1/me/step-up/otp`), needed outside the session's 10-minute household step-up window (06 §9.2). A verified code opens the window."
           }
         },
+        "additionalProperties": false
+      },
+      "PairingCode": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "10 Crockford base32 characters, shown once (the app shows them as two groups of five). Typed on the child's device in `POST /api/v1/auth/pair`; never stored, logged or emailed (06 §9.4).",
+            "example": "K7Q2M9XH4P"
+          },
+          "expiresAt": {
+            "type": "integer",
+            "description": "ms since the epoch: 10 minutes after it was made."
+          }
+        },
+        "required": ["code", "expiresAt"],
+        "additionalProperties": false
+      },
+      "CreatePairingCode": {
+        "type": "object",
+        "properties": {
+          "stepUpCode": {
+            "type": "string",
+            "maxLength": 32,
+            "description": "The emailed step-up code of the route's purpose (`POST /api/v1/me/step-up/otp`), needed outside the session's 10-minute household step-up window (06 §9.2). A verified code opens the window."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ChildDeviceList": {
+        "type": "object",
+        "properties": {
+          "devices": { "type": "array", "items": { "$ref": "#/components/schemas/ChildDevice" } }
+        },
+        "required": ["devices"],
+        "additionalProperties": false
+      },
+      "ChildDevice": {
+        "type": "object",
+        "properties": {
+          "id": { "type": "string" },
+          "createdAt": { "type": "integer", "description": "When it was signed in (ms)." },
+          "lastSeenAt": { "type": "integer", "description": "Last used, to the hour (ms)." },
+          "userAgent": {
+            "type": ["string", "null"],
+            "description": "The browser's user agent, truncated to 200 characters."
+          }
+        },
+        "required": ["id", "createdAt", "lastSeenAt", "userAgent"],
         "additionalProperties": false
       },
       "PushSubscription": {
@@ -1814,7 +1905,7 @@
         "security": [{ "sessionCookie": [] }],
         "tags": ["Auth"],
         "summary": "Sign out everywhere",
-        "description": "Session only. Deletes every session of the user and clears the cookie.",
+        "description": "Session only. Deletes every session of the user and clears the cookie; with `revokeTokens` also revokes their API tokens, and with `signOutChildren` also signs out every device of the child profiles they manage and deletes their live pairing codes (06 §4, §9.9).",
         "requestBody": {
           "required": false,
           "content": {
@@ -2155,6 +2246,79 @@
         }
       }
     },
+    "/api/v1/auth/pair": {
+      "post": {
+        "operationId": "pair",
+        "x-scope": "public",
+        "tags": ["Auth"],
+        "summary": "Sign a child profile in with a pairing code",
+        "description": "Public; only while the instance offers child profiles (`404` otherwise, 06 §9.1). Redeems a pairing code its managing adult made (06 §9.4) and sets a child session's cookie (30 days since last use, 180 days at most). Any session the request carried is ended first, whoever's it was. The managing adult is emailed a notice that names no child. A wrong, expired or used code, or a child that can't be signed in now, is `400 INVALID_CODE`, indistinguishably. A request carrying an `Authorization` header is refused.",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Pair" } } }
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in as the child; the response sets the session cookie.",
+            "headers": {
+              "Set-Cookie": {
+                "schema": {
+                  "type": "string",
+                  "description": "`__Host-sid=…; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=15552000` (`sid` without `Secure` in local-dev mode, 06 §4, §9.4)."
+                },
+                "required": true,
+                "description": "`__Host-sid=…; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=15552000` (`sid` without `Secure` in local-dev mode, 06 §4, §9.4)."
+              }
+            },
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/PairResponse" } }
+            }
+          },
+          "400": {
+            "description": "`INVALID_CODE`, or `BAD_REQUEST` (a malformed code, a request with an `Authorization` header, or a client IP required but missing).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "403": {
+            "description": "`BAD_ORIGIN`.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "404": {
+            "description": "`CHILD_PROFILES` is off: the `404` of an unregistered path (06 §9.1).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "413": {
+            "description": "Body over 16 kB (`TOO_LARGE`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "415": {
+            "description": "A body that isn't `application/json` (`UNSUPPORTED_MEDIA_TYPE`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "429": {
+            "description": "This client IP has tried too many codes (`RATE_LIMITED`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "500": {
+            "description": "Unexpected error.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/me/step-up/otp": {
       "post": {
         "operationId": "requestStepUpCode",
@@ -2461,6 +2625,260 @@
           },
           "404": {
             "description": "Not one of your child profiles (`NOT_FOUND`); with `CHILD_PROFILES` off, also the `404` of an unregistered path (06 §9.1).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "429": {
+            "description": "Too many writes (`RATE_LIMITED`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "500": {
+            "description": "Unexpected error.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/household/children/{id}/pairing-code": {
+      "post": {
+        "operationId": "createPairingCode",
+        "x-scope": "session",
+        "security": [{ "sessionCookie": [] }],
+        "tags": ["Household"],
+        "summary": "Make a pairing code to sign a child profile in on a device",
+        "description": "Session only, an **adult** action (06 §9.2, §9.4) with the `child_pair` step-up, the household step-up window, or a sign-in in the last 15 minutes. Valid for 10 minutes and single use; replaces the child's live code if there is one. At most `LIMIT_PAIRING_CODES_USER_DAY` (20) a day. Writes `child_pairing_code_created`. `:id` is resolved against your own household before any gate.",
+        "parameters": [
+          {
+            "schema": { "type": "string", "minLength": 1, "maxLength": 64 },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": { "schema": { "$ref": "#/components/schemas/CreatePairingCode" } }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The code, shown once.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/PairingCode" } }
+            }
+          },
+          "400": {
+            "description": "A wrong, expired or other-purpose `stepUpCode` (`INVALID_CODE`), or an invalid request (`BAD_REQUEST`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "401": {
+            "description": "No valid session (`UNAUTHENTICATED`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "403": {
+            "description": "`BAD_ORIGIN`, `CHILD_NOT_ALLOWED`, `SUSPENDED`, `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise), `ADULT_CONFIRMATION_REQUIRED` (no adult confirmation for the current `adultAge`), `STEP_UP_REQUIRED` (no `stepUpCode` outside the household step-up window), `CONSENT_REQUIRED` (the child's consent was given to older wording).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "404": {
+            "description": "Not one of your child profiles (`NOT_FOUND`); with `CHILD_PROFILES` off, also the `404` of an unregistered path (06 §9.1).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "413": {
+            "description": "Body over 16 kB (`TOO_LARGE`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "415": {
+            "description": "A body that isn't `application/json` (`UNSUPPORTED_MEDIA_TYPE`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "429": {
+            "description": "Too many writes, pairing codes today, or step-up code attempts (`RATE_LIMITED`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "500": {
+            "description": "Unexpected error.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/household/children/{id}/devices": {
+      "get": {
+        "operationId": "listChildDevices",
+        "x-scope": "session",
+        "security": [{ "sessionCookie": [] }],
+        "tags": ["Household"],
+        "summary": "The devices signed in to a child profile",
+        "description": "Session only, the managing adult's (06 §9.9): the child's live sessions, most recently used first (at most 3). Kept with `CHILD_PROFILES` off for an adult who manages child profiles (06 §9.1), so a lost device can be signed out meanwhile.",
+        "parameters": [
+          {
+            "schema": { "type": "string", "minLength": 1, "maxLength": 64 },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The child's devices.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ChildDeviceList" } }
+            }
+          },
+          "400": {
+            "description": "Invalid request (`BAD_REQUEST`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "401": {
+            "description": "No valid session (`UNAUTHENTICATED`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "403": {
+            "description": "`CHILD_NOT_ALLOWED` (a child profile's session) or `SUSPENDED`.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "404": {
+            "description": "Not one of your child profiles (`NOT_FOUND`); with `CHILD_PROFILES` off, also the `404` of an unregistered path (06 §9.1).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "500": {
+            "description": "Unexpected error.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "signOutChildDevices",
+        "x-scope": "session",
+        "security": [{ "sessionCookie": [] }],
+        "tags": ["Household"],
+        "summary": "Sign every device of a child profile out",
+        "description": "Session only, body-less, no gate (06 §9.2). Deletes every session of the child with its push subscriptions (06 §4). Writes one `child_device_signed_out`. Kept with `CHILD_PROFILES` off for an adult who manages child profiles (06 §9.1), so a lost device can be signed out meanwhile.",
+        "parameters": [
+          {
+            "schema": { "type": "string", "minLength": 1, "maxLength": 64 },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": { "description": "Signed out everywhere." },
+          "400": {
+            "description": "Invalid request (`BAD_REQUEST`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "401": {
+            "description": "No valid session (`UNAUTHENTICATED`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "403": {
+            "description": "`BAD_ORIGIN`, `CHILD_NOT_ALLOWED` or `SUSPENDED`.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "404": {
+            "description": "Not one of your child profiles (`NOT_FOUND`); with `CHILD_PROFILES` off, also the `404` of an unregistered path (06 §9.1).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "429": {
+            "description": "Too many writes (`RATE_LIMITED`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "500": {
+            "description": "Unexpected error.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/household/children/{id}/devices/{sessionId}": {
+      "delete": {
+        "operationId": "signOutChildDevice",
+        "x-scope": "session",
+        "security": [{ "sessionCookie": [] }],
+        "tags": ["Household"],
+        "summary": "Sign one of a child profile's devices out",
+        "description": "Session only, body-less, no gate: restricting is always allowed (06 §9.2). Deletes that session with its push subscription (06 §4). Writes `child_device_signed_out`. Kept with `CHILD_PROFILES` off for an adult who manages child profiles (06 §9.1), so a lost device can be signed out meanwhile.",
+        "parameters": [
+          {
+            "schema": { "type": "string", "minLength": 1, "maxLength": 64 },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": { "type": "string", "minLength": 1, "maxLength": 64 },
+            "required": true,
+            "name": "sessionId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": { "description": "Signed out." },
+          "400": {
+            "description": "Invalid request (`BAD_REQUEST`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "401": {
+            "description": "No valid session (`UNAUTHENTICATED`).",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "403": {
+            "description": "`BAD_ORIGIN`, `CHILD_NOT_ALLOWED` or `SUSPENDED`.",
+            "content": {
+              "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
+            }
+          },
+          "404": {
+            "description": "Not one of your child profiles, or not one of its devices (`NOT_FOUND`); with `CHILD_PROFILES` off, also the `404` of an unregistered path (06 §9.1).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }

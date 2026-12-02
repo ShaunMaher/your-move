@@ -35,6 +35,7 @@ import {
   NODE_CLAIMS_PER_RUN,
   NODE_DELETION_STEPS_PER_RUN,
   NODE_JOIN_LINKS_PER_RUN,
+  NODE_PAIRING_CODES_PER_RUN,
   NODE_LOBBIES_PER_RUN,
   NODE_NUDGES_PER_RUN,
 } from "./sweeper.js";
@@ -217,6 +218,7 @@ export function createHarness(env: Env = PROD_ENV, options: HarnessOptions = {})
     claimsPerRun: options.claimsPerRun ?? NODE_CLAIMS_PER_RUN,
     lobbiesPerRun: options.lobbiesPerRun ?? NODE_LOBBIES_PER_RUN,
     joinLinksPerRun: options.joinLinksPerRun ?? NODE_JOIN_LINKS_PER_RUN,
+    pairingCodesPerRun: NODE_PAIRING_CODES_PER_RUN,
     deletionStepsPerRun: options.deletionStepsPerRun ?? NODE_DELETION_STEPS_PER_RUN,
     ...(options.random === undefined ? {} : { random: options.random }),
   });

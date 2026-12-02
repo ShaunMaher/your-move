@@ -8,6 +8,7 @@ const REPORT: SweepReport = {
   lobbies: 0,
   claims: { claimed: 0, skipped: 0 },
   joinLinks: 0,
+  pairingCodes: 0,
   nudges: { due: 0, sent: 0, failed: 0, skipped: 0, capped: false },
   deletions: 0,
 };

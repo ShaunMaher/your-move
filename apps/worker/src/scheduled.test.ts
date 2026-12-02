@@ -8,6 +8,7 @@ const clean: SweepReport = {
   lobbies: 1,
   claims: { claimed: 1, skipped: 0 },
   joinLinks: 0,
+  pairingCodes: 0,
   nudges: { due: 1, sent: 1, failed: 0, skipped: 0, capped: false },
   deletions: 0,
 };
@@ -43,6 +44,8 @@ describe("runScheduled", () => {
     ["a failed claim step", { ...clean, claims: null }],
     ["a failed lobby step", { ...clean, lobbies: null }],
     ["a failed deletion step", { ...clean, deletions: null }],
+    ["a failed join-link step", { ...clean, joinLinks: null }],
+    ["a failed pairing-code step (alpha A34)", { ...clean, pairingCodes: null }],
     [
       "a failed nudge",
       { ...clean, nudges: { due: 2, sent: 1, failed: 1, skipped: 0, capped: false } },

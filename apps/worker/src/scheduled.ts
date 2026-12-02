@@ -36,6 +36,8 @@ export async function runScheduled(
   if (
     report?.lobbies == null ||
     report.claims === null ||
+    report.joinLinks === null ||
+    report.pairingCodes === null ||
     report.deletions === null ||
     nudges === null ||
     nudges.failed > 0

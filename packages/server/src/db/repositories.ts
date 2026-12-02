@@ -956,6 +956,60 @@ export interface PendingDeletion {
   readonly email: NormalisedEmail | null;
 }
 
+/** A pairing code to store (06 §9.4): its keyed hash only, never the code. */
+interface NewPairingCode {
+  readonly childId: string;
+  readonly adultId: string;
+  readonly codeHash: string;
+  readonly at: number;
+  readonly expiresAt: number;
+}
+
+/**
+ * The ages a child's eligibility is judged against (06 §9.4, §9.5): its managing adult onboarded
+ * for `minAge` and adult-confirmed for `adultAge`.
+ */
+export interface EligibilityAges {
+  readonly minAge: number;
+  readonly adultAge: number;
+}
+
+/** Signing a child in on a device once its code is taken (06 §9.4). */
+export interface DevicePairing {
+  readonly childId: string;
+  readonly at: number;
+  readonly ages: EligibilityAges;
+  /** The new session: its id, token hash, expiry (the child's lifetime) and user agent. */
+  readonly session: {
+    readonly id: string;
+    readonly tokenHash: string;
+    readonly expiresAt: number;
+    readonly userAgent: string | null;
+  };
+  /** The token hash of the session the request carried, if any: it ends in the same batch. */
+  readonly presentedTokenHash: string | null;
+  /** The most live sessions a child keeps (3): the least recently seen beyond it go. */
+  readonly maxSessions: number;
+  /** The client's IP bucket hash, for `child_paired`. */
+  readonly ipHash: string | null;
+}
+
+/** A child signed in on a device (06 §9.4). */
+interface PairedDevice {
+  readonly displayName: string;
+  readonly adultId: string;
+  /** Whose session the device carried before, if one ended. */
+  readonly endedUserId: string | null;
+}
+
+/** One device signed in to a child profile: a live session (06 §9.9). */
+export interface ChildDeviceRecord {
+  readonly id: string;
+  readonly createdAt: number;
+  readonly lastSeenAt: number;
+  readonly userAgent: string | null;
+}
+
 /**
  * Child profiles as their managing adult manages them (06 §9.3, alpha A33). Every method that
  * names a child is scoped by its adult, and sees only children whose deletion hasn't started.
@@ -1021,6 +1075,52 @@ export interface HouseholdRepo {
     at: number,
     installed: readonly InstalledVersion[],
   ): Promise<boolean>;
+  /**
+   * Stores a pairing code for one of the adult's children, replacing the one it has, and writes
+   * `child_pairing_code_created` (the adult's) in one atomic batch guarded on the child being
+   * theirs; false when it isn't (06 §9.4).
+   */
+  storePairingCode(code: NewPairingCode): Promise<boolean>;
+  /**
+   * Takes a pairing code (06 §9.4, 08 T33): one statement deletes the code's row only while it is
+   * live at `at` and its child is eligible (not suspended or being deleted, and not paused: its
+   * adult onboarded for `minAge`, adult-confirmed for `adultAge`, not suspended or being deleted),
+   * and returns the child's id; null for any other code, the same work whatever the reason.
+   */
+  takePairingCode(codeHash: string, at: number, ages: EligibilityAges): Promise<string | null>;
+  /**
+   * Signs a child in on a device once its code is taken (06 §9.4), in one atomic batch guarded on
+   * the child still being eligible: the child's session, the end of the session the request
+   * carried (whoever's), the eviction of the child's least recently seen sessions beyond
+   * `maxSessions` (with their push subscriptions, 06 §4) and `child_paired`. Null when the child
+   * stopped being eligible meanwhile.
+   */
+  pairDevice(pairing: DevicePairing): Promise<PairedDevice | null>;
+  /** One of the adult's child's live sessions, most recently seen first (06 §9.9). */
+  childDevices(
+    adultId: string,
+    childId: string,
+    live: SessionCutoffs,
+  ): Promise<ChildDeviceRecord[]>;
+  /**
+   * Signs one of the adult's child's devices out: deletes that session (and its push
+   * subscription) with `child_device_signed_out`, in one batch; false when it isn't that child's.
+   */
+  signOutChildDevice(
+    adultId: string,
+    childId: string,
+    sessionId: string,
+    at: number,
+  ): Promise<boolean>;
+  /** Signs every device of one of the adult's children out, with one `child_device_signed_out`. */
+  signOutChildDevices(adultId: string, childId: string, at: number): Promise<void>;
+  /**
+   * Deletes every session and live pairing code of the adult's child profiles, with one
+   * `child_device_signed_out` when they manage any (logout-all's `signOutChildren`, 06 §9.9).
+   */
+  signOutChildren(adultId: string, at: number): Promise<void>;
+  /** Deletes up to `limit` pairing codes expired at `now` (03 §8); answers how many. */
+  deleteExpiredPairingCodes(now: number, limit: number): Promise<number>;
   /** Up to `limit` accounts whose deletion started and hasn't finished, children first. */
   pendingDeletions(limit: number): Promise<PendingDeletion[]>;
   /** How many accounts have been waiting to be deleted since before `before` (09 §5's alert). */

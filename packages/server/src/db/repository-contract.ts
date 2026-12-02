@@ -15,6 +15,7 @@ import { householdRepositoryContract } from "./household-contract.js";
 import { inviteRepositoryContract } from "./invite-contract.js";
 import { joinLinkRepositoryContract } from "./join-link-contract.js";
 import { nudgeRepositoryContract } from "./nudge-contract.js";
+import { pairingRepositoryContract } from "./pairing-contract.js";
 import { pushRepositoryContract } from "./push-contract.js";
 import type {
   GamePlayerRecord,
@@ -133,6 +134,7 @@ export function repositoryContract(name: string, connect: () => Promise<Contract
     feedbackRepositoryContract(() => target);
     childRepositoryContract(() => target);
     householdRepositoryContract(() => target);
+    pairingRepositoryContract(() => target);
 
     describe("users", () => {
       it("creates and finds a user by id and by email", async () => {

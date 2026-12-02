@@ -7,11 +7,15 @@ import {
   and,
   asc,
   count,
+  desc,
   eq,
+  gt,
   inArray,
   isNotNull,
   isNull,
   lt,
+  lte,
+  notInArray,
   or,
   type SQL,
   sql,
@@ -22,7 +26,9 @@ import { type Database, runBatch, runBatchEndingWith } from "./database.js";
 import { holdsNoSeat } from "./queries/departures.js";
 import { guardedInsert } from "./queries/transition.js";
 import type {
+  ChildDeviceRecord,
   ChildRecord,
+  EligibilityAges,
   HouseholdRepo,
   NewChild,
   PendingDeletion,
@@ -50,6 +56,17 @@ function ownChild(adultId: string, childId: string): SQL | undefined {
     eq(users.kind, "child"),
     isNull(users.deletionRequestedAt),
   );
+}
+
+/**
+ * The child `childId` is **eligible** (06 §9.4): a child profile that isn't suspended or being
+ * deleted, whose managing adult is an onboarded human not re-prompted (`MIN_AGE`), adult-confirmed
+ * for the current `ADULT_AGE`, and not suspended or being deleted (§9.5's pause, §9.11). The same
+ * rule as `childPaused` (accounts/children.ts), read inside the statement it guards. A35 and A36
+ * judge whether a child can be picked by it too.
+ */
+function childEligible(childId: SQL, ages: EligibilityAges): SQL {
+  return sql`EXISTS (SELECT 1 FROM ${users} AS child JOIN ${users} AS adult ON adult.id = child.owner_user_id WHERE child.id = ${childId} AND child.kind = 'child' AND child.suspended_at IS NULL AND child.deletion_requested_at IS NULL AND adult.kind = 'human' AND adult.onboarded_at IS NOT NULL AND adult.age_attested_min_age >= ${ages.minAge} AND adult.adult_attested_age >= ${ages.adultAge} AND adult.suspended_at IS NULL AND adult.deletion_requested_at IS NULL)`;
 }
 
 /** One more fits the sliding-window budget, read inside the statement it guards (06 §3.1). */
@@ -286,6 +303,242 @@ export function householdRepo(db: Database): HouseholdRepo {
         db.delete(users).where(started).returning({ id: users.id }),
       );
       return deleted.length === 1;
+    },
+    async storePairingCode(code) {
+      const own = sql`EXISTS (SELECT 1 FROM ${users} WHERE ${ownChild(code.adultId, code.childId)})`;
+      const stored = sql`EXISTS (SELECT 1 FROM ${pairingCodes} WHERE ${pairingCodes.childId} = ${code.childId} AND ${pairingCodes.codeHash} = ${code.codeHash})`;
+      const [, , rows] = await runBatch(db, [
+        // One live code per child: a new one replaces it (04 `pairing_codes`).
+        guardedInsert(
+          db,
+          pairingCodes,
+          {
+            childId: code.childId,
+            codeHash: code.codeHash,
+            createdBy: code.adultId,
+            createdAt: code.at,
+            expiresAt: code.expiresAt,
+          },
+          own,
+        ).onConflictDoUpdate({
+          target: pairingCodes.childId,
+          set: {
+            codeHash: code.codeHash,
+            createdBy: code.adultId,
+            createdAt: code.at,
+            expiresAt: code.expiresAt,
+          },
+        }),
+        guardedInsert(
+          db,
+          authEvents,
+          {
+            id: crypto.randomUUID(),
+            userId: code.adultId,
+            type: "child_pairing_code_created",
+            ipHash: null,
+            createdAt: code.at,
+          },
+          stored,
+        ),
+        db
+          .select({ id: pairingCodes.childId })
+          .from(pairingCodes)
+          .where(
+            and(eq(pairingCodes.childId, code.childId), eq(pairingCodes.codeHash, code.codeHash)),
+          ),
+      ]);
+      return Array.isArray(rows) && rows.length === 1;
+    },
+    async takePairingCode(codeHash, at, ages) {
+      // The one guarded delete that makes a code single use (06 §9.4, 08 T33): two redemptions of
+      // one code can't both get its row back.
+      const taken = await db
+        .delete(pairingCodes)
+        .where(
+          and(
+            eq(pairingCodes.codeHash, codeHash),
+            gt(pairingCodes.expiresAt, at),
+            childEligible(sql`${pairingCodes.childId}`, ages),
+          ),
+        )
+        .returning({ childId: pairingCodes.childId });
+      return taken[0]?.childId ?? null;
+    },
+    async pairDevice(pairing) {
+      const { childId, at, session } = pairing;
+      const created = sql`EXISTS (SELECT 1 FROM ${sessions} WHERE ${sessions.id} = ${session.id})`;
+      // The child's live sessions to keep: the new one, then the most recently seen (06 §9.4).
+      const kept = db
+        .select({ id: sessions.id })
+        .from(sessions)
+        .where(and(eq(sessions.userId, childId), gt(sessions.expiresAt, at)))
+        .orderBy(
+          desc(sql`${sessions.id} = ${session.id}`),
+          desc(sessions.lastSeenAt),
+          desc(sessions.createdAt),
+          desc(sessions.id),
+        )
+        .limit(pairing.maxSessions);
+      const ended =
+        pairing.presentedTokenHash === null
+          ? []
+          : [
+              db
+                .delete(sessions)
+                .where(and(eq(sessions.tokenHash, pairing.presentedTokenHash), created))
+                .returning({ userId: sessions.userId }),
+            ];
+      const results = await runBatch(db, [
+        guardedInsert(
+          db,
+          sessions,
+          {
+            id: session.id,
+            userId: childId,
+            tokenHash: session.tokenHash,
+            createdAt: at,
+            lastSeenAt: at,
+            expiresAt: session.expiresAt,
+            userAgent: session.userAgent,
+          },
+          childEligible(sql`${childId}`, pairing.ages),
+        ),
+        // The device's earlier session, whoever's, ends here (06 §9.4, 08 T36).
+        ...ended,
+        // A fourth device evicts the least recently seen; dead sessions go too. Their push
+        // subscriptions cascade (04), so the eviction is a complete revocation (06 §4).
+        db
+          .delete(sessions)
+          .where(
+            and(
+              eq(sessions.userId, childId),
+              created,
+              or(lte(sessions.expiresAt, at), notInArray(sessions.id, kept)),
+            ),
+          ),
+        guardedInsert(
+          db,
+          authEvents,
+          {
+            id: crypto.randomUUID(),
+            userId: childId,
+            type: "child_paired",
+            ipHash: pairing.ipHash,
+            createdAt: at,
+          },
+          created,
+        ),
+        db
+          .select({ displayName: users.displayName, adultId: users.ownerUserId })
+          .from(users)
+          .where(and(eq(users.id, childId), created)),
+      ]);
+      const child = (results.at(-1) as { displayName: string | null; adultId: string | null }[])[0];
+      if (child === undefined || child.adultId === null) return null;
+      const endedRows = ended.length === 0 ? [] : (results[1] as { userId: string }[]);
+      return {
+        displayName: child.displayName ?? "",
+        adultId: child.adultId,
+        endedUserId: endedRows[0]?.userId ?? null,
+      };
+    },
+    async childDevices(adultId, childId, live) {
+      const rows: ChildDeviceRecord[] = await db
+        .select({
+          id: sessions.id,
+          createdAt: sessions.createdAt,
+          lastSeenAt: sessions.lastSeenAt,
+          userAgent: sessions.userAgent,
+        })
+        .from(sessions)
+        .innerJoin(users, eq(users.id, sessions.userId))
+        .where(
+          and(
+            ownChild(adultId, childId),
+            gt(sessions.expiresAt, live.expiresAfter),
+            gt(sessions.createdAt, live.createdAfter),
+          ),
+        )
+        .orderBy(desc(sessions.lastSeenAt), desc(sessions.createdAt), asc(sessions.id));
+      return rows;
+    },
+    async signOutChildDevice(adultId, childId, sessionId, at) {
+      const theirs = and(
+        eq(sessions.id, sessionId),
+        eq(sessions.userId, childId),
+        sql`EXISTS (SELECT 1 FROM ${users} WHERE ${ownChild(adultId, childId)})`,
+      );
+      const [, deleted] = await runBatch(db, [
+        // Written while the session still exists, so only a real sign-out is recorded.
+        guardedInsert(
+          db,
+          authEvents,
+          {
+            id: crypto.randomUUID(),
+            userId: adultId,
+            type: "child_device_signed_out",
+            ipHash: null,
+            createdAt: at,
+          },
+          sql`EXISTS (SELECT 1 FROM ${sessions} WHERE ${theirs})`,
+        ),
+        db.delete(sessions).where(theirs).returning({ id: sessions.id }),
+      ]);
+      return Array.isArray(deleted) && deleted.length === 1;
+    },
+    async signOutChildDevices(adultId, childId, at) {
+      const own = sql`EXISTS (SELECT 1 FROM ${users} WHERE ${ownChild(adultId, childId)})`;
+      await runBatch(db, [
+        guardedInsert(
+          db,
+          authEvents,
+          {
+            id: crypto.randomUUID(),
+            userId: adultId,
+            type: "child_device_signed_out",
+            ipHash: null,
+            createdAt: at,
+          },
+          own,
+        ),
+        db.delete(sessions).where(and(eq(sessions.userId, childId), own)),
+      ]);
+    },
+    async signOutChildren(adultId, at) {
+      const children = db
+        .select({ id: users.id })
+        .from(users)
+        .where(and(eq(users.ownerUserId, adultId), eq(users.kind, "child")));
+      await runBatch(db, [
+        guardedInsert(
+          db,
+          authEvents,
+          {
+            id: crypto.randomUUID(),
+            userId: adultId,
+            type: "child_device_signed_out",
+            ipHash: null,
+            createdAt: at,
+          },
+          sql`EXISTS (SELECT 1 FROM ${users} WHERE ${users.ownerUserId} = ${adultId} AND ${users.kind} = 'child')`,
+        ),
+        db.delete(sessions).where(inArray(sessions.userId, children)),
+        db.delete(pairingCodes).where(inArray(pairingCodes.childId, children)),
+      ]);
+    },
+    async deleteExpiredPairingCodes(now, limit) {
+      const due = db
+        .select({ childId: pairingCodes.childId })
+        .from(pairingCodes)
+        .where(lte(pairingCodes.expiresAt, now))
+        .orderBy(asc(pairingCodes.expiresAt), asc(pairingCodes.childId))
+        .limit(limit);
+      const rows = await db
+        .delete(pairingCodes)
+        .where(inArray(pairingCodes.childId, due))
+        .returning({ childId: pairingCodes.childId });
+      return rows.length;
     },
     async pendingDeletions(limit) {
       const rows = await db

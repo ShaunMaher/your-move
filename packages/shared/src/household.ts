@@ -237,3 +237,146 @@ export const deleteChildRoute = createRoute({
     }),
   },
 });
+
+/** The body of `POST …/pairing-code`: only the step-up code, when one is needed. */
+export const CreatePairingCodeBodySchema = z
+  .object({ stepUpCode: StepUpCode.optional() })
+  .strict()
+  .openapi("CreatePairingCode");
+
+export const PairingCodeSchema = z
+  .object({
+    code: z.string().openapi({
+      description:
+        "10 Crockford base32 characters, shown once (the app shows them as two groups of five). Typed on the child's device in `POST /api/v1/auth/pair`; never stored, logged or emailed (06 §9.4).",
+      example: "K7Q2M9XH4P",
+    }),
+    expiresAt: z
+      .number()
+      .int()
+      .openapi({ description: "ms since the epoch: 10 minutes after it was made." }),
+  })
+  .strict()
+  .openapi("PairingCode");
+
+export const createPairingCodeRoute = createRoute({
+  operationId: "createPairingCode",
+  "x-scope": "session",
+  security: SESSION,
+  method: "post",
+  path: `${API_V1}/household/children/{id}/pairing-code`,
+  tags: ["Household"],
+  summary: "Make a pairing code to sign a child profile in on a device",
+  description:
+    "Session only, an **adult** action (06 §9.2, §9.4) with the `child_pair` step-up, the household step-up window, or a sign-in in the last 15 minutes. Valid for 10 minutes and single use; replaces the child's live code if there is one. At most `LIMIT_PAIRING_CODES_USER_DAY` (20) a day. Writes `child_pairing_code_created`. `:id` is resolved against your own household before any gate.",
+  request: {
+    params: ChildParams,
+    body: {
+      required: false,
+      content: { "application/json": { schema: CreatePairingCodeBodySchema } },
+    },
+  },
+  responses: {
+    201: {
+      description: "The code, shown once.",
+      content: { "application/json": { schema: PairingCodeSchema } },
+    },
+    ...errors({
+      ...COMMON_ERRORS,
+      ...BODY_ERRORS,
+      400: "A wrong, expired or other-purpose `stepUpCode` (`INVALID_CODE`), or an invalid request (`BAD_REQUEST`).",
+      403: `\`BAD_ORIGIN\`, \`CHILD_NOT_ALLOWED\`, \`SUSPENDED\`, ${ADULT_GATES}, \`CONSENT_REQUIRED\` (the child's consent was given to older wording).`,
+      404: NOT_FOUND,
+      429: "Too many writes, pairing codes today, or step-up code attempts (`RATE_LIMITED`).",
+    }),
+  },
+});
+
+/** One device signed in to a child profile: one of its live sessions (06 §9.9). */
+export const ChildDeviceSchema = z
+  .object({
+    id: z.string(),
+    createdAt: z.number().int().openapi({ description: "When it was signed in (ms)." }),
+    lastSeenAt: z.number().int().openapi({ description: "Last used, to the hour (ms)." }),
+    userAgent: z
+      .string()
+      .nullable()
+      .openapi({ description: "The browser's user agent, truncated to 200 characters." }),
+  })
+  .strict()
+  .openapi("ChildDevice");
+
+export const ChildDeviceListSchema = z
+  .object({ devices: z.array(ChildDeviceSchema) })
+  .strict()
+  .openapi("ChildDeviceList");
+
+const KEPT_OFF =
+  "Kept with `CHILD_PROFILES` off for an adult who manages child profiles (06 §9.1), so a lost device can be signed out meanwhile.";
+
+export const listChildDevicesRoute = createRoute({
+  operationId: "listChildDevices",
+  "x-scope": "session",
+  security: SESSION,
+  method: "get",
+  path: `${API_V1}/household/children/{id}/devices`,
+  tags: ["Household"],
+  summary: "The devices signed in to a child profile",
+  description: `Session only, the managing adult's (06 §9.9): the child's live sessions, most recently used first (at most 3). ${KEPT_OFF}`,
+  request: { params: ChildParams },
+  responses: {
+    200: {
+      description: "The child's devices.",
+      content: { "application/json": { schema: ChildDeviceListSchema } },
+    },
+    ...errors({
+      ...COMMON_ERRORS,
+      403: "`CHILD_NOT_ALLOWED` (a child profile's session) or `SUSPENDED`.",
+      404: NOT_FOUND,
+    }),
+  },
+});
+
+const ChildDeviceParams = z.object({ id: ChildId, sessionId: z.string().min(1).max(64) }).strict();
+
+export const signOutChildDeviceRoute = createRoute({
+  operationId: "signOutChildDevice",
+  "x-scope": "session",
+  security: SESSION,
+  method: "delete",
+  path: `${API_V1}/household/children/{id}/devices/{sessionId}`,
+  tags: ["Household"],
+  summary: "Sign one of a child profile's devices out",
+  description: `Session only, body-less, no gate: restricting is always allowed (06 §9.2). Deletes that session with its push subscription (06 §4). Writes \`child_device_signed_out\`. ${KEPT_OFF}`,
+  request: { params: ChildDeviceParams },
+  responses: {
+    204: { description: "Signed out." },
+    ...errors({
+      ...COMMON_ERRORS,
+      403: "`BAD_ORIGIN`, `CHILD_NOT_ALLOWED` or `SUSPENDED`.",
+      404: "Not one of your child profiles, or not one of its devices (`NOT_FOUND`); with `CHILD_PROFILES` off, also the `404` of an unregistered path (06 §9.1).",
+      429: "Too many writes (`RATE_LIMITED`).",
+    }),
+  },
+});
+
+export const signOutChildDevicesRoute = createRoute({
+  operationId: "signOutChildDevices",
+  "x-scope": "session",
+  security: SESSION,
+  method: "delete",
+  path: `${API_V1}/household/children/{id}/devices`,
+  tags: ["Household"],
+  summary: "Sign every device of a child profile out",
+  description: `Session only, body-less, no gate (06 §9.2). Deletes every session of the child with its push subscriptions (06 §4). Writes one \`child_device_signed_out\`. ${KEPT_OFF}`,
+  request: { params: ChildParams },
+  responses: {
+    204: { description: "Signed out everywhere." },
+    ...errors({
+      ...COMMON_ERRORS,
+      403: "`BAD_ORIGIN`, `CHILD_NOT_ALLOWED` or `SUSPENDED`.",
+      404: NOT_FOUND,
+      429: "Too many writes (`RATE_LIMITED`).",
+    }),
+  },
+});

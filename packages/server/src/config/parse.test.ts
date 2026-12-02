@@ -573,6 +573,9 @@ describe("parseConfig: the outbound email budget (08 §4.2)", () => {
         LIMIT_CHILDREN_PER_ADULT: "3",
         LIMIT_CHILD_NAMES_30D: "4",
         LIMIT_HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY: "5",
+        LIMIT_PAIRING_CODES_USER_DAY: "6",
+        LIMIT_PAIR_IP_HOUR: "7",
+        LIMIT_PAIR_FAIL_GLOBAL_HOUR: "8",
       },
       NODE,
     ).limits;
@@ -580,6 +583,9 @@ describe("parseConfig: the outbound email budget (08 §4.2)", () => {
       CHILDREN_PER_ADULT: 3,
       CHILD_NAMES_30D: 4,
       HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY: 5,
+      PAIRING_CODES_USER_DAY: 6,
+      PAIR_IP_HOUR: 7,
+      PAIR_FAIL_GLOBAL_HOUR: 8,
     });
   });
 

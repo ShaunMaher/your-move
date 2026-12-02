@@ -73,8 +73,8 @@ export interface IssueOutcome {
  */
 const SILENT_COUNTER = "silent";
 
-/** The per-bucket checks of one limit. */
-function bucketChecks(
+/** The per-bucket checks of one limit, each with its bucket's multiplier (08 §4.1). */
+export function bucketChecks(
   buckets: ClientBuckets,
   name: LimitCheck["name"],
   amount: 0 | 1,

@@ -1,8 +1,9 @@
 /**
  * The one `sweep()` (docs/spec/03-architecture.md §8): scheduled work, run by the Worker's Cron
- * Trigger or a Node `setInterval`. The alpha has five steps: expiring overdue lobbies and claiming
- * pending email-invite seats (A17), deleting expired join links (A18), sending due email nudges
- * (A6), then resuming unfinished account deletions (A33); the others arrive with their milestones.
+ * Trigger or a Node `setInterval`. The alpha has six steps: expiring overdue lobbies and claiming
+ * pending email-invite seats (A17), deleting expired join links (A18) and pairing codes (A34),
+ * sending due email nudges (A6), then resuming unfinished account deletions (A33); the others
+ * arrive with their milestones.
  * A failing step is logged by class and the rest still run. The Worker runs the deletions in a
  * Cron Trigger invocation of their own ({@link createDeletionSweep}), since the other steps
  * already take most of one invocation's D1 statements (09 §3).
@@ -33,6 +34,8 @@ export interface SweepOptions {
   readonly lobbiesPerRun: number;
   /** Expired join links one run deletes at most (03 §8): one statement however many (09 §3). */
   readonly joinLinksPerRun: number;
+  /** Expired pairing codes one run deletes at most (03 §8, 06 §9.11): one statement (09 §3). */
+  readonly pairingCodesPerRun: number;
   /**
    * Steps one run's unfinished account deletions take at most (03 §8, 04 §Account deletion): a
    * game's departure or an account's finishing batch each; 100 on Node. 0 leaves the step out of
@@ -50,6 +53,8 @@ export interface SweepReport {
   readonly claims: ClaimReport | null;
   /** Expired join links deleted (03 §8). */
   readonly joinLinks: number | null;
+  /** Expired pairing codes deleted (03 §8, alpha A34). */
+  readonly pairingCodes: number | null;
   readonly nudges: NudgeReport | null;
   /** Unfinished account deletions finished (04 §Account deletion, alpha A33). */
   readonly deletions: number | null;
@@ -97,6 +102,12 @@ export function createSweep(options: SweepOptions): Sweep {
     const joinLinks = await step("joinLinks", () =>
       platform.repos.joinLinks.deleteExpired(platform.now().getTime(), options.joinLinksPerRun),
     );
+    const pairingCodes = await step("pairingCodes", () =>
+      platform.repos.household.deleteExpiredPairingCodes(
+        platform.now().getTime(),
+        options.pairingCodesPerRun,
+      ),
+    );
     const nudges = await step("nudges", () =>
       sendDueNudges({ platform, registry, keys, perRun: options.nudgesPerRun }),
     );
@@ -111,6 +122,9 @@ export function createSweep(options: SweepOptions): Sweep {
         ? { claimsFailedStep: true }
         : { invitesClaimed: claims.claimed, invitesSkipped: claims.skipped }),
       ...(joinLinks === null ? { joinLinksFailedStep: true } : { joinLinksExpired: joinLinks }),
+      ...(pairingCodes === null
+        ? { pairingCodesFailedStep: true }
+        : { pairingCodesExpired: pairingCodes }),
       ...(deletions === null
         ? { deletionsFailedStep: true }
         : { accountDeletionsFinished: deletions }),
@@ -124,7 +138,7 @@ export function createSweep(options: SweepOptions): Sweep {
             nudgesCapped: nudges.capped,
           }),
     });
-    return { lobbies, claims, joinLinks, nudges, deletions };
+    return { lobbies, claims, joinLinks, pairingCodes, nudges, deletions };
   };
 }
 
