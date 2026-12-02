@@ -7,7 +7,7 @@ Cloudflare and by the Node runtime on startup; §Migrations below has the rules.
 is created by the first migration, before the milestones that use it, except `feedback`, which
 migration `0003_feedback` adds (alpha A28), and the child-profile columns and tables
 (`users.adult_attested_*` and `child_consent_*`, `pairing_codes`, `household_links`,
-`household_requests`), which one additive migration adds in alpha A31 (06 §9).
+`household_requests`), which one additive migration adds in alpha A32 (06 §9).
 
 Conventions:
 

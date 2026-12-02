@@ -121,7 +121,7 @@ development build, or no worker in control yet) none is sent.
 
 **Child profiles** (06 §9; everything here exists only while `GET /api/v1/config` has
 `childProfiles`, and nothing of it otherwise). User-facing copy marked LEGAL in 06 §9 is a
-placeholder until the legal review (Q20) and is replaced in A36.
+placeholder until the legal review (Q20) and is replaced in A37.
 
 - **Sign-in screen**: under the email step, a link "Signing in a child? Use a pairing code" to
   `/pair`. `/pair` has one field, "Pairing code" (`autocomplete="off"`, `autocapitalize="characters"`,

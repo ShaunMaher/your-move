@@ -277,7 +277,7 @@ provider with a larger quota.
   market the service to children. A privacy review is required before any child accounts (Q20,
   roadmap M7).
 - **Child profiles** (06 §9), only with `CHILD_PROFILES` on, which stays off until the legal
-  review of Q20 signs off (10, A37). What is kept about a child: the display name the adult
+  review of Q20 signs off (10, A38). What is kept about a child: the display name the adult
   picked, the consent's time and text version, the child's games and moves, settings, blocks,
   devices (session user agent and times, push subscriptions while allowed), and `child_paired`
   events with a keyed IP hash; never an email address, age, birth date, real name, photo,

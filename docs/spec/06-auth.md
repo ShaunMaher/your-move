@@ -689,7 +689,7 @@ and deleted together with its owner.
 
 ## 9. Child profiles
 
-Alpha A30 (spec; built by A31–A37, 10). A **child profile** is an account without an email
+Alpha A30 (spec; built by A32–A38, 10). A **child profile** is an account without an email
 address, created, named, signed in and deleted by an adult account (its **managing adult**), for a
 child too young to have an account of their own. It replaces "children play through a parent's
 account" (§5) on an instance whose operator turns it on. Q20 records the decisions and the open
