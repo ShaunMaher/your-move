@@ -24,6 +24,7 @@ import { useSignOut } from "../use-sign-out.js";
 import { BlockedPlayers } from "./BlockedPlayers.js";
 import { Page } from "./Page.js";
 import { Problem } from "./Problem.js";
+import { SourceLink } from "./SourceLink.js";
 
 interface SettingsProps {
   readonly api: ApiClient;
@@ -36,6 +37,8 @@ interface SettingsProps {
   /** A call answered 401: the session ended elsewhere. */
   readonly onSessionLost: () => void;
   readonly onSignedOut: () => void;
+  /** `SOURCE_URL`, when the operator has set it (alpha A31). */
+  readonly sourceUrl?: string | undefined;
 }
 
 /**
@@ -293,6 +296,7 @@ export function Settings({
   onMeChanged,
   onSessionLost,
   onSignedOut,
+  sourceUrl,
 }: SettingsProps) {
   const [confirming, setConfirming] = useState(false);
   const [revokeTokens, setRevokeTokens] = useState(true);
@@ -357,6 +361,14 @@ export function Settings({
           </Link>
         </p>
       </section>
+      {sourceUrl === undefined ? null : (
+        <section className="card stack" aria-labelledby="source-heading">
+          <h2 id="source-heading">About</h2>
+          <p>
+            <SourceLink url={sourceUrl} />
+          </p>
+        </section>
+      )}
       <section className="card stack" aria-labelledby="signout-heading">
         <h2 id="signout-heading">Sign out</h2>
         <button

@@ -711,12 +711,23 @@ export interface components {
       minAge: number;
       /** @description The operator's statement of how long logs, backups and the email provider's copies of sent messages are kept (PRIVACY_RETENTION), for the privacy page; absent when not set. */
       privacyRetention?: string;
+      /** @description Where the instance's source code lives: an absolute https URL (SOURCE_URL); absent when not set. */
+      sourceUrl?: string;
       /** @description Web Push application server key, when push is configured. */
       vapidPublicKey?: string;
       /** @description Turnstile site key, when Turnstile is enabled. */
       turnstileSiteKey?: string;
       /** @description Whether players may upload word lists (DICTIONARY_UPLOADS). */
       uploadsEnabled: boolean;
+      /** @description The enabled game types, in installation order, for the signed-out landing page; the full catalog needs a session. */
+      games: {
+        /** @description The game type's id. */
+        type: string;
+        /** @description Neutral display name from the manifest. */
+        name: string;
+        /** @description One-line description from the manifest. */
+        description: string;
+      }[];
     };
     EmptyObject: Record<string, never>;
     OtpRequest: {

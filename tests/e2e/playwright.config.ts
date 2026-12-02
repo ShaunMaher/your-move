@@ -75,6 +75,8 @@ export default defineConfig({
       EMAIL_PROVIDER: "console",
       EMAIL_FROM: "no-reply@localhost",
       OPERATOR_CONTACT: "ops@localhost",
+      // Placeholder: shows the landing ribbon and menu links (alpha A31).
+      SOURCE_URL: "https://github.com/example/repo",
       DATABASE_PATH,
       // Every test signs in from the one address of this machine; the limits are exercised by the
       // server's own tests, not here.

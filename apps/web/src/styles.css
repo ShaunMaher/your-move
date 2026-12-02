@@ -649,3 +649,89 @@ summary {
   height: 2rem;
   color: var(--color-accent);
 }
+
+/*
+ * The signed-out landing page (07 §1, alpha A31): the text scrolls if it must, and the one
+ * action sits at the bottom of the screen (the bottom half of a phone, 07 §5), in view without
+ * scrolling.
+ */
+.landing {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+}
+
+.landing-tagline {
+  font-size: 1.15rem;
+  font-weight: 600;
+}
+
+.landing-body {
+  flex: 1;
+}
+
+.landing-games,
+.landing-points {
+  margin: 0;
+  padding-left: 1.25rem;
+}
+
+.landing-note {
+  color: var(--color-muted);
+}
+
+.landing-action {
+  position: sticky;
+  bottom: 0;
+  margin: 0 calc(-1 * var(--space)) calc(-1 * var(--space));
+  padding: var(--space);
+  background: var(--color-bg);
+}
+
+.landing-action .button {
+  width: 100%;
+}
+
+/*
+ * The "Fork me" corner ribbon (alpha A31): a triangle in the top-right corner, our own CSS and
+ * text. The landing bar is tall enough that the heading starts below it, so it covers nothing.
+ */
+.landing .bar {
+  min-height: 6.5rem;
+  align-items: flex-start;
+}
+
+.ribbon {
+  position: absolute;
+  top: 0;
+  right: 0;
+  z-index: 1;
+  width: 7.5rem;
+  height: 7.5rem;
+  overflow: hidden;
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+  text-decoration: none;
+}
+
+.ribbon span {
+  position: absolute;
+  top: 2.55rem;
+  right: -1.4rem;
+  width: 9rem;
+  padding: 0.15rem 0;
+  box-sizing: border-box;
+  text-align: center;
+  font-size: 0.65rem;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  color: var(--color-accent-fg);
+  background: var(--color-accent);
+  transform: rotate(45deg);
+  box-shadow: 0 0 0 1px var(--color-accent-fg);
+}
+
+.ribbon:focus-visible {
+  outline: 3px solid var(--color-fg);
+  outline-offset: -4px;
+}

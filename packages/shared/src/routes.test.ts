@@ -48,6 +48,7 @@ describe("schemas reject unknown fields (.strict())", () => {
         operatorContact: "ops@example.org",
         minAge: 13,
         uploadsEnabled: true,
+        games: [{ type: "words", name: "Words", description: "A word game." }],
       },
       {
         appName: "A",
@@ -55,6 +56,7 @@ describe("schemas reject unknown fields (.strict())", () => {
         operatorContact: "ops@example.org",
         minAge: 13,
         uploadsEnabled: true,
+        games: [{ type: "words", name: "Words", description: "A word game." }],
         appSecret: "x",
       },
     ],
