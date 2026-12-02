@@ -49,6 +49,7 @@ import { honoPath } from "../http/hono-path.js";
 import type { AppEnv, Platform } from "../platform.js";
 import { sendAddedPushes, sendNewInvitationPushes, sendTransitionPushes } from "../push/notify.js";
 import { registerBlockRoutes } from "./block-routes.js";
+import { gameContext, installedVersions } from "./context.js";
 import { createGame, type InvitationNotices } from "./create.js";
 import { expireIfOverdue, expireOverdueLobbies, loadCurrent } from "./expiry.js";
 import { sendInviteMail } from "./invite-mail.js";
@@ -79,7 +80,6 @@ import {
 } from "./lifecycle.js";
 import {
   addableUserIds,
-  engineOf,
   envelope,
   invitationOf,
   memberRow,
@@ -256,21 +256,8 @@ export function registerGameRoutes(app: OpenAPIHono<AppEnv>, options: GameRouteO
   };
 
   /** The module context of a loaded game, or `409 GAME_UNAVAILABLE` (02 §7.3). */
-  const contextOf = (loaded: LoadedGame): GameContext => {
-    const definition = engineOf({ game: loaded.game, type: registry.get(loaded.game.gameType) });
-    if (definition === undefined) throw ApiError.of("GAME_UNAVAILABLE");
-    const parsed = definition.optionsSchema.safeParse(JSON.parse(loaded.game.options));
-    if (!parsed.success) throw new Error("stored options don't match the module's schema");
-    return {
-      game: loaded.game,
-      players: loaded.players,
-      definition,
-      options: parsed.data,
-      state: loaded.game.state === null ? null : (JSON.parse(loaded.game.state) as unknown),
-      random: options.random(),
-      joinLink: loaded.joinLink,
-    };
-  };
+  const contextOf = (loaded: LoadedGame): GameContext =>
+    gameContext(loaded, registry, options.random);
 
   /**
    * The blocks among a lobby's users, for the transitions that check them: accept and start (02
@@ -897,11 +884,7 @@ export function registerGameRoutes(app: OpenAPIHono<AppEnv>, options: GameRouteO
     contextOf,
     applyAs,
     lobbiesPerCall: options.blockLobbies,
-    installed: registry
-      .all()
-      .flatMap((type) =>
-        type.versions.map((gameVersion) => ({ gameType: type.type, gameVersion })),
-      ),
+    installed: installedVersions(registry),
   });
 
   app.openapi(markSeenRoute, async (c) => {

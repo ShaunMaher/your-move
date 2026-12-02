@@ -640,20 +640,20 @@ export function cancel(
 
 /**
  * `POST /decline` in the lobby (02 §4 Decline): an invited or joined player other than the
- * creator. The lobby ends `declined` when it can no longer fill: fewer than `min` joined and
- * invited, and no live join link to bring anyone else.
+ * creator; or, as `left`, a joined one's leave. The lobby ends `declined` when it can no longer
+ * fill: fewer than `min` joined and invited, and no live join link to bring anyone else.
  */
 function declineInLobby(
   ctx: GameContext,
   viewer: GamePlayerRecord,
   now: number,
+  as: "declined" | "left" = "declined",
 ): GameWriteSet | Refusal {
   if (viewer.joinedVia === "creator") return { refused: "NOT_ALLOWED" };
-  if (viewer.state !== "invited" && viewer.state !== "joined") return { refused: "WRONG_STATUS" };
-  const own = { id: viewer.id, set: { state: "declined" as const, inviteEmail: null } };
-  const players = ctx.players.map((row) =>
-    row.id === viewer.id ? { ...row, state: "declined" as const } : row,
-  );
+  const from = as === "left" ? ["joined"] : ["invited", "joined"];
+  if (!from.includes(viewer.state)) return { refused: "WRONG_STATUS" };
+  const own = { id: viewer.id, set: { state: as, inviteEmail: null } };
+  const players = ctx.players.map((row) => (row.id === viewer.id ? { ...row, state: as } : row));
   const { joined, invited } = lobbyCounts(players);
   const { min } = ctx.definition.players(ctx.options);
   if (joined + invited >= min || linkLive(ctx.joinLink, now)) {
@@ -887,6 +887,29 @@ export function resign(
     run: (rng) => ctx.definition.onResign(ctx.state, seat, rng, "resign"),
     now,
   });
+}
+
+/**
+ * Account deletion's step for one game (04 §Account deletion step 2, 02 §4), as the departing
+ * user's own transition: in an `active` game where they are `playing`, the decline rule if they
+ * haven't acted yet, otherwise a resign; in a `lobby`, Cancel if they created it, Leave if they
+ * joined it, Decline if they are invited (whatever the invitation's delivery). Null when the user
+ * holds nothing that could hold the game up.
+ */
+export function departure(
+  ctx: GameContext,
+  row: GamePlayerRecord,
+  now: number,
+): GameWriteSet | ModuleOutcome | null {
+  let outcome: GameWriteSet | ModuleOutcome | Refusal | null = null;
+  if (ctx.game.status === "lobby") {
+    if (row.joinedVia === "creator") outcome = cancel(ctx, row, now);
+    else if (row.state === "joined") outcome = declineInLobby(ctx, row, now, "left");
+    else if (row.state === "invited") outcome = declineInLobby(ctx, row, now);
+  } else if (ctx.game.status === "active" && row.state === "playing") {
+    outcome = row.actedOnce === 0 ? declineActive(ctx, row, now) : resign(ctx, row, now);
+  }
+  return outcome === null || isRefusal(outcome) ? null : outcome;
 }
 
 /** Whether a lifecycle function refused. */

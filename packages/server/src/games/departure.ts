@@ -1,0 +1,109 @@
+/**
+ * Account deletion's game steps (docs/spec/04-data-model.md §Account deletion step 2, 02 §4):
+ * the departing user resigns or declines in each `active` game where they are playing, cancels
+ * the lobbies they created and leaves or declines the others, each as their own `write_token`
+ * transition (03 §5.2) with the usual retries, so no game waits for an account that is gone.
+ * Alpha A33 runs them for child profiles (06 §9.11); they take nothing of a child, so the adult
+ * steps can use them as they are when M4 builds them.
+ */
+import type { Text } from "@your-move/sdk";
+
+import type { GameWriteSet, LoadedGame } from "../db/repositories.js";
+import type { Platform } from "../platform.js";
+import { sendTransitionPushes } from "../push/notify.js";
+import { gameContext, installedVersions } from "./context.js";
+import { loadCurrent } from "./expiry.js";
+import { departure, isModuleOutcome, SERVER_ATTEMPTS } from "./lifecycle.js";
+import type { RandomFactory } from "./random.js";
+import type { GameRegistry } from "./registry.js";
+
+export interface DepartureDeps {
+  readonly platform: Platform;
+  readonly registry: GameRegistry;
+  readonly random: RandomFactory;
+  /**
+   * Runs a transition's pushes after the work (a request's `waitUntil`, or at once in the sweep);
+   * a failure is the task's own to log.
+   */
+  readonly defer: (task: () => Promise<unknown>) => void;
+}
+
+/** What one call did: `done` once the user holds nothing that could hold a game up. */
+export interface DepartureReport {
+  readonly done: boolean;
+  /** Games looked at, against the call's budget. */
+  readonly games: number;
+}
+
+/** The error's class for a log line, never its message (09 §5). */
+function errorClass(error: unknown): string {
+  return error instanceof Error ? error.constructor.name : typeof error;
+}
+
+/**
+ * Takes `userId` out of up to `budget` of their games, oldest first. A game whose every attempt
+ * lost a race, or that failed, stays for the next call; `done` is false while any is left.
+ * Orphaned games (02 §7.3) are left to the orphan sweep and never hold the deletion up.
+ */
+export async function leaveGames(
+  deps: DepartureDeps,
+  userId: string,
+  budget: number,
+): Promise<DepartureReport> {
+  const { platform } = deps;
+  const { repos, log } = platform;
+  const ids = await repos.games.departures(userId, installedVersions(deps.registry), budget + 1);
+  const mine = ids.slice(0, budget);
+  let left = ids.length > budget;
+  for (const gameId of mine) {
+    try {
+      if (!(await leaveOne(deps, gameId, userId))) left = true;
+    } catch (error) {
+      left = true;
+      log.warn("account deletion's game step failed", { errorClass: errorClass(error) });
+    }
+  }
+  return { done: !left, games: mine.length };
+}
+
+/** One game's step from a fresh read, retried on a lost race (03 §5.2); true once nothing is left. */
+async function leaveOne(deps: DepartureDeps, gameId: string, userId: string): Promise<boolean> {
+  const { platform } = deps;
+  const { repos } = platform;
+  for (let attempt = 0; attempt < SERVER_ATTEMPTS; attempt++) {
+    const now = platform.now().getTime();
+    // An overdue lobby is expired first, which takes it out of the step (03 §8).
+    const loaded = await loadCurrent(repos, gameId, userId, now);
+    const row = loaded?.players.find((player) => player.userId === userId);
+    if (loaded === null || row === undefined) return true;
+    const outcome = departure(gameContext(loaded, deps.registry, deps.random), row, now);
+    if (outcome === null) return true;
+    const writes = isModuleOutcome(outcome) ? outcome.writes : outcome;
+    if ((await repos.games.applyTransition(gameId, loaded.game.version, writes)) === "ok") {
+      notify(deps, loaded, writes, userId, isModuleOutcome(outcome) ? outcome.describe : null);
+      return true;
+    }
+  }
+  platform.log.warn("account deletion's game step kept losing races", {
+    attempts: SERVER_ATTEMPTS,
+  });
+  return false;
+}
+
+/**
+ * The others hear of a resign or a decline in a game under way as of any (03 §7); a lobby's
+ * cancel, leave or decline reaches them as realtime only, with no push or email (04 step 2).
+ */
+function notify(
+  deps: DepartureDeps,
+  before: LoadedGame,
+  writes: GameWriteSet,
+  userId: string,
+  describe: Text | null,
+): void {
+  const { platform } = deps;
+  if (before.game.status !== "active" || !platform.push.enabled) return;
+  deps.defer(() =>
+    sendTransitionPushes(platform, { before, writes, actorUserId: userId, describe }),
+  );
+}
