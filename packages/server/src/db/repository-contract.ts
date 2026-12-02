@@ -11,6 +11,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { address, authRepositoryContract } from "./auth-contract.js";
 import { childRepositoryContract } from "./child-contract.js";
 import { feedbackRepositoryContract } from "./feedback-contract.js";
+import { householdRepositoryContract } from "./household-contract.js";
 import { inviteRepositoryContract } from "./invite-contract.js";
 import { joinLinkRepositoryContract } from "./join-link-contract.js";
 import { nudgeRepositoryContract } from "./nudge-contract.js";
@@ -131,6 +132,7 @@ export function repositoryContract(name: string, connect: () => Promise<Contract
     joinLinkRepositoryContract(() => target);
     feedbackRepositoryContract(() => target);
     childRepositoryContract(() => target);
+    householdRepositoryContract(() => target);
 
     describe("users", () => {
       it("creates and finds a user by id and by email", async () => {
@@ -928,6 +930,47 @@ export function repositoryContract(name: string, connect: () => Promise<Contract
         await make(T0 - 4, "lobby", [player({ userId: other })]); // not the user's
         expect(await repos.games.overdueLobbies(user, T0, 10)).toEqual([older, old]);
         expect(await repos.games.overdueLobbies(user, T0, 1)).toEqual([older]);
+      });
+
+      it("lists the games account deletion takes a user out of, installed only, oldest first (alpha A33)", async () => {
+        const user = await human();
+        const other = await human();
+        const make = async (
+          createdAt: number,
+          status: NewGame["status"],
+          row: Partial<NewGamePlayer>,
+          gameVersion = 1,
+        ) => {
+          const game = newGame({ createdAt, status, gameVersion });
+          await repos.games.create(game, [player({ userId: user, ...row })]);
+          return game.id;
+        };
+        const created = await make(T0 - 6, "lobby", { joinedVia: "creator" });
+        const invited = await make(T0 - 5, "lobby", { state: "invited", joinedAt: null });
+        // Whatever its delivery: an inert invitation still names the user (04 step 2).
+        const inert = await make(T0 - 4, "lobby", {
+          state: "invited",
+          delivery: "inert",
+          joinedAt: null,
+        });
+        const playing = await make(T0 - 3, "active", { state: "playing", seat: 0 });
+        // Nothing to take them out of: a seat already out, a declined row, an ended game.
+        await make(T0 - 2, "active", { state: "out", seat: 0 });
+        await make(T0 - 2, "lobby", { state: "declined" });
+        await make(T0 - 2, "finished", { state: "out", seat: 0 });
+        await make(T0 - 2, "cancelled", {});
+        // An orphaned game (a rules version this build doesn't run) is the orphan sweep's.
+        await make(T0 - 2, "active", { state: "playing", seat: 0 }, 99);
+        await repos.games.create(newGame(), [player({ userId: other })]);
+        const installed = [{ gameType: "contract", gameVersion: 1 }];
+        expect(await repos.games.departures(user, installed, 10)).toEqual([
+          created,
+          invited,
+          inert,
+          playing,
+        ]);
+        expect(await repos.games.departures(user, installed, 2)).toEqual([created, invited]);
+        expect(await repos.games.departures(user, [], 10)).toEqual([]);
       });
 
       it("creates resources and invites with the game, and reads the game with its players at once", async () => {

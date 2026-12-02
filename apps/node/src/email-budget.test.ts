@@ -36,6 +36,15 @@ const COUNTED: Readonly<
       accountDeletedEmail: "takeOtpEmailRoom",
     },
   },
+  // OTP_EMAIL_GLOBAL_HOUR and _DAY: the household step-up codes (06 §9.2);
+  // HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY: the child-deleted notice (06 §9.3, alpha A33).
+  "packages/server/src/household/routes.ts": {
+    sends: 2,
+    templates: {
+      householdCodeEmail: "issueStepUpCode",
+      childDeletedEmail: "takeHouseholdNoticeRoom",
+    },
+  },
   // INVITE_EMAILS_GLOBAL_DAY: the invite email and, since alpha A20, the invitation email to a
   // user with email nudges on (06 §6.2), through the same tiers.
   "packages/server/src/games/invite-mail.ts": {

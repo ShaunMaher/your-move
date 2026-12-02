@@ -7,7 +7,12 @@
  *
  * Each limit has a `LIMIT_<NAME>` override (09 §1); the names below are the known ones.
  */
-import type { RateLimitCount, RateLimitHit, Repositories } from "../db/repositories.js";
+import type {
+  RateLimitCount,
+  RateLimitHit,
+  Repositories,
+  WindowBudget,
+} from "../db/repositories.js";
 
 /** The part of the configuration the limits read (`LIMIT_*` overrides, 09 §1). */
 interface LimitConfig {
@@ -71,27 +76,54 @@ const LIMITS = {
   FEEDBACK_USER_DAY: { limit: 10, windowMs: DAY },
   // And instance-wide, so many accounts together can't fill the database (review A28-S-2).
   FEEDBACK_GLOBAL_DAY: { limit: 200, windowMs: DAY },
+  // Child profiles (alpha A33, 06 §9.3): child names per adult, creations and renames together,
+  // and the household notices instance-wide (pairing and deletion notices, 08 §4.2).
+  CHILD_NAMES_30D: { limit: 6, windowMs: 30 * DAY },
+  HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY: { limit: 100, windowMs: DAY },
 } as const satisfies Record<string, LimitRule>;
+
+/**
+ * Limits on how many of something may exist at once rather than per window (08 §4), with their
+ * `LIMIT_*` overrides: live child profiles per adult (06 §9.3).
+ */
+const LIVE_LIMITS = {
+  CHILDREN_PER_ADULT: 6,
+} as const satisfies Record<string, number>;
+
+type LiveLimitName = keyof typeof LIVE_LIMITS;
+
+/** The effective cap of a live-count limit (`LIMIT_<NAME>` or the default). */
+export function liveLimitOf(config: LimitConfig, name: LiveLimitName): number {
+  return config.limits[name] ?? LIVE_LIMITS[name];
+}
 
 export type LimitName = keyof typeof LIMITS;
 
-/** Every `LIMIT_*` name the rate limiter reads (the config parser refuses unknown ones). */
-export const RATE_LIMIT_NAMES: readonly string[] = Object.keys(LIMITS);
+/**
+ * Every `LIMIT_*` name the limits read, windowed and live-count (the config parser refuses unknown
+ * ones).
+ */
+export const RATE_LIMIT_NAMES: readonly string[] = [
+  ...Object.keys(LIMITS),
+  ...Object.keys(LIVE_LIMITS),
+];
 
 /**
  * The instance-wide day caps of the outbound email budget (08 §4.2): every email the server sends
- * counts toward exactly one of them.
+ * counts toward exactly one of them. The household notices' cap counts whatever `CHILD_PROFILES`
+ * says: with it off, a managing adult can still delete a child profile, and is notified.
  */
 export const EMAIL_DAY_CAPS = [
   "OTP_EMAIL_GLOBAL_DAY",
   "INVITE_EMAILS_GLOBAL_DAY",
   "NUDGE_EMAILS_PER_DAY",
+  "HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY",
 ] as const satisfies readonly LimitName[];
 
 /** The effective allowance of each instance-wide email day cap (08 §4.2). */
 export function emailDayCapLimits(
   config: LimitConfig,
-): { readonly name: (typeof EMAIL_DAY_CAPS)[number]; readonly limit: number }[] {
+): { readonly name: LimitName; readonly limit: number }[] {
   return EMAIL_DAY_CAPS.map((name) => ({ name, limit: limitOf(config, name) }));
 }
 
@@ -128,6 +160,27 @@ export interface LimitResult {
 /** The effective allowance for a limit (`LIMIT_<NAME>` or the default). */
 export function limitOf(config: LimitConfig, name: LimitName): number {
   return config.limits[name] ?? LIMITS[name].limit;
+}
+
+/**
+ * A sliding-window limit as one guarded statement judges it (08 T38): the same key, windows and
+ * weighting as {@link checkLimits}, for a write that must count and pass the limit atomically.
+ */
+export function windowBudget(
+  config: LimitConfig,
+  name: LimitName,
+  key: string,
+  now: number,
+): WindowBudget {
+  const { windowMs } = LIMITS[name];
+  const windowStart = Math.floor(now / windowMs) * windowMs;
+  return {
+    key: `${name}:${key}`,
+    windowStart,
+    previousWindowStart: windowStart - windowMs,
+    previousWeight: 1 - (now - windowStart) / windowMs,
+    limit: limitOf(config, name),
+  };
 }
 
 /**

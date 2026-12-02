@@ -67,8 +67,33 @@ describe("the privacy page (08 §5)", () => {
     expect(screen.getByRole("link", { name: "Back" }).getAttribute("href")).toBe("/signin");
   });
 
+  it("has the For kids and grown-ups section only while child profiles are offered (alpha A33)", () => {
+    render(<Privacy back="/" config={CONFIG} />);
+    expect(screen.queryByRole("heading", { name: "For kids and grown-ups" })).toBeNull();
+    cleanup();
+    render(<Privacy back="/" config={{ ...CONFIG, childProfiles: { adultAge: 18 } }} />);
+    expect(screen.getByRole("heading", { name: "For kids and grown-ups" })).toBeDefined();
+    expect(text()).toContain(
+      "Family Games is for friends and family. Child profiles are for children whose parent or carer has an account here.",
+    );
+  });
+
   it("never markets the service to children", () => {
     render(<Privacy back="/" config={CONFIG} />);
     expect(text()).not.toMatch(/\bkids?\b|for children|family fun|all ages/iu);
+  });
+
+  it("never markets the service to children with child profiles on either, beyond the section's own heading (A33-P-18)", () => {
+    render(<Privacy back="/" config={{ ...CONFIG, childProfiles: { adultAge: 18 } }} />);
+    const heading = screen.getByRole("heading", { name: "For kids and grown-ups" });
+    // The heading and the audience statement (Q20g) are the spec's own words; nothing else may
+    // speak to children or sell to them.
+    const audience = "Child profiles are for children whose parent or carer has an account here.";
+    expect(text()).toContain(audience);
+    expect(text().replace(heading.textContent, "").replace(audience, "")).not.toMatch(
+      /\bkids?\b|for children|family fun|all ages|\bfun\b|cool|awesome/iu,
+    );
+    // It states only what is built: nothing yet lets the grown-up see the child's games (A36).
+    expect(text()).not.toMatch(/see (the|your) child's games/iu);
   });
 });

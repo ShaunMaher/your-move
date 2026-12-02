@@ -59,7 +59,7 @@ function asUser(row: typeof users.$inferSelect | undefined): UserRecord | null {
 }
 
 /** `users.settings` as a JSON object: settings that aren't one count as empty. */
-const SETTINGS_OBJECT = sql`(CASE WHEN json_valid(${users.settings}) AND json_type(${users.settings}) = 'object' THEN ${users.settings} ELSE '{}' END)`;
+export const SETTINGS_OBJECT = sql`(CASE WHEN json_valid(${users.settings}) AND json_type(${users.settings}) = 'object' THEN ${users.settings} ELSE '{}' END)`;
 
 /** The user has email nudges on: `settings.emailNudges` is JSON `true`, nothing else (03 §7). */
 export const NUDGES_ON = sql`json_type(${SETTINGS_OBJECT}, '$.emailNudges') = 'true'`;
@@ -628,6 +628,12 @@ export function sessionRepo(db: Database): SessionRepo {
     },
     async deleteAll(userId) {
       await db.delete(sessions).where(eq(sessions.userId, userId));
+    },
+    async openHouseholdWindow(userId, id, until) {
+      await db
+        .update(sessions)
+        .set({ householdStepUpUntil: until })
+        .where(and(eq(sessions.id, id), eq(sessions.userId, userId)));
     },
   };
 }

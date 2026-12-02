@@ -56,7 +56,7 @@ function errorOf(error: unknown): { code?: string; message?: string; detail?: un
   };
 }
 
-async function settle<T>(request: Promise<Settled<T>>): Promise<Call<T>> {
+export async function settle<T>(request: Promise<Settled<T>>): Promise<Call<T>> {
   try {
     const { data, error, response } = await request;
     if (response.ok) return { ok: true, data: data as T };

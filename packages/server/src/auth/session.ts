@@ -99,7 +99,10 @@ export interface LoadedSession {
   readonly touch: (() => Promise<unknown>) | null;
 }
 
-/** The live session for a cookie token. An expired session is deleted and answers null. */
+/**
+ * The live session for a cookie token. An expired session is deleted and answers null, and so does
+ * the session of an account being deleted.
+ */
 export async function loadSession(
   repos: Repositories,
   token: string,
@@ -112,6 +115,9 @@ export async function loadSession(
     await repos.sessions.delete(user.id, session.id);
     return null;
   }
+  // An account being deleted is unusable from the moment deletion starts (04 §Account deletion):
+  // its sessions went with step 1, and one that survived a race is no session either.
+  if (user.deletionRequestedAt !== null) return null;
   const manager =
     user.kind === "child" && user.ownerUserId !== null
       ? await repos.users.findById(user.ownerUserId)

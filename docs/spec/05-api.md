@@ -517,8 +517,10 @@ takes the strictest gate among the fields sent, as its row says:
   route's purpose, or the session's household step-up window (or, for a pairing code, a sign-in in
   the last 15 minutes). Without either, `403 STEP_UP_REQUIRED`; a wrong, expired or other-purpose
   code is `400 INVALID_CODE`. A verified code opens the window (10 minutes).
-- Routes marked **onboarded** need an onboarded account, a re-prompted one included
-  (`403 ONBOARDING_REQUIRED`).
+- Routes marked **onboarded** need an onboarded account that isn't re-prompted, as every other
+  onboarding-gated route does: one that never finished onboarding and one re-prompted after a
+  `MIN_AGE` rise (06 §5) both get `403 ONBOARDING_REQUIRED`. They need no adult confirmation, no
+  consent and no step-up.
 - Every other route (reading and restricting) has no gate beyond the session.
 
 | Method | Path | Body | Result |

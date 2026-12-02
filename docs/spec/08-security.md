@@ -224,8 +224,9 @@ hours) is above 2*C* and isn't counted.
 
 **Sizing.** In any 24 hours the instance sends at most *W* = 2 × (*C* + *I* + *N* + *H*). With
 the defaults, *W* = 2 × (500 + 100 + 150 + 100) = **1,700**, against the `gmail` provider's 2,000
-messages a day (09 §2): a margin of 300, 15 % of the quota. (*H* counts only with
-`CHILD_PROFILES` on; with it off *W* is 1,500.) The margin absorbs:
+messages a day (09 §2): a margin of 300, 15 % of the quota. (*H* counts whatever
+`CHILD_PROFILES` says: with it off a managing adult can still delete a child profile, and is sent
+the notice, 06 §9.1.) The margin absorbs:
 
 - the time between counting and sending: a message is counted at its request's time and sent
   moments later, after the response, and a sweep run counts its nudges at the run's start and sends

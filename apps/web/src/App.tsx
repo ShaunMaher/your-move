@@ -18,6 +18,7 @@ import { ChildPaused } from "./screens/ChildPaused.js";
 import { Feedback } from "./screens/Feedback.js";
 import { Game } from "./screens/Game.js";
 import { Home } from "./screens/Home.js";
+import { Household } from "./screens/Household.js";
 import { Install } from "./screens/Install.js";
 import { Join } from "./screens/Join.js";
 import { Landing } from "./screens/Landing.js";
@@ -70,6 +71,18 @@ function placeFor(me: Me | null, path: string, returnTo: string | null): string 
 }
 
 const PRIVACY_PATH = "/privacy";
+
+/** Settings › Household (07 §1). */
+const HOUSEHOLD_PATH = "/settings/household";
+
+/**
+ * Whether Settings › Household exists for this account (07 §1, 06 §9.1): an adult's, while the
+ * instance offers child profiles, and in its reduced form while it doesn't for an adult who still
+ * manages child profiles.
+ */
+function householdFor(me: Me, config: ClientConfig): boolean {
+  return me.kind === "human" && (config.childProfiles !== undefined || me.managesChildren === true);
+}
 
 /** The game id of a `/g/:id` path, or `null` for any other path. */
 function gameIdOf(path: string): string | null {
@@ -359,6 +372,18 @@ export function App({ api }: AppProps) {
     screen = <Feedback api={api} appName={boot.config.appName} onSessionLost={sessionLost} />;
   } else if (place === "/install") {
     screen = <Install appName={boot.config.appName} />;
+  } else if (place === HOUSEHOLD_PATH && householdFor(me, boot.config)) {
+    screen = (
+      <Household
+        api={api}
+        appName={boot.config.appName}
+        operatorContact={boot.config.operatorContact}
+        adultAge={boot.config.childProfiles?.adultAge ?? null}
+        me={me}
+        onMeChanged={updateMe}
+        onSessionLost={sessionLost}
+      />
+    );
   } else if (place === "/settings") {
     screen = (
       <Settings
@@ -370,6 +395,7 @@ export function App({ api }: AppProps) {
         onSessionLost={sessionLost}
         onSignedOut={signedOut}
         sourceUrl={httpsUrl(boot.config.sourceUrl)}
+        household={householdFor(me, boot.config)}
       />
     );
   } else screen = <NotFound appName={boot.config.appName} />;

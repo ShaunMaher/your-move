@@ -355,3 +355,42 @@ export const deleteMeRoute = createRoute({
     }),
   },
 });
+
+/**
+ * The step-up purposes `POST /api/v1/me/step-up/otp` emails a code for (06 §7, §9.2). Alpha A33
+ * builds the child-profile ones; the API-token purposes (`token_create`, `token_admin`) join at M3.
+ */
+export const StepUpOtpBodySchema = z
+  .object({
+    purpose: z.enum(["child_create", "household", "child_pair"]).openapi({
+      description:
+        "`child_create`: adding a child profile. `household`: changing who your children can play with (link requests, letting a child through a link, an unblock for a child), and renewing a child's consent. `child_pair`: making a pairing code. Only while the instance offers child profiles (`childProfiles` in `GET /api/v1/config`; `400` otherwise) and for an adult-confirmed account (06 §9.2).",
+    }),
+  })
+  .strict()
+  .openapi("StepUpOtp");
+
+export const stepUpOtpRoute = createRoute({
+  operationId: "requestStepUpCode",
+  "x-scope": "session",
+  security: SESSION,
+  method: "post",
+  path: `${API_V1}/me/step-up/otp`,
+  tags: ["Account"],
+  summary: "Email a step-up code for one action",
+  description:
+    "Session only. Emails a code for that purpose, with a template naming the action (06 §7); the action it is then sent with (`stepUpCode`) verifies it, and a household purpose's code also opens the session's 10-minute household step-up window (06 §9.2). Counts toward the step-up limits (5 an hour, 10 a day) and the instance-wide OTP email caps: over those caps the answer is the same `202` and no email is sent.",
+  request: { body: jsonBody(StepUpOtpBodySchema) },
+  responses: {
+    202: {
+      description: "Accepted; the code is emailed.",
+      content: { "application/json": { schema: EmptyObjectSchema } },
+    },
+    ...errors({
+      ...SESSION_ERRORS,
+      400: "A purpose this instance doesn't offer (the child-profile purposes with `CHILD_PROFILES` off), or an invalid request (`BAD_REQUEST`).",
+      403: "`BAD_ORIGIN`, `SUSPENDED`, `CHILD_NOT_ALLOWED` (a child profile's session), or `ADULT_CONFIRMATION_REQUIRED` (no adult confirmation for the current `adultAge`, 06 §9.2).",
+      429: "Too many step-up codes (`RATE_LIMITED`).",
+    }),
+  },
+});

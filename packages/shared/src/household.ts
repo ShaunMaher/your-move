@@ -1,0 +1,239 @@
+/**
+ * Managing child profiles (docs/spec/05-api.md §Households and child profiles, 06 §9.2, §9.3;
+ * alpha A33): list, create, change and delete the viewer's own child profiles. Session only, an
+ * adult's session only (a child profile gets `403 CHILD_NOT_ALLOWED`). With `CHILD_PROFILES` off
+ * every route here is the `404` of an unregistered path, except the list and the delete for an
+ * adult who manages child profiles (06 §9.1).
+ */
+import { createRoute, z } from "@hono/zod-openapi";
+
+import { errors } from "./error-responses.js";
+import { API_V1 } from "./routes.js";
+
+/**
+ * The version of the consent wording the server stores with a child profile's consent (06 §9.2):
+ * raised whenever the wording changes, which asks every managing adult to give it again. The
+ * wording itself is the web app's consent screen (`apps/web/src/household-consent.ts`); the two
+ * change together.
+ *
+ * LEGAL: pending. The wording is a placeholder until the legal review of Q20b (10, A37).
+ */
+export const CHILD_CONSENT_VERSION = "1";
+
+/**
+ * The consent wordings that are placeholders (LEGAL: pending): while {@link CHILD_CONSENT_VERSION}
+ * is one of them, the server warns at startup if `CHILD_PROFILES` is on (alpha A33 review S-3).
+ * The legal review (A37) brings the final wording under a new version, which isn't listed here.
+ */
+export const CHILD_CONSENT_PLACEHOLDERS: ReadonlySet<string> = new Set(["1"]);
+
+const SESSION = [{ sessionCookie: [] }];
+
+const COMMON_ERRORS = {
+  400: "Invalid request (`BAD_REQUEST`).",
+  401: "No valid session (`UNAUTHENTICATED`).",
+  500: "Unexpected error.",
+} as const;
+
+const BODY_ERRORS = {
+  413: "Body over 16 kB (`TOO_LARGE`).",
+  415: "A body that isn't `application/json` (`UNSUPPORTED_MEDIA_TYPE`).",
+} as const;
+
+const NOT_FOUND =
+  "Not one of your child profiles (`NOT_FOUND`); with `CHILD_PROFILES` off, also the `404` of an unregistered path (06 §9.1).";
+
+const ChildId = z.string().min(1).max(64);
+
+const DisplayName = z.string().max(256).openapi({
+  description:
+    "1–24 characters; no links, addresses, long digit runs or reserved words (06 §5.1). Others in the household and in households the child is let through see it: not the child's full name.",
+});
+
+const StepUpCode = z.string().max(32).openapi({
+  description:
+    "The emailed step-up code of the route's purpose (`POST /api/v1/me/step-up/otp`), needed outside the session's 10-minute household step-up window (06 §9.2). A verified code opens the window.",
+});
+
+const ChildSettingsSchema = z
+  .object({
+    notifications: z.boolean().openapi({
+      description:
+        "Whether the child's devices may receive push notifications (06 §9.10). Off by default.",
+    }),
+    theme: z
+      .enum(["system", "light", "dark"])
+      .openapi({ description: "The child's colour theme (07 §5)." }),
+  })
+  .strict()
+  .openapi("ChildSettings");
+
+/** One child profile as the managing adult sees it (05 `GET /api/v1/household/children`). */
+export const ChildSchema = z
+  .object({
+    id: z.string(),
+    displayName: z.string(),
+    settings: ChildSettingsSchema,
+    consentRequired: z.boolean().openapi({
+      description:
+        "True while the child's consent was given to an older wording: every **adult** action for the child answers `403 CONSENT_REQUIRED` until `PATCH … { consent: true }` (06 §9.2).",
+    }),
+    createdAt: z.number().int().openapi({ description: "ms since the epoch." }),
+    deviceCount: z
+      .number()
+      .int()
+      .openapi({ description: "How many devices are signed in to the profile." }),
+  })
+  .strict()
+  .openapi("Child");
+
+export const ChildListSchema = z
+  .object({ children: z.array(ChildSchema) })
+  .strict()
+  .openapi("ChildList");
+
+export const CreateChildBodySchema = z
+  .object({
+    displayName: DisplayName,
+    consent: z.literal(true).openapi({
+      description:
+        "The adult's consent of 06 §9.2, given on its own screen; anything but `true` is `400`. The server stores the time and its own `CHILD_CONSENT_VERSION`.",
+    }),
+    stepUpCode: StepUpCode.optional(),
+  })
+  .strict()
+  .openapi("CreateChild");
+
+export const CreatedChildSchema = z
+  .object({ id: z.string(), displayName: z.string() })
+  .strict()
+  .openapi("CreatedChild");
+
+export const UpdateChildBodySchema = z
+  .object({
+    displayName: DisplayName.optional(),
+    settings: z
+      .object({
+        notifications: ChildSettingsSchema.shape.notifications.optional(),
+        theme: ChildSettingsSchema.shape.theme.optional(),
+      })
+      .strict()
+      .optional(),
+    consent: z.literal(true).optional().openapi({
+      description:
+        "Gives the consent again to the current wording (06 §9.2): an **adult** action (purpose `household`), storing the time and the current `CHILD_CONSENT_VERSION`.",
+    }),
+    stepUpCode: StepUpCode.optional(),
+  })
+  .strict()
+  .openapi("UpdateChild");
+
+const ChildParams = z.object({ id: ChildId }).strict();
+
+const ADULT_GATES =
+  "`ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise), `ADULT_CONFIRMATION_REQUIRED` (no adult confirmation for the current `adultAge`), `STEP_UP_REQUIRED` (no `stepUpCode` outside the household step-up window)";
+
+export const listChildrenRoute = createRoute({
+  operationId: "listChildren",
+  "x-scope": "session",
+  security: SESSION,
+  method: "get",
+  path: `${API_V1}/household/children`,
+  tags: ["Household"],
+  summary: "Your child profiles",
+  description:
+    "Session only, a managing adult's (06 §9.9). Oldest first. Kept with `CHILD_PROFILES` off for an adult who manages child profiles (06 §9.1).",
+  responses: {
+    200: {
+      description: "Your child profiles.",
+      content: { "application/json": { schema: ChildListSchema } },
+    },
+    ...errors({
+      ...COMMON_ERRORS,
+      403: "`CHILD_NOT_ALLOWED` (a child profile's session) or `SUSPENDED`.",
+      404: "`CHILD_PROFILES` is off and you manage no child profile: the `404` of an unregistered path (06 §9.1).",
+    }),
+  },
+});
+
+export const createChildRoute = createRoute({
+  operationId: "createChild",
+  "x-scope": "session",
+  security: SESSION,
+  method: "post",
+  path: `${API_V1}/household/children`,
+  tags: ["Household"],
+  summary: "Add a child profile",
+  description:
+    "Session only, an **adult** action (06 §9.2, §9.3) with the `child_create` step-up. At most `LIMIT_CHILDREN_PER_ADULT` (6) live child profiles, and `LIMIT_CHILD_NAMES_30D` (6) child names (creations and renames) per 30 days; the counts and the insert are one guarded statement. Writes `child_created`.",
+  request: {
+    body: { required: true, content: { "application/json": { schema: CreateChildBodySchema } } },
+  },
+  responses: {
+    201: {
+      description: "Created, already onboarded.",
+      content: { "application/json": { schema: CreatedChildSchema } },
+    },
+    ...errors({
+      ...COMMON_ERRORS,
+      ...BODY_ERRORS,
+      400: "A display name breaking the rules, `consent` not `true`, a wrong, expired or other-purpose `stepUpCode` (`INVALID_CODE`), or an invalid request (`BAD_REQUEST`).",
+      403: `\`BAD_ORIGIN\`, \`CHILD_NOT_ALLOWED\`, \`SUSPENDED\`, ${ADULT_GATES}.`,
+      404: "`CHILD_PROFILES` is off: the `404` of an unregistered path (06 §9.1).",
+      409: "Already `LIMIT_CHILDREN_PER_ADULT` live child profiles (`TOO_MANY_CHILDREN`).",
+      429: "Too many writes, child names in 30 days, or step-up code attempts (`RATE_LIMITED`).",
+    }),
+  },
+});
+
+export const updateChildRoute = createRoute({
+  operationId: "updateChild",
+  "x-scope": "session",
+  security: SESSION,
+  method: "patch",
+  path: `${API_V1}/household/children/{id}`,
+  tags: ["Household"],
+  summary: "Rename a child profile, change its settings or renew its consent",
+  description:
+    "Session only. The strictest gate among the fields sent (06 §9.2): `consent: true` is **adult** (purpose `household`; the consent gate itself doesn't apply to it); `displayName`, `settings.theme` and `settings.notifications: true` need an onboarded account; `settings.notifications: false` (which deletes the child's push subscriptions) needs nothing more. A rename counts toward the child-name budget. `:id` is resolved against your own household before any gate.",
+  request: {
+    params: ChildParams,
+    body: { required: true, content: { "application/json": { schema: UpdateChildBodySchema } } },
+  },
+  responses: {
+    200: {
+      description: "The child profile, as listed.",
+      content: { "application/json": { schema: ChildSchema } },
+    },
+    ...errors({
+      ...COMMON_ERRORS,
+      ...BODY_ERRORS,
+      400: "A display name breaking the rules, a wrong, expired or other-purpose `stepUpCode` (`INVALID_CODE`), or an invalid request (`BAD_REQUEST`).",
+      403: `\`BAD_ORIGIN\`, \`CHILD_NOT_ALLOWED\`, \`SUSPENDED\`, ${ADULT_GATES}.`,
+      404: NOT_FOUND,
+      429: "Too many writes, child names in 30 days, or step-up code attempts (`RATE_LIMITED`).",
+    }),
+  },
+});
+
+export const deleteChildRoute = createRoute({
+  operationId: "deleteChild",
+  "x-scope": "session",
+  security: SESSION,
+  method: "delete",
+  path: `${API_V1}/household/children/{id}`,
+  tags: ["Household"],
+  summary: "Delete a child profile",
+  description:
+    'Session only, body-less, no step-up: removing is always allowed (06 §9.3). Runs account deletion for the child (04 §Account deletion): its seats resign, decline or leave and the lobbies it created are cancelled, so no game waits for it; its devices, blocks and settings go; games shared with others keep a "Deleted player". Writes `child_deleted` and emails you a notice that names no child. Kept with `CHILD_PROFILES` off for an adult who manages child profiles (06 §9.1).',
+  request: { params: ChildParams },
+  responses: {
+    204: { description: "Deleted." },
+    ...errors({
+      ...COMMON_ERRORS,
+      403: "`BAD_ORIGIN`, `CHILD_NOT_ALLOWED` or `SUSPENDED`.",
+      404: NOT_FOUND,
+      429: "Too many writes (`RATE_LIMITED`).",
+    }),
+  },
+});

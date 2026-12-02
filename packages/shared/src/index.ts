@@ -21,6 +21,8 @@ export {
   otpVerifyRoute,
   PatchMeBodySchema,
   patchMeRoute,
+  StepUpOtpBodySchema,
+  stepUpOtpRoute,
   underAgeRoute,
   UserSettingsSchema,
   type Me,
@@ -39,6 +41,19 @@ export {
   type ErrorCode,
   type ErrorResponse,
 } from "./errors.js";
+export {
+  CHILD_CONSENT_PLACEHOLDERS,
+  CHILD_CONSENT_VERSION,
+  ChildListSchema,
+  ChildSchema,
+  CreateChildBodySchema,
+  CreatedChildSchema,
+  createChildRoute,
+  deleteChildRoute,
+  listChildrenRoute,
+  UpdateChildBodySchema,
+  updateChildRoute,
+} from "./household.js";
 export { FeedbackBodySchema, FeedbackCreatedSchema, sendFeedbackRoute } from "./feedback.js";
 export {
   acceptInvitationRoute,
