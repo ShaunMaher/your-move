@@ -69,7 +69,15 @@ export const otpChallenges = sqliteTable(
     id: text("id").primaryKey(),
     email: text("email").notNull(),
     purpose: text("purpose", {
-      enum: ["signin", "delete_account", "token_create", "token_admin"],
+      enum: [
+        "signin",
+        "delete_account",
+        "token_create",
+        "token_admin",
+        "child_create",
+        "household",
+        "child_pair",
+      ],
     }).notNull(),
     codeHash: text("code_hash").notNull(),
     attempts: integer("attempts").notNull().default(0),
@@ -548,6 +556,9 @@ export const AUTH_EVENT_TYPES = [
   "token_rejected",
   "agent_created",
   "agent_deleted",
+  // Child profiles (06 §9.11), with the adult's id; A34 and A35 add the rest of the list.
+  "child_created",
+  "child_deleted",
 ] as const;
 
 export const authEvents = sqliteTable(

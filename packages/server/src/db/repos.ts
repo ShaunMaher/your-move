@@ -32,6 +32,7 @@ import {
 } from "./auth-repos.js";
 import { type Database, runBatch, type Statement } from "./database.js";
 import { feedbackRepo } from "./feedback-repos.js";
+import { householdRepo } from "./household-repos.js";
 import { inviteRepo } from "./invite-repos.js";
 import { joinLinkRepo } from "./join-link-repos.js";
 import { emailSuppressionRepo, nudgeRepo } from "./nudge-repos.js";
@@ -367,6 +368,30 @@ function gameRepo(db: Database): GameRepo {
         .limit(limit);
       return rows.map((row) => row.id);
     },
+    async departures(userId, installed, limit) {
+      if (installed.length === 0) return [];
+      const rows = await db
+        .select({ id: games.id })
+        .from(gamePlayers)
+        .innerJoin(games, eq(games.id, gamePlayers.gameId))
+        .where(
+          and(
+            eq(gamePlayers.userId, userId),
+            or(
+              and(eq(games.status, "lobby"), inArray(gamePlayers.state, ["invited", "joined"])),
+              and(eq(games.status, "active"), eq(gamePlayers.state, "playing")),
+            ),
+            or(
+              ...installed.map((pair) =>
+                and(eq(games.gameType, pair.gameType), eq(games.gameVersion, pair.gameVersion)),
+              ),
+            ),
+          ),
+        )
+        .orderBy(asc(games.createdAt), asc(games.id))
+        .limit(limit);
+      return rows.map((row) => row.id);
+    },
     async countLiveCreated(userId) {
       const row = await db
         .select({ n: count() })
@@ -462,5 +487,6 @@ export function createRepositories(db: Database): Repositories {
     authEvents: authEventRepo(db),
     apiTokens: apiTokenRepo(db),
     feedback: feedbackRepo(db),
+    household: householdRepo(db),
   };
 }

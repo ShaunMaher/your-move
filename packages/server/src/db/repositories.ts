@@ -300,6 +300,12 @@ export interface SessionRepo {
   delete(userId: string, id: string): Promise<void>;
   /** Deletes every session of the user. */
   deleteAll(userId: string): Promise<void>;
+  /**
+   * Opens the session's household step-up window until `until` (04
+   * `sessions.household_step_up_until`, 06 §9.2): set when the session verifies a household
+   * code, never by use. Scoped by its user (08 T11).
+   */
+  openHouseholdWindow(userId: string, id: string, until: number): Promise<void>;
 }
 
 /** One counter of a sliding-window limit (06 §3.1): the current and previous fixed windows. */
@@ -621,6 +627,17 @@ export interface GameRepo {
       readonly limit: number;
     },
   ): Promise<string[]>;
+  /**
+   * Up to `limit` ids of the games account deletion's step 2 still has to take the user out of
+   * (04 §Account deletion): a `lobby` where they hold an `invited` (whatever its delivery) or
+   * `joined` row, and an `active` game where they are `playing`, of one of the `installed` type
+   * and version pairs (an orphaned game takes no transition, 02 §7.3), oldest first.
+   */
+  departures(
+    userId: string,
+    installed: readonly InstalledVersion[],
+    limit: number,
+  ): Promise<string[]>;
   /** How many `lobby`/`active` games the user created (05 `TOO_MANY_GAMES`). */
   countLiveCreated(userId: string): Promise<number>;
   /**
@@ -881,6 +898,123 @@ export interface FeedbackRepo {
   add(item: NewFeedback): Promise<boolean>;
 }
 
+/** One of an adult's child profiles, as the household list shows it (05 §Households). */
+export interface ChildRecord {
+  readonly id: string;
+  readonly displayName: string;
+  /** `users.settings` (JSON), for `notifications` and `theme`. */
+  readonly settings: string;
+  /** The `CHILD_CONSENT_VERSION` the consent was given to (04 `users.child_consent_version`). */
+  readonly consentVersion: string | null;
+  readonly createdAt: number;
+  /** The profile's live sessions. */
+  readonly deviceCount: number;
+}
+
+/**
+ * A sliding-window limit (06 §3.1) judged inside a guarded statement: its counter's key, its two
+ * fixed windows, the weight the previous one still has, and the allowance. One more fits while
+ * `previous × previousWeight + current + 1 ≤ limit`, as `checkLimits` judges a counted request.
+ */
+export interface WindowBudget {
+  readonly key: string;
+  readonly windowStart: number;
+  readonly previousWindowStart: number;
+  readonly previousWeight: number;
+  readonly limit: number;
+}
+
+/** A child profile to create (06 §9.3): onboarded, with the consent's time and version. */
+export interface NewChild {
+  readonly id: string;
+  readonly adultId: string;
+  readonly displayName: string;
+  readonly consentVersion: string;
+  readonly at: number;
+}
+
+/** What {@link HouseholdRepo.createChild} did. */
+type ChildCreation = "created" | "too_many" | "names_limited";
+
+/** A child's settings change (06 §9.3): only the keys given. */
+interface ChildSettingsChange {
+  readonly notifications?: boolean;
+  readonly theme?: "system" | "light" | "dark";
+}
+
+/** An account whose deletion started and hasn't finished (04 §Account deletion). */
+export interface PendingDeletion {
+  readonly id: string;
+  readonly kind: UserRecord["kind"];
+  readonly ownerUserId: string | null;
+  readonly email: NormalisedEmail | null;
+}
+
+/**
+ * Child profiles as their managing adult manages them (06 §9.3, alpha A33). Every method that
+ * names a child is scoped by its adult, and sees only children whose deletion hasn't started.
+ */
+export interface HouseholdRepo {
+  /** The adult's child profiles, oldest first, with their live sessions counted. */
+  children(adultId: string, live: SessionCutoffs): Promise<ChildRecord[]>;
+  /** One of the adult's child profiles, or null for anyone else's id (06 §9.2 ownership). */
+  child(adultId: string, childId: string, live: SessionCutoffs): Promise<ChildRecord | null>;
+  /**
+   * Creates a child profile and writes `child_created` (with the adult's id) in one atomic batch
+   * whose insert is guarded, in the same statement, on the adult having fewer than `maxLive`
+   * live child profiles and the child-name budget having room; the budget's counter is raised
+   * only when the row went in. So concurrent creations can't pass either cap (08 T38).
+   */
+  createChild(
+    child: NewChild,
+    caps: { readonly maxLive: number; readonly names: WindowBudget },
+  ): Promise<ChildCreation>;
+  /**
+   * Renames one of the adult's children, guarded on the child-name budget having room, and raises
+   * the budget's counter only when the name changed, in one atomic batch. False when the budget
+   * was full (nothing written).
+   */
+  renameChild(
+    adultId: string,
+    childId: string,
+    rename: { readonly displayName: string; readonly at: number },
+    names: WindowBudget,
+  ): Promise<boolean>;
+  /**
+   * Changes one of the adult's children's settings, leaving other keys as they are; turning
+   * `notifications` off also deletes the child's push subscriptions (06 §9.10), in one batch.
+   */
+  setChildSettings(
+    adultId: string,
+    childId: string,
+    change: ChildSettingsChange,
+    at: number,
+  ): Promise<void>;
+  /** Stores a renewed consent's time and version for one of the adult's children (06 §9.2). */
+  renewConsent(adultId: string, childId: string, version: string, at: number): Promise<void>;
+  /** The ids of every child profile of the adult, being deleted or not. */
+  childIdsOf(adultId: string): Promise<string[]>;
+  /**
+   * Starts account deletion for these users (04 §Account deletion step 1): marks
+   * `deletion_requested_at` (a mark already there stays), and deletes their sessions (with their
+   * push subscriptions), API tokens and pairing codes, in one atomic batch, so the accounts are
+   * unusable from here on and a child of one is paused (06 §9.5).
+   */
+  beginDeletion(userIds: readonly string[], at: number): Promise<void>;
+  /**
+   * Finishes a child profile's deletion once its games are done (04 §Account deletion steps 3–5):
+   * its blocks both ways, past-opponent rows, household-link rows and pairing code, the
+   * `account_deleted` event (the child's) and `child_deleted` (its adult's), then the row. One
+   * atomic batch, guarded on the deletion having started; true when the row went.
+   */
+  finishChildDeletion(
+    child: { readonly id: string; readonly adultId: string },
+    at: number,
+  ): Promise<boolean>;
+  /** Up to `limit` accounts whose deletion started and hasn't finished, children first. */
+  pendingDeletions(limit: number): Promise<PendingDeletion[]>;
+}
+
 /** All repositories a runtime provides through `Platform.repos`. */
 export interface Repositories {
   readonly users: UserRepo;
@@ -896,4 +1030,5 @@ export interface Repositories {
   readonly authEvents: AuthEventRepo;
   readonly apiTokens: ApiTokenRepo;
   readonly feedback: FeedbackRepo;
+  readonly household: HouseholdRepo;
 }
