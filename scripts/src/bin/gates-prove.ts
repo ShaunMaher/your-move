@@ -43,6 +43,10 @@ function withFile<T>(file: string, content: string, body: () => T): T {
   }
 }
 
+/** The severity overrides CI's breaking-change check uses (05 §Versioning), so the proof runs the
+ * gate as configured. */
+const LEVELS = ["--severity-levels", join(ROOT_DIR, "oasdiff-levels.txt")];
+
 const base62 = (length: number): string =>
   Array.from(randomBytes(length), (byte) =>
     "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz".charAt(byte % 62),
@@ -448,9 +452,9 @@ const proofs: Record<string, Proof> = {
       Reflect.deleteProperty(document.paths, "/api/v1/health");
       const revision = join(dir, "v1.json");
       writeFileSync(revision, JSON.stringify(document));
-      const clean = exec("oasdiff", ["breaking", base, base, "--fail-on", "ERR"]);
+      const clean = exec("oasdiff", ["breaking", base, base, "--fail-on", "ERR", ...LEVELS]);
       if (clean.status !== 0) return `oasdiff fails on an unchanged document:\n${clean.output}`;
-      const result = exec("oasdiff", ["breaking", base, revision, "--fail-on", "ERR"]);
+      const result = exec("oasdiff", ["breaking", base, revision, "--fail-on", "ERR", ...LEVELS]);
       if (result.status === 0) return "oasdiff passed";
       return result.output.includes("api-path-removed")
         ? null
