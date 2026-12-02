@@ -452,9 +452,12 @@ row updates that check the game's version without bumping it (02 §4, §5.2):
 - Send due email nudges.
 - Purge blobs of deleted dictionaries no `lobby`/`active` game references (`game_resources`), and
   delete row-less upload blobs older than 1 h (words §9.5).
-- Resume unfinished account deletions (04 §Account deletion): children's first (their game steps,
-  at most a per-runtime number of games per run, 09 §3; built for child profiles in alpha A33),
-  then the adults whose children are all gone.
+- Resume unfinished account deletions (04 §Account deletion): children's first (their game steps
+  and finishing batches, at most a per-runtime number of steps per run, passing over a game whose
+  step failed in the run, 09 §3; built for child profiles in alpha A33), then the adults whose
+  children are all gone; alert when an account has waited more than a day (09 §5). On Workers
+  this step runs in a Cron Trigger invocation of its own (`7,22,37,52 * * * *`), since the others
+  take most of one invocation's statements (09 §3).
 - Cancel **orphaned** `lobby`/`active` games — a game type or rules version no longer installed
   (only possible after a deploy with `--allow-orphans` / `ALLOW_ORPHAN_GAMES`, 02 §7.3) — with
   operator-cancel semantics, no ranking and `final_views` NULL.

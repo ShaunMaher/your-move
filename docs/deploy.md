@@ -84,6 +84,12 @@ quota that sign-in codes need) and 10 a day to any one person
 (`LIMIT_NUDGE_EMAILS_PER_USER_PER_DAY`); at the instance cap it stops with one
 `NUDGE_EMAILS_PER_DAY` alert in the log per day and the rest wait.
 
+The sweep also finishes account deletions a request couldn't (a child profile's games, an adult
+whose children go first; 04 §Account deletion). While any account is still waiting a day after its
+deletion started, the log carries one `account_deletion_stalled` alert a day with how many are
+waiting: a game whose step keeps failing is the usual cause, and the `warn` lines "account
+deletion's game step failed" name the error's class.
+
 Inviting an address with no account sends it an invitation email from the configured provider,
 with a one-click unsubscribe. Those emails are capped too (06 §6.6, 08 §4): per inviter 5 a day
 and 20 in 30 days (2 a day for an account under a week old with no finished game against anyone),
@@ -190,12 +196,15 @@ holds an address, a code or a token):
 | `email_provider_unavailable` | `EMAIL_PROVIDER` names a provider that isn't built: nothing is sent                                                            |
 
 Gmail allows a paid Workspace user 2,000 messages in any 24 hours (500 on a trial). The instance's
-email caps (sign-in codes 500 a day, invite emails 100, nudges 150) can each send up to twice their
-figure in the 24 hours around midnight UTC, so together at most 1,500, and the server refuses to
-start if `LIMIT_*` overrides could take that past `EMAIL_DAILY_QUOTA` (2,000 for `gmail`). On a
-trial set `EMAIL_DAILY_QUOTA=500` and lower the caps to fit, e.g. `LIMIT_OTP_EMAIL_GLOBAL_DAY=150`,
-`LIMIT_INVITE_EMAILS_GLOBAL_DAY=50` and `LIMIT_NUDGE_EMAILS_PER_DAY=50` (2 × 250 = 500); the tunnel
-compose file passes these four through from its env file, empty meaning the defaults. Use the sender
+email caps (sign-in codes 500 a day, invite emails 100, nudges 150, household notices 100) can each
+send up to twice their figure in the 24 hours around midnight UTC, so together at most 1,700, and
+the server refuses to start if `LIMIT_*` overrides could take that past `EMAIL_DAILY_QUOTA` (2,000
+for `gmail`). On a trial set `EMAIL_DAILY_QUOTA=500` and lower the caps to fit, e.g.
+`LIMIT_OTP_EMAIL_GLOBAL_DAY=150`, `LIMIT_INVITE_EMAILS_GLOBAL_DAY=50`,
+`LIMIT_NUDGE_EMAILS_PER_DAY=40` and `LIMIT_HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY=10` (2 × 250 = 500);
+the tunnel compose file passes these five through from its env file, empty meaning the defaults.
+The household notices' cap counts whether or not `CHILD_PROFILES` is on (alpha A33), so an
+instance that set the other three for a trial must lower it too, or it won't start. Use the sender
 user for this instance only. The `smtp` provider pointed at Google's SMTP relay with the same
 Workspace user shares its quota but has no default one, so set `EMAIL_DAILY_QUOTA` there too. Move
 to a transactional provider before the instance grows beyond friends and family.
