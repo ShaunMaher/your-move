@@ -595,7 +595,12 @@ can't race an onboarding that claims seats meanwhile. A user **re-prompted** aft
 of that session; their account is deleted only through the normal step-up path (06 §5, §7).
 
 If a step fails, the deletion is retried from the start by the next sweep (a `deletion_requested_at`
-marker on the user row); every step is safe to repeat.
+marker on the user row, set with step 1); every step is safe to repeat. Step 2 also takes at most
+a per-runtime number of games per request (09 §3), so a deletion with more games, or one whose
+game kept losing races, is finished by the sweep. A child profile being deleted is no longer listed
+or counted in its household. An adult whose children aren't all deleted when the request ends
+stays marked, with every child's and their own sessions gone, and the sweep deletes them after
+their last child (alpha A33).
 
 Backups containing the user age out per the retention documented in 09 §4 (stated on the privacy
 page).

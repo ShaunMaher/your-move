@@ -315,6 +315,17 @@ that work on both runtimes, plus SMTP for Node only.
     runs out of statements leaves only some lobby effects unwritten, which the lobby's next Start or
     Accept writes (02 §4 step 1) and a repeat of the block retries, idempotently. Node changes up
     to 50 lobbies per call.
+  - Deleting a child profile (`DELETE /api/v1/household/children/:id`, and `DELETE /api/v1/me`
+    for an adult's children first; alpha A33): about 8 statements (the session, the write limit,
+    the ownership read, the deletion's start in one batch, the departures list) plus about 6 per
+    game the child is taken out of (the game's load, 3, and its Cancel, Leave, Decline or Resign
+    transition), then the finishing batch (7) and the notice's cap (2). So the Worker takes a
+    request's children out of at most 6 games (about 50) and Node at most 50; whatever is left,
+    a game that kept losing races included, the profile stays marked (`deletion_requested_at`,
+    unlisted and unusable) and the sweep finishes it, children before their adult: at most 1 game
+    a Worker run (about 15 statements), 100 a Node run. An adult whose children aren't all gone
+    when their `DELETE /api/v1/me` answers is left marked, signed out everywhere, and deleted by
+    the sweep after their last child.
 - `POST /api/v1/feedback` (alpha A28): about 10 statements (the session, 1, and its refresh when
   due, 1; the sender's three limits in one batch, 6; the instance-wide cap in a batch of its own,
   2, run only once the sender's limits passed; the insert, 1), inside the Free plan's 50.
