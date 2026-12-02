@@ -205,7 +205,8 @@ export function SignInDevice({
             <div className="stack" role="group" aria-labelledby={`${problemId}-hand`}>
               <p id={`${problemId}-hand`}>
                 This signs you out of this device and signs {name} in. You&apos;ll need to sign in
-                again to use {appName} yourself here.
+                again to use {appName} yourself here. If your email is open on this device, sign out
+                of it too: anyone who can read it could sign in as you.
               </p>
               <Problem id={`${problemId}-hand-problem`} message={handProblem} />
             </div>

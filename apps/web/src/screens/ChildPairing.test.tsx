@@ -258,7 +258,9 @@ describe("Household: Sign in a device and devices (07 §1, 06 §9.4, §9.9)", ()
     const sheet = await screen.findByRole("dialog", { name: "Sign in a device for Leo" });
     fireEvent.click(await within(sheet).findByRole("button", { name: "Use this device for Leo" }));
     expect(
-      within(sheet).getByText(/This signs you out of this device and signs Leo in\./u),
+      within(sheet).getByText(
+        /This signs you out of this device and signs Leo in\..*If your email is open on this device, sign out of it too/u,
+      ),
     ).toBeTruthy();
     fireEvent.click(within(sheet).getByRole("button", { name: "Sign out and sign Leo in" }));
     const welcome = await screen.findByRole("dialog", { name: "Hi, Leo" });
