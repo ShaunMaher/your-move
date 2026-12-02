@@ -68,6 +68,8 @@ Design decisions (Claude as owner; spec in 06 §9):
 - **Feedback**: a child can't send feedback (06 §9.10): it is free text from a child to someone
   outside the household, kept with no adult in the loop; the adult reports problems from their own
   account.
+- **No messaging** of any kind for a child; the quick-messages idea (10 §Later) is the only form a
+  child could ever use, under its conditions.
 - Child profiles never become past opponents, are never auto-joined, never use join links, typed
   addresses, AI seats or AI assistance, and every child-human pair in a game is re-checked at
   accept and Start (06 §9.7).
@@ -91,6 +93,6 @@ Privacy Code, the UK Age Appropriate Design Code, COPPA and GDPR art. 8):
 | Q20l | Retention of what is kept about a child | Everything goes with the profile, shared games keeping "Deleted player"; audit events 90 days like all `auth_events`; backups per the operator's stated retention; a profile unused for 12 months deleted after a warning to the adult 30 days before |
 | Q20m | Whether a download export of a child's data is needed | No: the adult's screens show it, and anything else goes through the operator contact |
 
-The legal review is reopened by any of: chat or free text,
+The legal review is reopened by any of: chat or free text, messaging beyond quick messages,
 public profiles or leaderboards, analytics or advertising, collecting a child's age, or child
 self-sign-up.

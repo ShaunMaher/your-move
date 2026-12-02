@@ -477,6 +477,8 @@ with its own review, as paths was built (A22, A24):
   adult and with a sibling; the parent sees the games, signs the device out and deletes the
   profile; nobody outside the two households can see or reach the child; with the setting off, an
   instance behaves exactly as before.
+- Child profiles get **no messaging of any kind**. The only form a child could ever use is the
+  quick-messages idea (§Later), if it is ever built, under the conditions recorded there.
 
 ### Proposal: household profiles (2026-11-28, superseded)
 Superseded by 06 §9 (alpha A30, 2026-12-02), kept for the record. What the design took and what it
@@ -617,6 +619,30 @@ all playing seats, so their clocks start together and give the round a common de
   tile sets), and possibly per-game custom house-rule word lists.
 - In-game chat (with block/report), 3–4 player word games, play vs. bot, word definitions (needs a
   permissively licensed dictionary source), stats, rematch button, spectators.
+
+### Quick messages (idea, 2026-12-02)
+Not committed. Short in-game messages with no free text: a fixed list of emoji and predefined
+phrases ("Nice move!", "Good game", "I had to look that one up", "Good luck!", "Well played"), the
+model some children's platforms use for safe chat. Proposed rules, so it stays compatible with the
+frameworks the child-profile defaults target (Q20):
+- The lists are fixed in code, reviewed like any UI string and translatable. No user-entered text,
+  custom stickers or free-form emoji sequences. Phrases are positive and about the game: none asks
+  a personal question, invites contact off the service ("add me", "where do you live") or
+  pressures or shames ("hurry up", "too slow", "cheater").
+- A message exists only inside a game and goes only to that game's players: no threads, and no
+  messages outside a shared game.
+- Stored as phrase id, sender seat, game and time, never text; deleted with the game and on
+  account or profile deletion (04 §Account deletion).
+- Limits: about one per move per sender, a cap per hour (about 20), never the same phrase twice in
+  a row. The recipient can mute a game's messages, and blocks apply.
+- No rewards, streaks or notifications that encourage sending, and no analytics on their use.
+- Child profiles (06 §9): off by default; the managing adult turns it on per child and sees the
+  messages in the adult's view (06 §9.9); the child is told plainly that the game's players and
+  their adult see what they send. This would be the only form of messaging a child profile could
+  ever use (06 §9.7 rule 8).
+- Anything beyond it (free text, messages outside a shared game, reactions on profiles) needs the
+  legal position re-checked first: Australia's exclusion of online games from its social-media
+  age rules turns on the service's primary purpose.
 
 ## First Workers deployment (unscheduled)
 

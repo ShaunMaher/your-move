@@ -976,7 +976,9 @@ creation on. Rules (MUST unless stated):
 8. **No free text from or to a child (MUST).** A child sets no text another person reads: the
    adult picks the display name; there is no chat, no feedback (§9.10), no uploaded word list.
    What a child plays is the game's own vocabulary (in the word game, dictionary words, filtered by
-   the removals list, words §9). Adding chat, free text, public profiles, leaderboards, analytics or
+   the removals list, words §9). Child profiles get **no messaging of any kind**; the quick-messages
+   idea (10 §Later), if it is ever built, is the only form a child could use, and only under the
+   conditions recorded there. Adding chat, free text, public profiles, leaderboards, analytics or
    child self-sign-up to anything a child can reach reopens the legal review (Q20).
 
 ### 9.8 What the child is told
