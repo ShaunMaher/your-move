@@ -35,7 +35,7 @@ const REQUEST_ERRORS = {
 const SESSION_ERRORS = {
   ...REQUEST_ERRORS,
   401: "No valid session (`UNAUTHENTICATED`).",
-  403: "`BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`.",
+  403: "`BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
 } as const;
 
 const EmailInput = z.string().max(320).openapi({
@@ -243,7 +243,7 @@ export const getMeRoute = createRoute({
     ...errors({
       400: "A session cookie and a bearer token together (`BAD_REQUEST`).",
       401: SESSION_ERRORS[401],
-      403: "`SUSPENDED`.",
+      403: "`SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
       500: "Unexpected error.",
     }),
   },

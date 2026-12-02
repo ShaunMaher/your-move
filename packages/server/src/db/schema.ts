@@ -363,7 +363,11 @@ export const pairingCodes = sqliteTable(
     createdAt: integer("created_at").notNull(),
     expiresAt: integer("expires_at").notNull(),
   },
-  (table) => [index("pairing_codes_expires_at").on(table.expiresAt)],
+  (table) => [
+    index("pairing_codes_expires_at").on(table.expiresAt),
+    // The cascade from the adult who made it: the partial index can't serve it (A32-P-4).
+    index("pairing_codes_created_by").on(table.createdBy),
+  ],
 );
 
 /** A household link between two adults (06 §9.6): one row per pair, `user_a < user_b`. */
@@ -432,6 +436,9 @@ export const householdRequests = sqliteTable(
     uniqueIndex("household_requests_picked")
       .on(table.requesterId, table.targetUserId)
       .where(sql`${table.targetEmailHash} IS NULL`),
+    // Lookups and the cascade by requester alone: the partial unique indexes can't serve them,
+    // since SQLite uses a partial index only when the query implies its condition (A32-P-4).
+    index("household_requests_requester_id").on(table.requesterId),
     index("household_requests_target_user_id").on(table.targetUserId),
     index("household_requests_target_email_hash").on(table.targetEmailHash),
     index("household_requests_expires_at").on(table.expiresAt),

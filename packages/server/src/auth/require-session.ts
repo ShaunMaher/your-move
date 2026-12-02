@@ -36,13 +36,12 @@ export function requireSession(platform: Platform): MiddlewareHandler<AppEnv> {
       return token === null ? fail(401, "UNAUTHENTICATED") : fail(400, "BAD_REQUEST");
     }
     if (token === null) return fail(401, "UNAUTHENTICATED");
-    const active = await loadSession(platform.repos, token, platform.now().getTime(), (task) => {
-      background(c, platform, task);
-    });
-    if (active === null) {
+    const loaded = await loadSession(platform.repos, token, platform.now().getTime());
+    if (loaded === null) {
       c.header("Set-Cookie", clearedSessionCookie(localDev), { append: true });
       return fail(401, "UNAUTHENTICATED");
     }
+    const { active, touch } = loaded;
     const child = active.user.kind === "child";
     // Kept, not cleared: the profile and its devices stay while the setting is off, and the
     // managing adult can still sign this device out (06 §9.1).
@@ -51,6 +50,8 @@ export function requireSession(platform: Platform): MiddlewareHandler<AppEnv> {
     }
     if (suspended(active.user, active.manager)) return fail(403, "SUSPENDED");
     if (child && !childMayCall(c)) return fail(403, "CHILD_NOT_ALLOWED");
+    // Only now: a refused request doesn't keep a session alive (06 §9.1).
+    if (touch !== null) background(c, platform, touch);
     c.set("session", active);
     await next();
     return undefined;

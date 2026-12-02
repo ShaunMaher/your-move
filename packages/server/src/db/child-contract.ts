@@ -185,12 +185,12 @@ export function childRepositoryContract(target: () => ChildTarget): void {
     it("keeps one pairing code per child with a unique hash, gone with the child or its adult", async () => {
       const sam = await adult();
       const [leo, mia] = [await child(sam), await child(sam)];
-      const code = (childId: string, hash: string) =>
+      const code = (childId: string, hash: string, createdBy = sam) =>
         sql(
           "INSERT INTO pairing_codes (child_id, code_hash, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
           childId,
           hash,
-          sam,
+          createdBy,
           T0,
           T0 + 600_000,
         );
@@ -208,6 +208,25 @@ export function childRepositoryContract(target: () => ChildTarget): void {
       expect(await codes()).toBe(0);
     });
 
+    it("deletes a pairing code with the account that made it, on its own (A32-P-5)", async () => {
+      // Made by someone other than the child's adult, so only created_by's cascade can remove it.
+      const [sam, kim] = [await adult(), await adult()];
+      const leo = await child(sam);
+      await sql(
+        "INSERT INTO pairing_codes (child_id, code_hash, created_by, created_at, expires_at) VALUES (?, ?, ?, ?, ?)",
+        leo,
+        crypto.randomUUID(),
+        kim,
+        T0,
+        T0 + 600_000,
+      );
+      await deleteUser(kim);
+      expect(await count("SELECT count(*) AS n FROM pairing_codes WHERE child_id = ?", leo)).toBe(
+        0,
+      );
+      expect(await count("SELECT count(*) AS n FROM users WHERE id = ?", leo)).toBe(1);
+    });
+
     it("keeps one household link per pair, smaller id first, gone with either adult", async () => {
       const [a, b] = [await adult(), await adult()].sort();
       if (a === undefined || b === undefined) throw new Error("two adults");
@@ -221,6 +240,18 @@ export function childRepositoryContract(target: () => ChildTarget): void {
       expect(await links()).toBe(1);
       await deleteUser(b);
       expect(await links()).toBe(0);
+      // And from the other end: the smaller id's account (A32-P-5).
+      const [c, d] = [await adult(), await adult()].sort();
+      if (c === undefined || d === undefined) throw new Error("two adults");
+      await link(c, d);
+      await deleteUser(c);
+      expect(
+        await count(
+          "SELECT count(*) AS n FROM household_links WHERE user_a = ? AND user_b = ?",
+          c,
+          d,
+        ),
+      ).toBe(0);
     });
 
     it("lets a child through a link once, and the row goes with the child or the other adult", async () => {
@@ -281,6 +312,160 @@ export function childRepositoryContract(target: () => ChildTarget): void {
     });
 
     describe("04 invariant 8's checks", () => {
+      /** A lobby created by `createdBy` with `players`, each row's fields as given. */
+      const lobby = async (
+        createdBy: string,
+        players: readonly {
+          readonly id?: string;
+          readonly userId?: string;
+          readonly inviteEmail?: string;
+          readonly joinedVia?: "creator" | "added" | "invitation" | "email_invite" | "join_link";
+        }[],
+      ): Promise<string> => {
+        const id = crypto.randomUUID();
+        await repos().games.create(
+          {
+            id,
+            gameType: "contract",
+            gameVersion: 1,
+            options: "{}",
+            status: "lobby",
+            createdBy,
+            seats: 4,
+            turnTimeoutDays: 3,
+            seatOrder: "join",
+            aiAssistance: "off",
+            lastActionAt: T0,
+            createdAt: T0,
+            updatedAt: T0,
+          },
+          players.map((row) => ({
+            id: crypto.randomUUID(),
+            state: "invited" as const,
+            joinedVia: "invitation" as const,
+            ...row,
+          })),
+        );
+        return id;
+      };
+
+      /** Each branch on its own (A32-P-5): what it takes, and which row and rule it names. */
+      type Arrange = (ids: {
+        readonly sam: string;
+        readonly kim: string;
+        readonly leo: string;
+      }) => Promise<{ readonly id: string; readonly rule: string }>;
+      const BRANCHES: readonly (readonly [string, Arrange])[] = [
+        ...(
+          ["email_id", "age_attested_at", "age_attested_min_age", "adult_attested_at"] as const
+        ).map((column): readonly [string, Arrange] => [
+          `a child with ${column} set`,
+          async ({ leo }) => {
+            await sql(`UPDATE users SET ${column} = ? WHERE id = ?`, "1", leo);
+            return { id: leo, rule: "a child has no address and confirms no age" };
+          },
+        ]),
+        [
+          "a token a child created",
+          async ({ sam, leo }) => {
+            const id = crypto.randomUUID();
+            await sql(
+              "INSERT INTO api_tokens (id, user_id, created_by, name, token_hash, scopes, created_at, expires_at) VALUES (?, ?, ?, 'x', ?, '[\"read\"]', ?, ?)",
+              id,
+              sam,
+              leo,
+              crypto.randomUUID(),
+              T0,
+              T0 + DAY,
+            );
+            return { id, rule: "a child holds no API token" };
+          },
+        ],
+        [
+          "a child's own past opponent",
+          async ({ kim, leo }) => {
+            await sql(
+              "INSERT INTO past_opponents (user_id, other_id, last_finished_at) VALUES (?, ?, ?)",
+              leo,
+              kim,
+              T0,
+            );
+            return { id: leo, rule: "a child has no past opponents" };
+          },
+        ],
+        [
+          "a household request a child sent",
+          async ({ kim, leo }) => {
+            const id = crypto.randomUUID();
+            await request(leo, { userId: kim }, id);
+            return { id, rule: "a child sends or receives no household request" };
+          },
+        ],
+        ...(["added", "email_invite"] as const).map((joinedVia): readonly [string, Arrange] => [
+          `a child's seat joined_via ${joinedVia}`,
+          async ({ kim, leo }) => {
+            const id = crypto.randomUUID();
+            await lobby(kim, [
+              { userId: kim, joinedVia: "creator" },
+              { id, userId: leo, joinedVia },
+            ]);
+            return { id, rule: "a child's seat was picked by id" };
+          },
+        ]),
+        [
+          "a child's seat with a typed address",
+          async ({ kim, leo }) => {
+            const id = crypto.randomUUID();
+            await lobby(kim, [
+              { userId: kim, joinedVia: "creator" },
+              { id, userId: leo, inviteEmail: "leo@example.org" },
+            ]);
+            return { id, rule: "a child's seat was picked by id" };
+          },
+        ],
+        [
+          "an email invite in a game with a child",
+          async ({ kim, leo }) => {
+            const id = await lobby(kim, [{ userId: kim, joinedVia: "creator" }, { userId: leo }]);
+            await sql(
+              "INSERT INTO invites (id, game_id, inviter_id, email_hash, expires_at) VALUES (?, ?, ?, ?, ?)",
+              crypto.randomUUID(),
+              id,
+              kim,
+              crypto.randomUUID(),
+              T0 + DAY,
+            );
+            return {
+              id,
+              rule: "a game with a child has no typed address, join link, AI seat or AI assistance",
+            };
+          },
+        ],
+        [
+          "an email-invite seat beside a child",
+          async ({ kim, leo }) => {
+            const id = await lobby(kim, [
+              { userId: kim, joinedVia: "creator" },
+              { userId: leo },
+              // A seat for an address that has no account yet.
+              { joinedVia: "email_invite" },
+            ]);
+            return {
+              id,
+              rule: "a game with a child has no typed address, join link, AI seat or AI assistance",
+            };
+          },
+        ],
+      ];
+
+      it.each(BRANCHES)("report %s", async (_what, arrange) => {
+        const sam = await adult();
+        const kim = await adult();
+        const leo = await child(sam);
+        const { id, rule } = await arrange({ sam, kim, leo });
+        expect(await violationsOf(id)).toContain(`${rule}: ${id}`);
+      });
+
       it("find nothing wrong with a household, its link and a game picked by id", async () => {
         const [sam, kim] = [await adult(), await adult()];
         const leo = await child(sam);

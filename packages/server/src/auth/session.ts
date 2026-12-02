@@ -88,17 +88,23 @@ export interface ActiveSession {
   readonly manager: UserRecord | null;
 }
 
-/**
- * The live session for a cookie token, refreshing `last_seen_at` at most hourly. An expired
- * session is deleted and answers null.
- */
+/** A live session, and the `last_seen_at` refresh it is due, if any. */
+export interface LoadedSession {
+  /** The session as it reads once refreshed. */
+  readonly active: ActiveSession;
+  /**
+   * The refresh (at most hourly), for the caller to run in the background (`waitUntil`, 03 §11)
+   * only once the request is let through: a refused request isn't use of the session (06 §9.1).
+   */
+  readonly touch: (() => Promise<unknown>) | null;
+}
+
+/** The live session for a cookie token. An expired session is deleted and answers null. */
 export async function loadSession(
   repos: Repositories,
   token: string,
   now: number,
-  /** Runs the `last_seen_at` refresh in the background (`waitUntil`, 03 §11). */
-  defer: (task: () => Promise<unknown>) => void,
-): Promise<ActiveSession | null> {
+): Promise<LoadedSession | null> {
   const found = await repos.sessions.findByTokenHash(await hashSessionToken(token));
   if (found === null) return null;
   const { session, user } = found;
@@ -112,10 +118,12 @@ export async function loadSession(
       : null;
   if (now - session.lastSeenAt >= TOUCH_INTERVAL_MS) {
     const expiresAt = slidingExpiry(session.createdAt, now);
-    defer(() => repos.sessions.touch(session.id, now, expiresAt));
-    return { session: { ...session, lastSeenAt: now, expiresAt }, user, manager };
+    return {
+      active: { session: { ...session, lastSeenAt: now, expiresAt }, user, manager },
+      touch: () => repos.sessions.touch(session.id, now, expiresAt),
+    };
   }
-  return { session, user, manager };
+  return { active: { session, user, manager }, touch: null };
 }
 
 /** Creates a session for a user and returns its token (the cookie value). */

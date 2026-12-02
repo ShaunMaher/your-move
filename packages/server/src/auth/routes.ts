@@ -18,7 +18,6 @@ import {
   PatchMeBodySchema,
   patchMeRoute,
   underAgeRoute,
-  UserSettingsSchema,
 } from "@your-move/shared";
 import type { Context } from "hono";
 import { z } from "zod";
@@ -27,6 +26,7 @@ import { accountNeedsOnboarding, adultConfirmed } from "../accounts/children.js"
 import { validateDisplayName } from "../accounts/display-name.js";
 import { normaliseAddress } from "../accounts/email.js";
 import { ageConfirmed, needsOnboarding } from "../accounts/onboarding.js";
+import { readSettings } from "../accounts/settings.js";
 import { isLocalDev } from "../config/local-dev.js";
 import type { AppConfig } from "../config/parse.js";
 import { emailId, type Subkeys } from "../crypto/subkeys.js";
@@ -100,18 +100,6 @@ function fail<S extends ErrorStatus, C extends Code>(
   return c.json(errorBody(c, code, MESSAGES[code], reason === undefined ? {} : { reason }), status);
 }
 
-/**
- * Stored settings: known keys only, each read on its own, so one unreadable value counts as unset
- * without taking the others with it (A6-P-12).
- */
-const storedSettings = z
-  .object({
-    whoCanAddMe: UserSettingsSchema.shape.whoCanAddMe.optional().catch(undefined),
-    emailNudges: UserSettingsSchema.shape.emailNudges.optional().catch(undefined),
-    theme: UserSettingsSchema.shape.theme.optional().catch(undefined),
-  })
-  .catch({});
-
 /** The account a `Me` describes: a user, and a child profile's managing adult (06 §9). */
 interface MeAccount {
   readonly user: UserRecord;
@@ -131,13 +119,7 @@ function onlyTheme(body: z.infer<typeof PatchMeBodySchema>): boolean {
 /** The `Me` view of an account (05 §Auth & account). */
 function toMe(account: MeAccount, config: AppConfig): Me {
   const { user, manager } = account;
-  let parsed: unknown = {};
-  try {
-    parsed = JSON.parse(user.settings);
-  } catch {
-    // Unreadable settings count as unset.
-  }
-  const settings = storedSettings.parse(parsed);
+  const settings = readSettings(user.settings);
   const child = user.kind === "child";
   // Again true for a user re-prompted after a MIN_AGE rise (06 §5); a child's is its adult's
   // (06 §9.5).
@@ -154,8 +136,9 @@ function toMe(account: MeAccount, config: AppConfig): Me {
       emailNudges: child ? false : (settings.emailNudges ?? false),
       theme: settings.theme ?? "system",
     },
-    // A child confirms no age: like its onboarding, this is its adult's (06 §9.5).
-    ageAttested: child ? !onboarding : ageConfirmed(user, config.minAge),
+    // A child confirms no age (06 §9.3), so there is never one to ask for: no client shows a child
+    // the age step or the under-age exit (§9.5), paused or not.
+    ageAttested: child || ageConfirmed(user, config.minAge),
     needsOnboarding: onboarding,
     isAdmin: user.email !== null && config.adminEmails.includes(user.email),
     ...(config.childProfiles === null
@@ -269,6 +252,17 @@ export function registerAuthRoutes(app: OpenAPIHono<AppEnv>, options: AuthRouteO
     return c.json({}, 202);
   });
 
+  /** The `Me` of an account (a sign-in's or a session's), freshly judged (`managesChildren` read now). */
+  const meOf = async (user: UserRecord, manager: UserRecord | null): Promise<Me> =>
+    toMe(
+      {
+        user,
+        manager,
+        managesChildren: user.kind === "human" && (await repos.users.managesChildren(user.id)),
+      },
+      config,
+    );
+
   app.openapi(otpVerifyRoute, async (c) => {
     const body = c.req.valid("json");
     const email = normaliseAddress(body.email);
@@ -316,8 +310,10 @@ export function registerAuthRoutes(app: OpenAPIHono<AppEnv>, options: AuthRouteO
     // Rotated on sign-in (06 §4): a session this browser presents is replaced, not left behind.
     const presented = readSessionCookie(c.req.header("Cookie"), localDev);
     if (presented !== null) {
-      const previous = await loadSession(repos, presented, context.now, () => undefined);
-      if (previous !== null) await repos.sessions.delete(previous.user.id, previous.session.id);
+      const previous = (await loadSession(repos, presented, context.now))?.active;
+      if (previous !== undefined) {
+        await repos.sessions.delete(previous.user.id, previous.session.id);
+      }
     }
     const token = await createSession(repos, user.id, context.now, c.req.header("User-Agent"));
     await repos.authEvents.record({
@@ -327,10 +323,8 @@ export function registerAuthRoutes(app: OpenAPIHono<AppEnv>, options: AuthRouteO
       createdAt: context.now,
     });
     c.header("Set-Cookie", sessionCookie(token, localDev));
-    const me = toMe(
-      { user, manager: null, managesChildren: await repos.users.managesChildren(user.id) },
-      config,
-    );
+    // A sign-in is always a human's: a child signs in by pairing (06 §9.4).
+    const me = await meOf(user, null);
     return c.json({ user: me, needsOnboarding: me.needsOnboarding }, 200);
   });
 
@@ -357,17 +351,6 @@ export function registerAuthRoutes(app: OpenAPIHono<AppEnv>, options: AuthRouteO
     return c.body(null, 204);
   });
 
-  /** The `Me` of a session's account, freshly judged (`managesChildren` read now). */
-  const meOf = async (user: UserRecord, manager: UserRecord | null): Promise<Me> =>
-    toMe(
-      {
-        user,
-        manager,
-        managesChildren: user.kind === "human" && (await repos.users.managesChildren(user.id)),
-      },
-      config,
-    );
-
   app.openapi(getMeRoute, async (c) => {
     const active = c.get("session");
     return c.json(await meOf(active.user, active.manager), 200);
@@ -382,7 +365,11 @@ export function registerAuthRoutes(app: OpenAPIHono<AppEnv>, options: AuthRouteO
     if (user.kind === "child" && !onlyTheme(body)) return fail(c, 403, "CHILD_NOT_ALLOWED");
     // The adult confirmation exists only while the operator offers child profiles (06 §9.1).
     if (body.adultAttested !== undefined && config.childProfiles === null) {
-      return fail(c, 400, "BAD_REQUEST");
+      // Exactly as the strict schema refuses any unknown field (06 §9.1, A32-P-8).
+      return c.json(
+        errorBody(c, "BAD_REQUEST", "Invalid request.", { issues: "json:unrecognized_keys" }),
+        400,
+      );
     }
     const at = now();
     if (await writesLimited(user.id, at)) return fail(c, 429, "RATE_LIMITED");

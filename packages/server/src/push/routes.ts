@@ -7,6 +7,7 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { subscribePushRoute, unsubscribePushRoute } from "@your-move/shared";
 
+import { readSettings } from "../accounts/settings.js";
 import { checkLimits } from "../auth/limits.js";
 import { requireSession } from "../auth/require-session.js";
 import { liveSessionCutoffs } from "../auth/session.js";
@@ -14,24 +15,6 @@ import type { UserRecord } from "../db/repositories.js";
 import { ApiError } from "../http/api-error.js";
 import type { AppEnv, Platform } from "../platform.js";
 import { MAX_SUBSCRIPTIONS_PER_USER, parseEndpoint, parseKeys } from "./endpoint.js";
-
-/**
- * A child profile's `settings.notifications` (04 `users.settings`, 06 §9.3): off unless its managing
- * adult turned it on; anything unreadable counts as off.
- */
-function childNotificationsOn(user: UserRecord): boolean {
-  try {
-    const settings: unknown = JSON.parse(user.settings);
-    return (
-      typeof settings === "object" &&
-      settings !== null &&
-      "notifications" in settings &&
-      settings.notifications === true
-    );
-  } catch {
-    return false;
-  }
-}
 
 export function registerPushRoutes(app: OpenAPIHono<AppEnv>, platform: Platform): void {
   const { repos, config } = platform;
@@ -51,7 +34,8 @@ export function registerPushRoutes(app: OpenAPIHono<AppEnv>, platform: Platform)
   app.openapi(subscribePushRoute, async (c) => {
     const { session, user } = c.get("session");
     // A child profile's device subscribes only while its adult allows notifications (06 §9.10).
-    if (user.kind === "child" && !childNotificationsOn(user)) {
+    // Off unless its managing adult turned it on (04 `users.settings`, 06 §9.3).
+    if (user.kind === "child" && readSettings(user.settings).notifications !== true) {
       throw ApiError.of("CHILD_NOT_ALLOWED");
     }
     await limit(user);
