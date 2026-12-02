@@ -21,8 +21,11 @@ export const NODE_LOBBIES_PER_RUN = 100;
 /** Expired join links one Node sweep run deletes at most (03 §8, alpha A18). */
 export const NODE_JOIN_LINKS_PER_RUN = 1000;
 
-/** Games one Node sweep run's unfinished account deletions take at most (03 §8, alpha A33). */
-export const NODE_DELETION_GAMES_PER_RUN = 100;
+/**
+ * Steps one Node sweep run's unfinished account deletions take at most (03 §8, 09 §3, alpha A33):
+ * a game's departure or an account's finishing batch each.
+ */
+export const NODE_DELETION_STEPS_PER_RUN = 100;
 
 export interface Sweeper {
   /** Stops scheduling runs and settles once a run in progress has finished. */

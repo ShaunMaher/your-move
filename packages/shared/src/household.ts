@@ -20,6 +20,13 @@ import { API_V1 } from "./routes.js";
  */
 export const CHILD_CONSENT_VERSION = "1";
 
+/**
+ * The consent wordings that are placeholders (LEGAL: pending): while {@link CHILD_CONSENT_VERSION}
+ * is one of them, the server warns at startup if `CHILD_PROFILES` is on (alpha A33 review S-3).
+ * The legal review (A37) brings the final wording under a new version, which isn't listed here.
+ */
+export const CHILD_CONSENT_PLACEHOLDERS: ReadonlySet<string> = new Set(["1"]);
+
 const SESSION = [{ sessionCookie: [] }];
 
 const COMMON_ERRORS = {

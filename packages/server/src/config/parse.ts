@@ -4,7 +4,7 @@ import { z } from "zod";
 
 import { isSendableAddress, normaliseAddress, type NormalisedEmail } from "../accounts/email.js";
 import {
-  emailDayCaps,
+  EMAIL_DAY_CAPS,
   emailDayCapLimits,
   emailWorstCasePer24h,
   RATE_LIMIT_NAMES,
@@ -465,16 +465,14 @@ function emailBudgetIssues(raw: RawEnv): string[] {
       : Number(raw.EMAIL_DAILY_QUOTA);
   if (quota === undefined) return [];
   const limits: Record<string, number> = {};
-  // The household notices' cap counts only while child profiles are offered (08 §4.2).
-  const childProfiles = raw.CHILD_PROFILES === "true";
-  for (const name of emailDayCaps(childProfiles)) {
+  for (const name of EMAIL_DAY_CAPS) {
     const value = raw[`LIMIT_${name}`];
     // An invalid override is reported on its own; judge the budget only on valid ones.
     if (typeof value === "string" && POSITIVE_INTEGER.test(value)) limits[name] = Number(value);
   }
-  const worst = emailWorstCasePer24h({ limits }, childProfiles);
+  const worst = emailWorstCasePer24h({ limits });
   if (worst <= quota) return [];
-  const caps = emailDayCapLimits({ limits }, childProfiles);
+  const caps = emailDayCapLimits({ limits });
   const values = caps.map((cap) => `LIMIT_${cap.name}=${String(cap.limit)}`).join(", ");
   const sum = caps.map((cap) => String(cap.limit)).join(" + ");
   const source = raw.EMAIL_DAILY_QUOTA === undefined ? `${raw.EMAIL_PROVIDER} default` : "set";

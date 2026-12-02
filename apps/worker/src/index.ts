@@ -129,8 +129,9 @@ export default {
     }
     return worker.app.fetch(request, env, ctx);
   },
-  // The Cron Trigger (`*/15 * * * *`, wrangler.example.toml): one sweep run (03 §8).
+  // The Cron Triggers (wrangler.example.toml): a sweep run every 15 minutes, and the deletion
+  // step's own run between them (03 §8, 09 §3).
   async scheduled(controller, env) {
-    await runScheduled(controller, (await ready(env))?.sweep ?? null);
+    await runScheduled(controller, await ready(env));
   },
 } satisfies ExportedHandler<Record<string, unknown>>;

@@ -36,7 +36,7 @@ import { createNodeApp } from "./server.js";
 import { isRefusal, startup, type Started, verifyEmail, verifyPush } from "./startup.js";
 import {
   NODE_CLAIMS_PER_RUN,
-  NODE_DELETION_GAMES_PER_RUN,
+  NODE_DELETION_STEPS_PER_RUN,
   NODE_JOIN_LINKS_PER_RUN,
   NODE_LOBBIES_PER_RUN,
   NODE_NUDGES_PER_RUN,
@@ -188,7 +188,7 @@ const sweeper = startSweeper(
     claimsPerRun: NODE_CLAIMS_PER_RUN,
     lobbiesPerRun: NODE_LOBBIES_PER_RUN,
     joinLinksPerRun: NODE_JOIN_LINKS_PER_RUN,
-    deletionGamesPerRun: NODE_DELETION_GAMES_PER_RUN,
+    deletionStepsPerRun: NODE_DELETION_STEPS_PER_RUN,
   }),
 );
 

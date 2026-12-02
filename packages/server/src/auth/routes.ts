@@ -157,8 +157,8 @@ export interface AuthRouteOptions {
   readonly onboardingClaims: number;
   /** Deletes an adult's child profiles before the adult (04 §Account deletion step 1). */
   readonly deletion: AccountDeletion;
-  /** Games the child profiles' game steps take at most in the request; the sweep does the rest. */
-  readonly deletionGames: number;
+  /** Steps the child profiles' deletion takes at most in the request; the sweep does the rest. */
+  readonly deletionSteps: number;
 }
 
 export function registerAuthRoutes(app: OpenAPIHono<AppEnv>, options: AuthRouteOptions): void {
@@ -274,7 +274,13 @@ export function registerAuthRoutes(app: OpenAPIHono<AppEnv>, options: AuthRouteO
     const outcome = await verifyCode(context, email, "signin", body.code, buckets);
     if (outcome === "limited") return fail(c, 429, "RATE_LIMITED");
     const ipHash = buckets.ipBuckets[0]?.hash ?? null;
-    if (outcome === "invalid" || existing?.suspendedAt != null) {
+    // A suspended account, or one being deleted (04 §Account deletion), is refused exactly like a
+    // wrong code, so the answer says nothing about the account.
+    if (
+      outcome === "invalid" ||
+      existing?.suspendedAt != null ||
+      existing?.deletionRequestedAt != null
+    ) {
       await repos.authEvents.record({
         userId: existing?.id ?? null,
         type: "otp_failed",
@@ -535,12 +541,13 @@ export function registerAuthRoutes(app: OpenAPIHono<AppEnv>, options: AuthRouteO
     );
     if (outcome === "limited") return fail(c, 429, "RATE_LIMITED");
     if (outcome === "invalid") return fail(c, 400, "INVALID_CODE");
-    // 04 §Account deletion, children first (step 1, 06 §9.11): their game steps run now within
-    // the request's budget. Whatever is left, the adult stays marked and unusable, sessions gone,
-    // and the sweep deletes them after their last child (03 §8); the answer is the same.
+    // 04 §Account deletion, children first (step 1, 06 §9.11): the adult is marked, then every
+    // child, and their game steps run now within the request's budget (none on the Worker).
+    // Whatever is left, the adult stays marked and unusable, sessions gone, and the sweep deletes
+    // them after their last child (03 §8); the answer, and the confirmation, are the same.
     const childrenGone = await options.deletion.childrenFirst(
       active.user.id,
-      options.deletionGames,
+      options.deletionSteps,
       (task) => {
         background(c, platform, task);
       },

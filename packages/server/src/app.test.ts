@@ -19,7 +19,7 @@ function setup(env = PROD_ENV) {
     games: [],
     onboardingClaims: 8,
     blockLobbies: 6,
-    deletionGames: 6,
+    deletionSteps: 6,
   });
   return { platform, app };
 }
@@ -109,7 +109,7 @@ describe("GET /api/v1/config", () => {
       ],
       onboardingClaims: 8,
       blockLobbies: 6,
-      deletionGames: 6,
+      deletionSteps: 6,
     });
     const body = (await (await app.request("/api/v1/config")).json()) as { games: unknown };
     expect(body.games).toEqual([
@@ -288,7 +288,7 @@ describe("errors and logging", () => {
       games: [],
       onboardingClaims: 8,
       blockLobbies: 6,
-      deletionGames: 6,
+      deletionSteps: 6,
     });
     const failed = await app.request("/api/v1/config");
     expect(failed.status).toBe(500);
@@ -323,7 +323,7 @@ describe("errors and logging", () => {
         games: [],
         onboardingClaims: 8,
         blockLobbies: 6,
-        deletionGames: 6,
+        deletionSteps: 6,
       }),
     };
   }
@@ -448,7 +448,7 @@ describe("errors and logging", () => {
       games: [],
       onboardingClaims: 8,
       blockLobbies: 6,
-      deletionGames: 6,
+      deletionSteps: 6,
     });
     await app.request("/api/v1/health");
     expect(platform.lines.at(-1)).toMatchObject({ durationMs: 25 });
@@ -568,7 +568,7 @@ describe("errors and logging", () => {
         games: [],
         onboardingClaims: 8,
         blockLobbies: 6,
-        deletionGames: 6,
+        deletionSteps: 6,
       });
       const res = await app.request(OTP, post(JSON.stringify({ email: "a@example.org" })));
       expect(res.status).toBe(400);
@@ -632,7 +632,7 @@ describe("errors and logging", () => {
                         lastSeenAt: NOW,
                         expiresAt: Number.MAX_SAFE_INTEGER,
                       },
-                      user: { id: "u", suspendedAt: null, ...user },
+                      user: { id: "u", suspendedAt: null, deletionRequestedAt: null, ...user },
                     },
               ),
           },
@@ -644,7 +644,7 @@ describe("errors and logging", () => {
             games: [],
             onboardingClaims: 8,
             blockLobbies: 6,
-            deletionGames: 6,
+            deletionSteps: 6,
           }),
         };
       }

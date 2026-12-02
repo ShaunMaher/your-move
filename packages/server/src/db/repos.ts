@@ -37,6 +37,7 @@ import { inviteRepo } from "./invite-repos.js";
 import { joinLinkRepo } from "./join-link-repos.js";
 import { emailSuppressionRepo, nudgeRepo } from "./nudge-repos.js";
 import { pushSubscriptionRepo } from "./push-repos.js";
+import { heldSeat } from "./queries/departures.js";
 import { guardedInsert, transitionStatements } from "./queries/transition.js";
 import type {
   GameRepo,
@@ -374,20 +375,7 @@ function gameRepo(db: Database): GameRepo {
         .select({ id: games.id })
         .from(gamePlayers)
         .innerJoin(games, eq(games.id, gamePlayers.gameId))
-        .where(
-          and(
-            eq(gamePlayers.userId, userId),
-            or(
-              and(eq(games.status, "lobby"), inArray(gamePlayers.state, ["invited", "joined"])),
-              and(eq(games.status, "active"), eq(gamePlayers.state, "playing")),
-            ),
-            or(
-              ...installed.map((pair) =>
-                and(eq(games.gameType, pair.gameType), eq(games.gameVersion, pair.gameVersion)),
-              ),
-            ),
-          ),
-        )
+        .where(heldSeat(userId, installed))
         .orderBy(asc(games.createdAt), asc(games.id))
         .limit(limit);
       return rows.map((row) => row.id);

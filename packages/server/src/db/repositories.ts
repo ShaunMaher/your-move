@@ -943,6 +943,12 @@ interface ChildSettingsChange {
 }
 
 /** An account whose deletion started and hasn't finished (04 §Account deletion). */
+/** A child profile of an adult, and whether its deletion has started (04 §Account deletion). */
+interface ChildMark {
+  readonly id: string;
+  readonly marked: boolean;
+}
+
 export interface PendingDeletion {
   readonly id: string;
   readonly kind: UserRecord["kind"];
@@ -971,15 +977,16 @@ export interface HouseholdRepo {
   ): Promise<ChildCreation>;
   /**
    * Renames one of the adult's children, guarded on the child-name budget having room, and raises
-   * the budget's counter only when the name changed, in one atomic batch. False when the budget
-   * was full (nothing written).
+   * the budget's counter only when the name changed, in one atomic batch: `renamed`, `limited`
+   * when the budget was full, or `missing` when no such child of theirs is there (or it is being
+   * deleted); nothing is written but the rename.
    */
   renameChild(
     adultId: string,
     childId: string,
     rename: { readonly displayName: string; readonly at: number },
     names: WindowBudget,
-  ): Promise<boolean>;
+  ): Promise<"renamed" | "limited" | "missing">;
   /**
    * Changes one of the adult's children's settings, leaving other keys as they are; turning
    * `notifications` off also deletes the child's push subscriptions (06 §9.10), in one batch.
@@ -992,8 +999,8 @@ export interface HouseholdRepo {
   ): Promise<void>;
   /** Stores a renewed consent's time and version for one of the adult's children (06 §9.2). */
   renewConsent(adultId: string, childId: string, version: string, at: number): Promise<void>;
-  /** The ids of every child profile of the adult, being deleted or not. */
-  childIdsOf(adultId: string): Promise<string[]>;
+  /** Every child profile of the adult, oldest first, and whether its deletion has started. */
+  childMarks(adultId: string): Promise<ChildMark[]>;
   /**
    * Starts account deletion for these users (04 §Account deletion step 1): marks
    * `deletion_requested_at` (a mark already there stays), and deletes their sessions (with their
@@ -1005,14 +1012,19 @@ export interface HouseholdRepo {
    * Finishes a child profile's deletion once its games are done (04 §Account deletion steps 3–5):
    * its blocks both ways, past-opponent rows, household-link rows and pairing code, the
    * `account_deleted` event (the child's) and `child_deleted` (its adult's), then the row. One
-   * atomic batch, guarded on the deletion having started; true when the row went.
+   * atomic batch, guarded on the deletion having started and on the child holding no seat step 2
+   * takes it out of in a game of the `installed` pairs (as {@link GameRepo.departures} lists
+   * them), so a seat added since can't be left without its user; true when the row went.
    */
   finishChildDeletion(
     child: { readonly id: string; readonly adultId: string },
     at: number,
+    installed: readonly InstalledVersion[],
   ): Promise<boolean>;
   /** Up to `limit` accounts whose deletion started and hasn't finished, children first. */
   pendingDeletions(limit: number): Promise<PendingDeletion[]>;
+  /** How many accounts have been waiting to be deleted since before `before` (09 §5's alert). */
+  stalledDeletions(before: number): Promise<number>;
 }
 
 /** All repositories a runtime provides through `Platform.repos`. */

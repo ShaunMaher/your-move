@@ -25,10 +25,11 @@ export const NODE_ONBOARDING_CLAIMS = 50;
 export const NODE_BLOCK_LOBBIES = 50;
 
 /**
- * Games one request's account-deletion game steps take at most on Node (04 §Account deletion,
- * 09 §3): only a bound on one request; the sweep does the rest.
+ * Steps one request's account deletion takes at most on Node after step 1 (04 §Account deletion,
+ * 09 §3): a game's departure or a child's finishing batch each; only a bound on one request, the
+ * sweep does the rest.
  */
-export const NODE_DELETION_GAMES = 50;
+export const NODE_DELETION_STEPS = 50;
 
 export interface NodeAppOptions {
   readonly platform: Platform;
@@ -48,7 +49,7 @@ export function createNodeApp(options: NodeAppOptions): App {
     games: options.games,
     onboardingClaims: NODE_ONBOARDING_CLAIMS,
     blockLobbies: NODE_BLOCK_LOBBIES,
-    deletionGames: NODE_DELETION_GAMES,
+    deletionSteps: NODE_DELETION_STEPS,
   });
   // Server paths (/api/*, /__dev/*, /manifest.webmanifest) are answered by createApp and never
   // reach the handlers below.

@@ -28,11 +28,14 @@ export interface DepartureDeps {
   readonly defer: (task: () => Promise<unknown>) => void;
 }
 
-/** What one call did: `done` once the user holds nothing that could hold a game up. */
-export interface DepartureReport {
-  readonly done: boolean;
-  /** Games looked at, against the call's budget. */
-  readonly games: number;
+/**
+ * What one run of deletions may still do (09 §3): `steps` left, each a game's step or an account's
+ * finishing batch, and the games whose step failed or kept losing races in this run, which it
+ * passes over so that one game that always fails can't take the whole budget.
+ */
+export interface StepBudget {
+  steps: number;
+  readonly skipped: Set<string>;
 }
 
 /** The error's class for a log line, never its message (09 §5). */
@@ -41,29 +44,38 @@ function errorClass(error: unknown): string {
 }
 
 /**
- * Takes `userId` out of up to `budget` of their games, oldest first. A game whose every attempt
- * lost a race, or that failed, stays for the next call; `done` is false while any is left.
- * Orphaned games (02 §7.3) are left to the orphan sweep and never hold the deletion up.
+ * Takes `userId` out of their games, oldest first, one step of `budget` each, passing over the
+ * games already skipped in this run. A game whose every attempt lost a race, or that failed, is
+ * skipped for the rest of the run and stays for the next. True once the user holds nothing that
+ * could hold a game up. Orphaned games (02 §7.3) are left to the orphan sweep and never hold the
+ * deletion up.
  */
 export async function leaveGames(
   deps: DepartureDeps,
   userId: string,
-  budget: number,
-): Promise<DepartureReport> {
+  budget: StepBudget,
+): Promise<boolean> {
   const { platform } = deps;
   const { repos, log } = platform;
-  const ids = await repos.games.departures(userId, installedVersions(deps.registry), budget + 1);
-  const mine = ids.slice(0, budget);
-  let left = ids.length > budget;
-  for (const gameId of mine) {
+  const ids = await repos.games.departures(
+    userId,
+    installedVersions(deps.registry),
+    budget.steps + budget.skipped.size + 1,
+  );
+  const fresh = ids.filter((id) => !budget.skipped.has(id));
+  // Anything skipped, or past what this budget reaches, is left for later.
+  let left = fresh.length < ids.length || fresh.length > budget.steps;
+  for (const gameId of fresh.slice(0, budget.steps)) {
+    budget.steps--;
     try {
-      if (!(await leaveOne(deps, gameId, userId))) left = true;
+      if (await leaveOne(deps, gameId, userId)) continue;
     } catch (error) {
-      left = true;
       log.warn("account deletion's game step failed", { errorClass: errorClass(error) });
     }
+    left = true;
+    budget.skipped.add(gameId);
   }
-  return { done: !left, games: mine.length };
+  return !left;
 }
 
 /** One game's step from a fresh read, retried on a lost race (03 §5.2); true once nothing is left. */

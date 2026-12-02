@@ -9,7 +9,7 @@ const PER_RUN = {
   claimsPerRun: 10,
   lobbiesPerRun: 10,
   joinLinksPerRun: 10,
-  deletionGamesPerRun: 10,
+  deletionStepsPerRun: 10,
 };
 
 describe("sweep", () => {
@@ -57,7 +57,11 @@ describe("sweep", () => {
       games: { ...platform.repos.games, allOverdueLobbies: () => Promise.resolve([]) },
       invites: { ...platform.repos.invites, pending: () => Promise.resolve([]) },
       joinLinks: { ...platform.repos.joinLinks, deleteExpired: () => Promise.resolve(2) },
-      household: { ...platform.repos.household, pendingDeletions: () => Promise.resolve([]) },
+      household: {
+        ...platform.repos.household,
+        pendingDeletions: () => Promise.resolve([]),
+        stalledDeletions: () => Promise.resolve(0),
+      },
     };
     const report = await createSweep({ platform: { ...platform, repos }, games: [], ...PER_RUN })();
     expect(report).toEqual({

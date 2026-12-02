@@ -522,22 +522,32 @@ describe("parseConfig: CHILD_PROFILES and ADULT_AGE (09 §1, 06 §9.1–§9.2)",
 });
 
 describe("parseConfig: the outbound email budget (08 §4.2)", () => {
-  it("accepts gmail's defaults: 2 × (500 + 100 + 150) = 1,500 in any 24 hours, under 2,000", () => {
+  it("accepts gmail's defaults: 2 × (500 + 100 + 150 + 100) = 1,700 in any 24 hours, under 2,000", () => {
     expect(issuesOf(GMAIL_ENV)).toEqual([]);
   });
 
   it.each<[string, Env, string]>([
-    ["sign-in codes", { LIMIT_OTP_EMAIL_GLOBAL_DAY: "751" }, "751 + 100 + 150"],
-    ["invite emails", { LIMIT_INVITE_EMAILS_GLOBAL_DAY: "351" }, "500 + 351 + 150"],
-    ["nudges", { LIMIT_NUDGE_EMAILS_PER_DAY: "401" }, "500 + 100 + 401"],
+    ["sign-in codes", { LIMIT_OTP_EMAIL_GLOBAL_DAY: "651" }, "651 + 100 + 150 + 100"],
+    ["invite emails", { LIMIT_INVITE_EMAILS_GLOBAL_DAY: "251" }, "500 + 251 + 150 + 100"],
+    ["nudges", { LIMIT_NUDGE_EMAILS_PER_DAY: "301" }, "500 + 100 + 301 + 100"],
+    [
+      "household notices",
+      { LIMIT_HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY: "251" },
+      "500 + 100 + 150 + 251",
+    ],
   ])("refuses gmail when raising %s takes twice the sum past 2,000", (_label, raised, sum) => {
-    const [otp = "", invites = "", nudges = ""] = sum.split(" + ");
-    expect(issuesOf({ ...GMAIL_ENV, ...raised })).toEqual([
+    const [otp = "", invites = "", nudges = "", household = ""] = sum.split(" + ");
+    const message = [
       `LIMIT_OTP_EMAIL_GLOBAL_DAY=${otp}, LIMIT_INVITE_EMAILS_GLOBAL_DAY=${invites}, ` +
-        `LIMIT_NUDGE_EMAILS_PER_DAY=${nudges}: they can send W = 2 × (${sum}) = 2002 in some 24 ` +
-        "hours, more than EMAIL_DAILY_QUOTA 2000 (gmail default); lower them, or set " +
-        "EMAIL_DAILY_QUOTA to the provider's real limit (docs/spec/08-security.md §4.2)",
-    ]);
+        `LIMIT_NUDGE_EMAILS_PER_DAY=${nudges}, LIMIT_HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY=${household}: ` +
+        `they can send W = 2 × (${sum}) = 2002 in some 24 hours, more than EMAIL_DAILY_QUOTA 2000 ` +
+        "(gmail default); lower them, or set EMAIL_DAILY_QUOTA to the provider's real limit " +
+        "(docs/spec/08-security.md §4.2)",
+    ];
+    expect(issuesOf({ ...GMAIL_ENV, ...raised })).toEqual(message);
+    // The household notices count whatever CHILD_PROFILES says: with it off, a managing adult can
+    // still delete a child profile and is notified (A33-P-7).
+    expect(issuesOf({ ...GMAIL_ENV, CHILD_PROFILES: "true", ...raised })).toEqual(message);
   });
 
   it("treats the budget's variables given empty (as the tunnel compose file does) as unset", () => {
@@ -546,28 +556,14 @@ describe("parseConfig: the outbound email budget (08 §4.2)", () => {
       LIMIT_OTP_EMAIL_GLOBAL_DAY: "",
       LIMIT_INVITE_EMAILS_GLOBAL_DAY: "",
       LIMIT_NUDGE_EMAILS_PER_DAY: "",
+      LIMIT_HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY: "",
     };
     expect(issuesOf({ ...GMAIL_ENV, ...empty })).toEqual([]);
     expect(parseConfig({ ...GMAIL_ENV, ...empty }, NODE).limits).toEqual({
       DICT_TOTAL_BYTES: 2_147_483_648,
     });
     // The gmail default still applies: an empty quota isn't "no quota".
-    expect(issuesOf({ ...GMAIL_ENV, ...empty, LIMIT_OTP_EMAIL_GLOBAL_DAY: "751" })).toHaveLength(1);
-  });
-
-  it("adds the household notices' cap with CHILD_PROFILES on, and only then (alpha A33)", () => {
-    const on = { ...GMAIL_ENV, CHILD_PROFILES: "true" };
-    // 2 × (500 + 100 + 150 + 100) = 1,700, under 2,000.
-    expect(issuesOf(on)).toEqual([]);
-    expect(issuesOf({ ...on, LIMIT_HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY: "251" })).toEqual([
-      "LIMIT_OTP_EMAIL_GLOBAL_DAY=500, LIMIT_INVITE_EMAILS_GLOBAL_DAY=100, " +
-        "LIMIT_NUDGE_EMAILS_PER_DAY=150, LIMIT_HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY=251: they can " +
-        "send W = 2 × (500 + 100 + 150 + 251) = 2002 in some 24 hours, more than " +
-        "EMAIL_DAILY_QUOTA 2000 (gmail default); lower them, or set EMAIL_DAILY_QUOTA to the " +
-        "provider's real limit (docs/spec/08-security.md §4.2)",
-    ]);
-    // Off, the household cap sends nothing, so it isn't counted.
-    expect(issuesOf({ ...GMAIL_ENV, LIMIT_HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY: "251" })).toEqual([]);
+    expect(issuesOf({ ...GMAIL_ENV, ...empty, LIMIT_OTP_EMAIL_GLOBAL_DAY: "651" })).toHaveLength(1);
   });
 
   it("accepts the child-profile limits as LIMIT_* overrides", () => {
@@ -588,13 +584,13 @@ describe("parseConfig: the outbound email budget (08 §4.2)", () => {
   });
 
   it("accepts gmail at exactly the quota", () => {
-    expect(issuesOf({ ...GMAIL_ENV, LIMIT_OTP_EMAIL_GLOBAL_DAY: "750" })).toEqual([]);
+    expect(issuesOf({ ...GMAIL_ENV, LIMIT_OTP_EMAIL_GLOBAL_DAY: "650" })).toEqual([]);
   });
 
   it("judges an explicit EMAIL_DAILY_QUOTA, e.g. a Workspace trial's 500, and names it", () => {
     const trial = { ...GMAIL_ENV, EMAIL_DAILY_QUOTA: "500" };
     expect(issuesOf(trial)).toEqual([
-      expect.stringContaining("W = 2 × (500 + 100 + 150) = 1500 in some 24 hours"),
+      expect.stringContaining("W = 2 × (500 + 100 + 150 + 100) = 1700 in some 24 hours"),
     ]);
     expect(issuesOf(trial)[0]).toContain("more than EMAIL_DAILY_QUOTA 500 (set)");
     expect(
@@ -602,7 +598,8 @@ describe("parseConfig: the outbound email budget (08 §4.2)", () => {
         ...trial,
         LIMIT_OTP_EMAIL_GLOBAL_DAY: "150",
         LIMIT_INVITE_EMAILS_GLOBAL_DAY: "50",
-        LIMIT_NUDGE_EMAILS_PER_DAY: "50",
+        LIMIT_NUDGE_EMAILS_PER_DAY: "40",
+        LIMIT_HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY: "10",
       }),
     ).toEqual([]);
     // A larger plan lets the caps go up with it.
@@ -617,10 +614,10 @@ describe("parseConfig: the outbound email budget (08 §4.2)", () => {
   });
 
   it("checks another provider against the EMAIL_DAILY_QUOTA it is given", () => {
-    expect(issuesOf({ ...PROD_ENV, EMAIL_DAILY_QUOTA: "1499" })).toEqual([
-      expect.stringContaining("= 1500 in some 24 hours, more than EMAIL_DAILY_QUOTA 1499 (set)"),
+    expect(issuesOf({ ...PROD_ENV, EMAIL_DAILY_QUOTA: "1699" })).toEqual([
+      expect.stringContaining("= 1700 in some 24 hours, more than EMAIL_DAILY_QUOTA 1699 (set)"),
     ]);
-    expect(issuesOf({ ...PROD_ENV, EMAIL_DAILY_QUOTA: "1500" })).toEqual([]);
+    expect(issuesOf({ ...PROD_ENV, EMAIL_DAILY_QUOTA: "1700" })).toEqual([]);
   });
 
   it.each(["0", "-1", "2k", "1.5", " 2000"])("refuses EMAIL_DAILY_QUOTA=%j", (value) => {

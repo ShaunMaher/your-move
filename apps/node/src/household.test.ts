@@ -6,7 +6,7 @@
  * routes with the setting off.
  */
 import { createSession } from "@your-move/server/testing";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   call,
@@ -100,7 +100,7 @@ describe("POST /api/v1/me/step-up/otp (06 §9.2)", () => {
     await newChild(sam, "Leo");
     for (const [purpose, subject] of [
       ["child_create", "Your code to add a child profile"],
-      ["household", "Your code to change who your children can play with"],
+      ["household", "Your code to change who your children can play with or renew your consent"],
       ["child_pair", "Your code to sign a child profile in on a device"],
     ] as const) {
       await stepUp(sam, purpose);
@@ -194,6 +194,13 @@ describe("POST /api/v1/household/children (06 §9.3)", () => {
     const wrong = await create(sam, { displayName: "Leo", stepUpCode: "00000000" });
     expect([wrong.status, errorOf(wrong.body)]).toEqual([400, "INVALID_CODE"]);
     expect(await list(sam)).toEqual([]);
+    // A used code is spent: once its window has closed, it opens nothing again.
+    const used = await stepUp(sam, "child_create");
+    expect((await create(sam, { displayName: "Ava", stepUpCode: used })).status).toBe(201);
+    h.advance(10 * MINUTE);
+    const reused = await create(sam, { displayName: "Bea", stepUpCode: used });
+    expect([reused.status, errorOf(reused.body)]).toEqual([400, "INVALID_CODE"]);
+    expect((await list(sam)).map((child) => child.displayName)).toEqual(["Ava"]);
     // A window is the session's own: another device of the same adult still needs a code.
     await newChild(sam);
     const elsewhere = { ...sam, cookie: await h.signIn(sam.email) };
@@ -313,6 +320,32 @@ describe("PATCH /api/v1/household/children/:id (06 §9.2)", () => {
     const self = await patch(sam, sam.id, { settings: { notifications: false } });
     expect([self.status, errorOf(self.body)]).toEqual([404, "NOT_FOUND"]);
     expect((await list(sam)).map((child) => child.displayName)).toEqual(["Leo"]);
+  });
+
+  it("refuses a malformed change with 400 BAD_REQUEST, writing nothing", async () => {
+    h = createHarness(ON);
+    const sam = await adult();
+    const leo = await newChild(sam);
+    for (const body of [
+      { consent: false },
+      { consent: "yes" },
+      { nickname: "Ollie" },
+      { settings: { theme: "purple" } },
+      { settings: { notifications: "on" } },
+      { settings: { notifications: true, colour: "red" } },
+      { displayName: "admin" },
+      { displayName: "" },
+      { displayName: "Leo https://example.org" },
+    ]) {
+      const response = await patch(sam, leo, body);
+      expect([response.status, errorOf(response.body)], JSON.stringify(body)).toEqual([
+        400,
+        "BAD_REQUEST",
+      ]);
+    }
+    expect(await list(sam)).toMatchObject([
+      { displayName: "Leo", settings: { notifications: false, theme: "system" } },
+    ]);
   });
 
   it("takes the strictest gate among the fields sent", async () => {
@@ -527,12 +560,21 @@ describe("a deleted child's games (04 §Account deletion step 2)", () => {
       acted.id,
     );
     expect(outcomes.map((row) => row["out_reason"])).toEqual(["declined", "resigned"]);
+    // The server acted, not the child (04 `game_actions.via`).
+    for (const game of [fresh, acted]) {
+      expect(
+        h.query(
+          "SELECT kind, via FROM game_actions WHERE game_id = ? ORDER BY seq DESC LIMIT 1",
+          game.id,
+        ),
+      ).toEqual([{ kind: game === fresh ? "decline" : "resign", via: "system" }]);
+    }
     expect(h.query("SELECT count(*) AS n FROM users WHERE id = ?", leo)).toEqual([{ n: 0 }]);
     expect(events(sam.id, "child_deleted")).toBe(1);
   });
 
   it("leaves what the request's budget doesn't cover to the sweep", async () => {
-    h = gameHarness(ON, { deletionGames: 1, deletionGamesPerRun: 1 });
+    h = gameHarness(ON, { deletionSteps: 1, deletionStepsPerRun: 2 });
     const sam = await adult();
     const leo = await newChild(sam);
     const kim = await signUp(h, "Kim");
@@ -553,6 +595,7 @@ describe("a deleted child's games (04 §Account deletion step 2)", () => {
     expect(games.map(statusOf)).toEqual(["declined", "lobby", "lobby"]);
     const again = await remove(sam, leo);
     expect([again.status, errorOf(again.body)]).toEqual([404, "NOT_FOUND"]);
+    // Two steps a run: the two games left, then the finishing batch.
     expect((await h.sweep()).deletions).toBe(0);
     expect((await h.sweep()).deletions).toBe(1);
     expect(games.map(statusOf)).toEqual(["declined", "declined", "declined"]);
@@ -561,9 +604,11 @@ describe("a deleted child's games (04 §Account deletion step 2)", () => {
   });
 
   it("deletes an adult's children first with DELETE /me, the sweep finishing what is left", async () => {
-    h = gameHarness(ON, { deletionGames: 1 });
+    h = gameHarness(ON, { deletionSteps: 1 });
     const sam = await adult();
     const leo = await newChild(sam, "Leo");
+    // Oldest first: Leo's games take the request's one step.
+    h.advance(MINUTE);
     const mia = (await create(sam, { displayName: "Mia" })).body.id;
     const kim = await signUp(h, "Kim");
     const games: string[] = [];
@@ -577,9 +622,21 @@ describe("a deleted child's games (04 §Account deletion step 2)", () => {
     expect((await call(h, sam, "DELETE", "/api/v1/me", { code })).status).toBe(204);
     // Unusable at once, deleted by the sweep after its children.
     expect((await call(h, sam, "GET", "/api/v1/me")).status).toBe(401);
+    // One step: Leo's first game; Leo, Mia (no games, but no step left) and the adult wait.
     expect(
-      h.query("SELECT id FROM users WHERE id IN (?, ?, ?) ORDER BY kind", sam.id, leo, mia),
-    ).toEqual([{ id: leo }, { id: sam.id }]);
+      h
+        .query("SELECT id FROM users WHERE id IN (?, ?, ?)", sam.id, leo, mia)
+        .map((row) => row["id"])
+        .sort(),
+    ).toEqual([sam.id, leo, mia].sort());
+    expect(
+      h.query(
+        "SELECT count(*) AS n FROM users WHERE deletion_requested_at IS NULL AND id IN (?, ?, ?)",
+        sam.id,
+        leo,
+        mia,
+      ),
+    ).toEqual([{ n: 0 }]);
     expect((await h.lastEmail(sam.email))?.subject).toBe(
       "Your Family Games account has been deleted",
     );
@@ -607,6 +664,191 @@ describe("a deleted child's games (04 §Account deletion step 2)", () => {
       { n: 0 },
     ]);
     expect(statusOf(game.id)).toBe("declined");
+  });
+});
+
+describe("deletion in steps, and a deletion pending (04 §Account deletion, 09 §3)", () => {
+  async function lobby(creator: Player, others: Player[]) {
+    h.advance(60 * MINUTE);
+    return createGame(h, creator, {
+      gameType: "example",
+      seats: others.length + 1,
+      invitees: others.map((player) => ({ email: player.email })),
+    });
+  }
+
+  const seatChild = (gameId: string, stand: Player, child: string) => {
+    h.exec(
+      "UPDATE game_players SET user_id = ? WHERE game_id = ? AND user_id = ?",
+      child,
+      gameId,
+      stand.id,
+    );
+  };
+
+  const statusOf = (gameId: string) =>
+    h.query("SELECT status FROM games WHERE id = ?", gameId)[0]?.["status"];
+
+  const exists = (id: string) =>
+    h.query("SELECT count(*) AS n FROM users WHERE id = ?", id)[0]?.["n"] === 1;
+
+  const markOf = (id: string) =>
+    h.query("SELECT deletion_requested_at AS at FROM users WHERE id = ?", id)[0]?.["at"];
+
+  it("keeps a child whose game loses every race, and the sweep finishes it", async () => {
+    h = gameHarness(ON);
+    const sam = await adult();
+    const leo = await newChild(sam);
+    const kim = await signUp(h, "Kim");
+    const game = await lobby(kim, [sam]);
+    seatChild(game.id, sam, leo);
+    const games = h.platform.repos.games;
+    const stale = vi.spyOn(games, "applyTransition").mockResolvedValue("stale");
+    expect((await remove(sam, leo)).status).toBe(204);
+    // Every attempt lost: the game still waits for no one it shouldn't, and the child stays,
+    // marked and unlisted, for the sweep (a deleted child never holds a game up).
+    expect(stale).toHaveBeenCalledTimes(4);
+    expect(statusOf(game.id)).toBe("lobby");
+    expect(exists(leo)).toBe(true);
+    expect(markOf(leo)).not.toBeNull();
+    expect(await list(sam)).toEqual([]);
+    expect(events(sam.id, "child_deleted")).toBe(0);
+    stale.mockRestore();
+    expect((await h.sweep()).deletions).toBe(1);
+    expect(statusOf(game.id)).toBe("declined");
+    expect(exists(leo)).toBe(false);
+    expect(events(sam.id, "child_deleted")).toBe(1);
+  });
+
+  it("passes over a game whose step always fails, so the other deletions go on, and alerts after a day", async () => {
+    // The Worker's way: requests do step 1 only and the sweep does the rest, 3 steps a run.
+    h = gameHarness(ON, { deletionSteps: 0, deletionStepsPerRun: 3 });
+    const sam = await adult();
+    const leo = await newChild(sam, "Leo");
+    const mia = (await create(sam, { displayName: "Mia" })).body.id;
+    const kim = await signUp(h, "Kim");
+    const poisoned = await lobby(kim, [sam]);
+    seatChild(poisoned.id, sam, leo);
+    const fine = await lobby(kim, [sam]);
+    seatChild(fine.id, sam, leo);
+    const other = await lobby(kim, [sam]);
+    seatChild(other.id, sam, mia);
+    // Stored options the module refuses: every step of this game throws.
+    h.exec("UPDATE games SET options = '{}' WHERE id = ?", poisoned.id);
+    expect((await remove(sam, leo)).status).toBe(204);
+    h.advance(MINUTE);
+    expect((await remove(sam, mia)).status).toBe(204);
+    // Step 1 only: both marked, every game as it was.
+    expect([fine.id, other.id].map(statusOf)).toEqual(["lobby", "lobby"]);
+    // Run 1: Leo's poisoned game fails and is passed over, his other game and Mia's go.
+    expect((await h.sweep()).deletions).toBe(0);
+    expect([poisoned.id, fine.id, other.id].map(statusOf)).toEqual([
+      "lobby",
+      "declined",
+      "declined",
+    ]);
+    expect(h.logs.filter((line) => line["msg"] === "account deletion's game step failed")).toEqual([
+      expect.objectContaining({ level: "warn", errorClass: "Error" }),
+    ]);
+    // Run 2: the poisoned game takes one step again, and Mia's deletion finishes anyway.
+    expect((await h.sweep()).deletions).toBe(1);
+    expect([exists(leo), exists(mia)]).toEqual([true, false]);
+    // A day on, the operator hears of it, once a UTC day however many runs.
+    const stalled = () => h.logs.filter((line) => line["alert"] === "account_deletion_stalled");
+    expect(stalled()).toEqual([]);
+    h.advance(DAY);
+    await h.sweep();
+    await h.sweep();
+    expect(stalled()).toEqual([expect.objectContaining({ level: "error", accounts: 1 })]);
+  });
+
+  it("refuses sign-in to an adult whose deletion is pending, like a wrong code, and any session they still have", async () => {
+    h = gameHarness(ON, { deletionSteps: 0 });
+    const sam = await adult();
+    await newChild(sam);
+    const other = { ...sam, cookie: await h.signIn(sam.email) };
+    expect((await call(h, sam, "POST", "/api/v1/me/delete/otp", {})).status).toBe(202);
+    const code = codeOf(await h.lastEmail(sam.email));
+    expect((await call(h, sam, "DELETE", "/api/v1/me", { code })).status).toBe(204);
+    expect(exists(sam.id)).toBe(true);
+    expect((await call(h, other, "GET", "/api/v1/me")).status).toBe(401);
+    const failed = () => events(sam.id, "otp_failed");
+    const before = failed();
+    const signInCode = await h.requestCode(sam.email);
+    const verify = await h.request("POST", "/api/v1/auth/otp/verify", {
+      email: sam.email,
+      code: signInCode,
+    });
+    expect([verify.status, errorOf(await verify.json())]).toEqual([400, "INVALID_CODE"]);
+    expect(failed()).toBe(Number(before) + 1);
+    expect(h.query("SELECT count(*) AS n FROM sessions WHERE user_id = ?", sam.id)).toEqual([
+      { n: 0 },
+    ]);
+    // A session that survived a race is no session either.
+    const token = await createSession(
+      h.platform.repos,
+      sam.id,
+      h.platform.now().getTime(),
+      undefined,
+    );
+    const raced = { ...sam, cookie: `__Host-sid=${token}` };
+    expect((await call(h, raced, "GET", "/api/v1/me")).status).toBe(401);
+    await h.sweep();
+    expect(exists(sam.id)).toBe(false);
+  });
+
+  it("keeps an adult pending until their last child is gone, marking a child left unmarked", async () => {
+    h = gameHarness(ON, { deletionSteps: 1, deletionStepsPerRun: 1 });
+    const sam = await adult();
+    const leo = await newChild(sam);
+    const kim = await signUp(h, "Kim");
+    const games: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const game = await lobby(kim, [sam]);
+      seatChild(game.id, sam, leo);
+      games.push(game.id);
+    }
+    expect((await call(h, sam, "POST", "/api/v1/me/delete/otp", {})).status).toBe(202);
+    const code = codeOf(await h.lastEmail(sam.email));
+    expect((await call(h, sam, "DELETE", "/api/v1/me", { code })).status).toBe(204);
+    // A child the request left unmarked (one that stopped between its two marks).
+    const ava = crypto.randomUUID();
+    h.exec(
+      "INSERT INTO users (id, kind, owner_user_id, display_name, settings, onboarded_at, created_at, updated_at) VALUES (?, 'child', ?, 'Ava', '{}', ?, ?, ?)",
+      ava,
+      sam.id,
+      T0,
+      T0,
+      T0,
+    );
+    expect(markOf(ava)).toBeNull();
+    await h.sweep(); // Leo's second game.
+    expect(games.map(statusOf)).toEqual(["declined", "declined"]);
+    await h.sweep(); // Leo's finishing batch.
+    expect([exists(leo), exists(sam.id)]).toEqual([false, true]);
+    await h.sweep(); // Ava marked.
+    expect(markOf(ava)).not.toBeNull();
+    expect(exists(sam.id)).toBe(true);
+    await h.sweep(); // Ava's finishing batch.
+    expect([exists(ava), exists(sam.id)]).toEqual([false, true]);
+    await h.sweep(); // The adult, last.
+    expect(exists(sam.id)).toBe(false);
+  });
+
+  it("warns at startup while child profiles are on with the placeholder consent wording", () => {
+    h = createHarness(ON);
+    expect(
+      h.logs.filter(
+        (line) => line["msg"] === "child profiles are on with the placeholder consent wording",
+      ),
+    ).toEqual([expect.objectContaining({ level: "warn", consentVersion: "1" })]);
+    h.close();
+    h = createHarness();
+    expect(
+      h.logs.filter(
+        (line) => line["msg"] === "child profiles are on with the placeholder consent wording",
+      ),
+    ).toEqual([]);
   });
 });
 

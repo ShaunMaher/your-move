@@ -116,7 +116,8 @@ export type HouseholdPurpose = "child_create" | "household" | "child_pair";
 /** What each household code is for, as its subject and first line say it (06 §9.2). */
 const HOUSEHOLD_ACTIONS: Readonly<Record<HouseholdPurpose, string>> = {
   child_create: "add a child profile",
-  household: "change who your children can play with",
+  // Renewing the consent for a child is a `household` action too (06 §9.2).
+  household: "change who your children can play with or renew your consent",
   child_pair: "sign a child profile in on a device",
 };
 

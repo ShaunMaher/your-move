@@ -1,5 +1,7 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
 import {
+  CHILD_CONSENT_PLACEHOLDERS,
+  CHILD_CONSENT_VERSION,
   configRoute,
   healthRoute,
   SERVER_PATHS,
@@ -55,11 +57,12 @@ export interface AppOptions {
    */
   readonly blockLobbies: number;
   /**
-   * Games one request's account-deletion game steps take at most, for a child profile deleted on
-   * its own or an adult's children deleted first (04 §Account deletion step 2); the sweep does the
-   * rest. Each runtime sets it from its per-request budget (09 §3): Node 50, the Worker 6.
+   * Steps one request's account deletion takes at most after step 1, for a child profile deleted
+   * on its own or an adult's children deleted first (04 §Account deletion): a game's departure or
+   * a child's finishing batch each; the sweep does the rest. Each runtime sets it from its
+   * per-request budget (09 §3): Node 50, the Worker 0 (step 1 only).
    */
-  readonly deletionGames: number;
+  readonly deletionSteps: number;
 }
 
 /** The HTTP application `createApp` returns. */
@@ -169,6 +172,12 @@ export function createApp(options: AppOptions): App {
   const { platform } = options;
   const { config, log } = platform;
   const { registry, resources } = instanceGames(platform, options.games);
+  if (config.childProfiles !== null && CHILD_CONSENT_PLACEHOLDERS.has(CHILD_CONSENT_VERSION)) {
+    // The consent and privacy wording are placeholders until the legal review (10, A37; 09 §1).
+    log.warn("child profiles are on with the placeholder consent wording", {
+      consentVersion: CHILD_CONSENT_VERSION,
+    });
+  }
 
   const app = new OpenAPIHono<AppEnv>({
     // Request validation failures never echo input values (09 §5).
@@ -273,13 +282,13 @@ export function createApp(options: AppOptions): App {
     keys,
     onboardingClaims: options.onboardingClaims,
     deletion,
-    deletionGames: options.deletionGames,
+    deletionSteps: options.deletionSteps,
   });
   registerHouseholdRoutes(app, {
     platform,
     keys,
     deletion,
-    deletionGames: options.deletionGames,
+    deletionSteps: options.deletionSteps,
   });
   registerUnsubscribeRoutes(app, { platform, keys });
   registerPushRoutes(app, platform);

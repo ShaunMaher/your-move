@@ -110,35 +110,29 @@ export const RATE_LIMIT_NAMES: readonly string[] = [
 
 /**
  * The instance-wide day caps of the outbound email budget (08 §4.2): every email the server sends
- * counts toward exactly one of them. The household notices' cap counts only while the operator
- * offers child profiles, the only time they are sent.
+ * counts toward exactly one of them. The household notices' cap counts whatever `CHILD_PROFILES`
+ * says: with it off, a managing adult can still delete a child profile, and is notified.
  */
-const EMAIL_DAY_CAPS = [
+export const EMAIL_DAY_CAPS = [
   "OTP_EMAIL_GLOBAL_DAY",
   "INVITE_EMAILS_GLOBAL_DAY",
   "NUDGE_EMAILS_PER_DAY",
+  "HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY",
 ] as const satisfies readonly LimitName[];
-const HOUSEHOLD_EMAIL_DAY_CAP = "HOUSEHOLD_NOTICE_EMAILS_GLOBAL_DAY" satisfies LimitName;
 
-/** The email day caps' names in force: the household one only with `CHILD_PROFILES` on. */
-export function emailDayCaps(childProfiles: boolean): readonly LimitName[] {
-  return childProfiles ? [...EMAIL_DAY_CAPS, HOUSEHOLD_EMAIL_DAY_CAP] : EMAIL_DAY_CAPS;
-}
-
-/** The effective allowance of each instance-wide email day cap in force (08 §4.2). */
+/** The effective allowance of each instance-wide email day cap (08 §4.2). */
 export function emailDayCapLimits(
   config: LimitConfig,
-  childProfiles: boolean,
 ): { readonly name: LimitName; readonly limit: number }[] {
-  return emailDayCaps(childProfiles).map((name) => ({ name, limit: limitOf(config, name) }));
+  return EMAIL_DAY_CAPS.map((name) => ({ name, limit: limitOf(config, name) }));
 }
 
 /**
  * The most email the instance-wide caps can send in any 24 hours (08 §4.2): a sliding day window
  * sends at most its cap in each fixed UTC day, and any 24 hours overlap two of them.
  */
-export function emailWorstCasePer24h(config: LimitConfig, childProfiles: boolean): number {
-  return emailDayCapLimits(config, childProfiles).reduce((sum, cap) => sum + 2 * cap.limit, 0);
+export function emailWorstCasePer24h(config: LimitConfig): number {
+  return emailDayCapLimits(config).reduce((sum, cap) => sum + 2 * cap.limit, 0);
 }
 
 /** One counter to update: a limit, the key it counts under, and how much to add. */

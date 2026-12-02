@@ -42,6 +42,7 @@ export {
   type ErrorResponse,
 } from "./errors.js";
 export {
+  CHILD_CONSENT_PLACEHOLDERS,
   CHILD_CONSENT_VERSION,
   ChildListSchema,
   ChildSchema,

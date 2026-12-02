@@ -31,8 +31,10 @@ database_name = "your-move"
 database_id = "local-placeholder"
 migrations_dir = "../../packages/server/migrations"
 
-# The sweep (03 §8): scheduled work such as the email nudges (alpha A6).
+# The sweep (03 §8): scheduled work such as the email nudges (alpha A6), and the account-deletion
+# step in an invocation of its own between its runs (alpha A33, 09 §3; `DELETION_CRON` in
+# src/scheduled.ts must match the second entry).
 [triggers]
-crons = ["*/15 * * * *"]
+crons = ["*/15 * * * *", "7,22,37,52 * * * *"]
 
 # Added by later milestones: Durable Object USER_CHANNEL (M3) and the R2 bucket BLOBS (M6).

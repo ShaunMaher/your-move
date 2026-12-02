@@ -2,16 +2,17 @@
 import type { Platform } from "@your-move/server";
 import { describe, expect, it, vi } from "vitest";
 
-const { createApp, createSweep } = vi.hoisted(() => ({
+const { createApp, createSweep, createDeletionSweep } = vi.hoisted(() => ({
   createApp: vi.fn(() => ({})),
   createSweep: vi.fn(() => () => Promise.resolve(null)),
+  createDeletionSweep: vi.fn(() => () => Promise.resolve(null)),
 }));
-vi.mock("@your-move/server", () => ({ createApp, createSweep }));
+vi.mock("@your-move/server", () => ({ createApp, createSweep, createDeletionSweep }));
 
 const { workerRuntime } = await import("./runtime.js");
 
 describe("workerRuntime", () => {
-  it("claims at most 8 seats at onboarding, and runs 1 lobby, 1 claim and 2 nudges a sweep", () => {
+  it("claims at most 8 seats at onboarding, runs 1 lobby, 1 claim and 2 nudges a sweep, and deletions apart (alpha A33)", () => {
     const platform = {} as Platform;
     workerRuntime(platform, []);
     expect(createApp).toHaveBeenCalledWith({
@@ -19,7 +20,8 @@ describe("workerRuntime", () => {
       games: [],
       onboardingClaims: 8,
       blockLobbies: 6,
-      deletionGames: 6,
+      // A request's deletion does step 1 only (09 §3).
+      deletionSteps: 0,
     });
     expect(createSweep).toHaveBeenCalledWith({
       platform,
@@ -28,7 +30,8 @@ describe("workerRuntime", () => {
       claimsPerRun: 1,
       lobbiesPerRun: 1,
       joinLinksPerRun: 100,
-      deletionGamesPerRun: 1,
+      deletionStepsPerRun: 0,
     });
+    expect(createDeletionSweep).toHaveBeenCalledWith({ platform, games: [], stepsPerRun: 3 });
   });
 });

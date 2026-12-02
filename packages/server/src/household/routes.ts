@@ -7,8 +7,9 @@
  * child profiles (06 §9.1).
  *
  * Each handler works in the order 06 §9.2 sets: the session (a child profile's is refused by the
- * Child column, 06 §9.5), the per-user write limit for a write, the body's own checks, then every
- * id resolved against the viewer's own household (`404`), then the gate, then the write.
+ * Child column, 06 §9.5), the body's schema, the per-user write limit for a write, then every id
+ * resolved against the viewer's own household (`404`), then the body's own checks (a display
+ * name's rules), then the gate, then the write.
  */
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import {
@@ -52,8 +53,11 @@ export interface HouseholdRouteOptions {
   readonly platform: Platform;
   readonly keys: () => Promise<Subkeys>;
   readonly deletion: AccountDeletion;
-  /** Games one child deletion's game steps take at most in the request; the sweep does the rest. */
-  readonly deletionGames: number;
+  /**
+   * Steps one child deletion takes at most in the request after step 1 (a game's departure or the
+   * finishing batch each; 0 on the Worker); the sweep does the rest.
+   */
+  readonly deletionSteps: number;
 }
 
 type Child = z.infer<typeof ChildSchema>;
@@ -108,7 +112,8 @@ export function registerHouseholdRoutes(
     const kept = c.req.method === "GET" || c.req.method === "DELETE";
     if (!kept || c.req.header("Authorization") !== undefined) return unregistered(c);
     const token = readSessionCookie(c.req.header("Cookie"), localDev);
-    // Read only, never touched here: requireSession refreshes it once the request passes.
+    // Not refreshed here: requireSession does that once the request passes (an expired session
+    // is deleted, as anywhere a session is read).
     const loaded = token === null ? null : await loadSession(repos, token, now());
     const active = loaded?.active ?? null;
     if (active?.user.kind !== "human") return unregistered(c);
@@ -229,7 +234,8 @@ export function registerHouseholdRoutes(
         { displayName: name, at },
         windowBudget(config, "CHILD_NAMES_30D", user.id, at),
       );
-      if (!renamed) throw ApiError.of("RATE_LIMITED");
+      if (renamed === "missing") throw ApiError.of("NOT_FOUND");
+      if (renamed === "limited") throw ApiError.of("RATE_LIMITED");
     }
     if (body.consent === true) {
       await repos.household.renewConsent(user.id, id, CHILD_CONSENT_VERSION, at);
@@ -257,7 +263,7 @@ export function registerHouseholdRoutes(
     await writeLimit(user.id);
     await ownChild(user.id, id);
     // Removing is always allowed: no gate (06 §9.3). What the request leaves, the sweep finishes.
-    await deletion.child({ id, adultId: user.id }, options.deletionGames, (task) => {
+    await deletion.child({ id, adultId: user.id }, options.deletionSteps, (task) => {
       background(c, platform, task);
     });
     // The notice only informs: skipped over its cap, and a failure to count it is logged by class

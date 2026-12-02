@@ -3,10 +3,23 @@
  * their two caps as guarded statements, and the deletion of a child profile around its game steps.
  * Written once over the shared schema and run by either adapter's {@link Database}.
  */
-import { and, asc, count, eq, inArray, isNotNull, isNull, or, type SQL, sql } from "drizzle-orm";
+import {
+  and,
+  asc,
+  count,
+  eq,
+  inArray,
+  isNotNull,
+  isNull,
+  lt,
+  or,
+  type SQL,
+  sql,
+} from "drizzle-orm";
 
 import { SETTINGS_OBJECT } from "./auth-repos.js";
 import { type Database, runBatch, runBatchEndingWith } from "./database.js";
+import { holdsNoSeat } from "./queries/departures.js";
 import { guardedInsert } from "./queries/transition.js";
 import type {
   ChildRecord,
@@ -106,6 +119,10 @@ export function householdRepo(db: Database): HouseholdRepo {
           ),
         );
       const fits = sql`(${liveCount}) < ${caps.maxLive}`;
+      // The adult can still manage children: a human, not suspended and not being deleted, judged
+      // in the insert itself so a deletion that starts meanwhile can't gain a child (04 §Account
+      // deletion). Refused, the answer below is moot: such an adult has no usable session.
+      const adultAble = sql`EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${child.adultId} AND ${users.kind} = 'human' AND ${users.suspendedAt} IS NULL AND ${users.deletionRequestedAt} IS NULL)`;
       const room = budgetHasRoom(caps.names);
       const inserted = sql`EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${child.id})`;
       const [, , , created] = await runBatch(db, [
@@ -124,7 +141,7 @@ export function householdRepo(db: Database): HouseholdRepo {
             createdAt: child.at,
             updatedAt: child.at,
           },
-          sql`${fits} AND ${room}`,
+          sql`${adultAble} AND ${fits} AND ${room}`,
         ),
         chargeBudget(db, caps.names, inserted),
         guardedInsert(
@@ -168,7 +185,14 @@ export function householdRepo(db: Database): HouseholdRepo {
         // Counted only when this rename went in: the row now has this name at this time.
         chargeBudget(db, names, renamed).returning({ count: rateLimits.count }),
       );
-      return changed.length === 1;
+      if (changed.length === 1) return "renamed";
+      // Which it was, read afterwards: only for the answer (a deletion may have started meanwhile).
+      const own = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(ownChild(adultId, childId))
+        .get();
+      return own === undefined ? "missing" : "limited";
     },
     async setChildSettings(adultId, childId, change, at) {
       let settings: SQL = SETTINGS_OBJECT;
@@ -194,13 +218,13 @@ export function householdRepo(db: Database): HouseholdRepo {
         .set({ childConsentAt: at, childConsentVersion: version, updatedAt: at })
         .where(ownChild(adultId, childId));
     },
-    async childIdsOf(adultId) {
+    async childMarks(adultId) {
       const rows = await db
-        .select({ id: users.id })
+        .select({ id: users.id, requestedAt: users.deletionRequestedAt })
         .from(users)
         .where(and(eq(users.ownerUserId, adultId), eq(users.kind, "child")))
         .orderBy(asc(users.createdAt), asc(users.id));
-      return rows.map((row) => row.id);
+      return rows.map((row) => ({ id: row.id, marked: row.requestedAt !== null }));
     },
     async beginDeletion(userIds, at) {
       if (userIds.length === 0) return;
@@ -220,11 +244,12 @@ export function householdRepo(db: Database): HouseholdRepo {
           .where(or(inArray(pairingCodes.childId, ids), inArray(pairingCodes.createdBy, ids))),
       ]);
     },
-    async finishChildDeletion(child, at) {
+    async finishChildDeletion(child, at, installed) {
       const started = and(
         eq(users.id, child.id),
         eq(users.kind, "child"),
         isNotNull(users.deletionRequestedAt),
+        holdsNoSeat(db, child.id, installed),
       );
       const pending = sql`EXISTS (SELECT 1 FROM ${users} WHERE ${started})`;
       const event = (type: "account_deleted" | "child_deleted", userId: string) =>
@@ -280,6 +305,14 @@ export function householdRepo(db: Database): HouseholdRepo {
         )
         .limit(limit);
       return rows as PendingDeletion[];
+    },
+    async stalledDeletions(before) {
+      const row = await db
+        .select({ n: count() })
+        .from(users)
+        .where(lt(users.deletionRequestedAt, before))
+        .get();
+      return row?.n ?? 0;
     },
   };
 }

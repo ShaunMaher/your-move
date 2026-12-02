@@ -106,10 +106,11 @@ const METHODS = {
     renameChild: true,
     setChildSettings: true,
     renewConsent: true,
-    childIdsOf: true,
+    childMarks: true,
     beginDeletion: true,
     finishChildDeletion: true,
     pendingDeletions: true,
+    stalledDeletions: true,
   } satisfies Record<keyof HouseholdRepo, true>,
   games: {
     create: true,

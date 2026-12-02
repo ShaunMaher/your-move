@@ -894,7 +894,8 @@ export function resign(
  * user's own transition: in an `active` game where they are `playing`, the decline rule if they
  * haven't acted yet, otherwise a resign; in a `lobby`, Cancel if they created it, Leave if they
  * joined it, Decline if they are invited (whatever the invitation's delivery). Null when the user
- * holds nothing that could hold the game up.
+ * holds nothing that could hold the game up. A module transition is recorded `via: "system"`: the
+ * server acted, not the user.
  */
 export function departure(
   ctx: GameContext,
@@ -909,7 +910,17 @@ export function departure(
   } else if (ctx.game.status === "active" && row.state === "playing") {
     outcome = row.actedOnce === 0 ? declineActive(ctx, row, now) : resign(ctx, row, now);
   }
-  return outcome === null || isRefusal(outcome) ? null : outcome;
+  if (outcome === null || isRefusal(outcome)) return null;
+  if (!isModuleOutcome(outcome)) return outcome;
+  // The server acted for the departing user, not the user in the app (04 `game_actions.via`).
+  const insertActions = outcome.writes.insertActions?.map((action) => ({
+    ...action,
+    via: "system" as const,
+  }));
+  return {
+    ...outcome,
+    writes: { ...outcome.writes, ...(insertActions === undefined ? {} : { insertActions }) },
+  };
 }
 
 /** Whether a lifecycle function refused. */

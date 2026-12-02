@@ -21,7 +21,7 @@ const MESSAGES: Partial<Record<ErrorCode, string>> = {
   CHILD_NOT_ALLOWED: "That isn't available on this profile.",
   ADULT_CONFIRMATION_REQUIRED: "Confirm you're an adult first.",
   CONSENT_REQUIRED: "Give your consent for this child profile first.",
-  STEP_UP_REQUIRED: "Enter the code we emailed you first.",
+  STEP_UP_REQUIRED: "This needs a code from your email.",
   NOT_FOUND: "Not found.",
   STALE_GAME: "The game has changed. Refresh and try again.",
   GAME_NOT_ACTIVE: "This game isn't in progress.",
