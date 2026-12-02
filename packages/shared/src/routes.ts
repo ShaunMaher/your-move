@@ -41,6 +41,10 @@ export const ClientConfigSchema = z
       description:
         "The operator's statement of how long logs, backups and the email provider's copies of sent messages are kept (PRIVACY_RETENTION), for the privacy page; absent when not set.",
     }),
+    sourceUrl: z.string().optional().openapi({
+      description:
+        "Where the instance's source code lives: an absolute https URL (SOURCE_URL); absent when not set.",
+    }),
     vapidPublicKey: z
       .string()
       .optional()
@@ -52,6 +56,22 @@ export const ClientConfigSchema = z
     uploadsEnabled: z
       .boolean()
       .openapi({ description: "Whether players may upload word lists (DICTIONARY_UPLOADS)." }),
+    games: z
+      .array(
+        z
+          .object({
+            type: z.string().openapi({ description: "The game type's id." }),
+            name: z.string().openapi({ description: "Neutral display name from the manifest." }),
+            description: z
+              .string()
+              .openapi({ description: "One-line description from the manifest." }),
+          })
+          .strict(),
+      )
+      .openapi({
+        description:
+          "The enabled game types, in installation order, for the signed-out landing page; the full catalog needs a session.",
+      }),
   })
   .strict()
   .openapi("ClientConfig");

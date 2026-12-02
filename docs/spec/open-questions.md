@@ -24,7 +24,7 @@ unanswered by the time it's needed (milestone in brackets).
 | Q17 | ~~`casual` details~~ — resolved (2026-11-23): go with the best guesses, `returnThenDraw`, swap minimum bag 7, 6 scoreless turns (words §8.3). Adjust later if play shows they're wrong. | — | — |
 | Q18 | Who may upload word lists: every signed-in player, or only accounts the operator allows? Open uploads are simplest for a friends-only instance; an allow-list reduces copyright exposure if the instance ever opens up. | Every player whose account is ≥ 7 days old or has finished a game, with `DICTIONARY_UPLOADS=false` as the off switch | M6 |
 | Q19 | NASPA membership (to license NWL as an operator dictionary for your instance). **Open — owner deciding; no default action.** | — (open) | M6 |
-| Q20 | Children. **Decided (2026-11-23):** before the path game ships (M4), a configurable `MIN_AGE` (default 13) is confirmed at onboarding; the privacy page says children play through a parent's account; the name screen warns against full names; copy doesn't market to children; `whoCanAddMe` defaults to past opponents. **Still open:** (b) adult-managed child profiles with no email, signed in on a device using a code the adult generates, with restricted features — scope and privacy review for M7. | (b) specced in M7 after a privacy review; a household-profiles proposal is recorded in 10 §M7 | M7 |
+| Q20 | Children. **Decided (2026-11-23):** before the path game ships (M4), a configurable `MIN_AGE` (default 13) is confirmed at onboarding; the privacy page says children play through a parent's account; the name screen warns against full names; copy doesn't market to children; `whoCanAddMe` defaults to past opponents. **(b) specified (2026-12-02, alpha A30, Claude as owner):** adult-managed child profiles with no email, signed in on a device with a code the adult makes, behind `CHILD_PROFILES` (off by default), in 06 §9; design decisions and the **legal points still open** are listed below the table. | The LEGAL items below keep their recommended defaults until the owner's legal representative settles them; `CHILD_PROFILES` stays off until then (10, A37–A38) | A37 |
 | Q21 | Name and theme for the path game (placeholder "Paths"). Theme ideas: lanterns on a night river, hiking trails, space lanes. | "Paths", neutral SVG style | M5 |
 | Q22 | Simplification made in v0.5: in a word game started by **email invite**, the creator can no longer play their opening move while waiting. The game sits in the lobby until the invitee signs up and accepts. (Games against past opponents still start immediately.) OK? | Accept the simplification (alpha A17 ships email invites with it) | M4 |
 | Q23 | ~~Invite sign-ups auto-joined?~~ — resolved by Q3 (2026-11-23): a seat added by email is always an invitation the person accepts, claimed when they complete onboarding (06 §6.4). | — | — |
@@ -37,3 +37,85 @@ unanswered by the time it's needed (milestone in brackets).
 | Q30 | Invite email details (alpha A17). (a) Its subject names the inviter by display name ("Sam invited you to play Words on <APP_NAME>"), so the person recognises who it is from; the name is the only user-chosen text, limited by the display-name rules (06 §5.1) and encoded by the MIME builder (08 T14), but it is still a 24-character line a stranger chooses that lands in someone's inbox. The alternative is a fixed subject ("You're invited to play Words on <APP_NAME>") with the name only in the body. (b) After onboarding, a new user whose address had seats lands on the game list, where the claimed invitations wait under *Invitations*, rather than being taken straight into one. | (a) the display name in the subject, as 06 §6.3 now says; revisit if invite spam appears. (b) The game list: it is where every invitation lives and needs no special case | M4 |
 | Q31 | ~~Pairs history positions~~ — resolved (2026-11-29, Claude as owner, pairs spec review PS-P-5): records name **no** card, only who turned a first or a second card ("Ann turned over a card"). With positions, the history drawer alone shows which two cards were turned together and missed, and late in a game that is enough to work out where a pair lies without remembering any face, which defeats the memory design for every honest player who opens the history. The view still shows the latest miss until the next first card (games/pairs.md §4, §8.5). | — | — |
 | Q32 | Name for the memory game (placeholder "Pairs", games/pairs.md). A published card game is already titled *Pairs*, so the name may need a trademark check. The UI, rules text and assets must in any case avoid the lineage names "Memory" and "Concentration" (names that commercial editions and a television show have used). A rename changes only the manifest's `name` (and copy): the `type` id `pairs`, the stored `game_type` and the package name `@your-move/game-pairs` stay, as for paths under Q21. **Owner/legal: Shaun decides**, like Q21. | Keep "Pairs" as the working name in code and spec; settle the shipped name before the client slice is installed | Pairs client slice |
+
+## Q20: child profiles (alpha A30, 2026-12-02)
+
+Design decisions (Claude as owner; spec in 06 §9):
+
+- **The operator setting** `CHILD_PROFILES`, off by default (project-owner decision): with it off,
+  nothing changes, so the code can be merged before the legal decisions (06 §9.1). It removes entry
+  points only: every rule of a game with a child holds whatever the setting, no push reaches a
+  child while it is off, and an adult who manages children keeps a reduced Household to see their
+  games, take them out and delete them (review A30-S-1, A30-P-7, A30-P-13).
+- **Q20c, scope.** Child profiles under one adult account only. "Household profiles" for adults
+  (several adult profiles under one email) are **out**: anyone with the inbox could use every
+  profile, and one email being one adult keeps §3's sign-in as it is; a later idea if asked for.
+  **One managing adult per child**, no second manager or transfer in this milestone: two managers
+  could undo each other's choices about who reaches the child (the ex-partner case, 08 T39); a
+  second parent is their own household and reaches the child through a household link.
+- **Q20d, sign-in.** An adult-made **pairing code**, typed on the child's device (06 §9.4), as the
+  owner leaned. The proposal's one-code-per-profile in the sign-in email is rejected: it breaks
+  §3's cap of 3 live challenges or multiplies the guessing odds N-fold against the same budget,
+  only one code fits the subject line's autofill, it shows the household's size to anyone with the
+  inbox, and it needs the adult's mailbox every time. Deviation from the lean: **no QR code** in
+  this milestone, because scanning opens the system browser, which on iOS isn't the home-screen
+  app's cookie jar (06 §1). The code is 50 bits, 10 minutes, single use, HMAC'd at rest, never
+  emailed; the child's devices are listed and revocable by the adult.
+- **Who a child meets.** Household links that both adults approve (with a step-up code), instead
+  of the proposal's address and domain allow-lists: a typed address never reveals an account
+  (Q3), no domain can open a child to everyone, and the target always consents. **Per link, per
+  child**: each adult chooses which of their own children may play through each link (none at
+  first), so a second parent can be let in without opening the child to every other linked
+  household (review A30-P-14, A30-S-15).
+- **A child doesn't bridge adults.** In a game with a child, every adult the creator picks is the
+  creator's past opponent, linked with the creator's household, or a picked child's managing adult
+  (review A30-P-3): a linked adult can't use someone else's child to reach a third adult, while a
+  household may bring together adults it linked with.
+- **Step-up.** One verified household code opens a 10-minute window on its session, so setting up
+  a family takes two or three codes, not seven (review A30-P-4); the window is a T34 residual.
+- **The adult can see their child's hidden information** by pairing a device as the child: an
+  accepted residual (F-28; review A30-S-6), since a parent can always look at the child's screen.
+- **Game types.** Only game types whose manifest declares `freeText: false`, and which the operator
+  marks `childProfiles: true` in the instance config, can seat a child; `games:verify` checks the
+  declaration where it can and fails when an upgrade drops it, and running games finish under
+  their pinned rules version (review A30-S-7, A30-S2-1); display names are the one free text a
+  child reads.
+- **Notices.** The adult is emailed (naming no child) when a device is paired to a child and when a
+  child profile is deleted; sign out everywhere can include the children's devices (review
+  A30-S-9).
+- **Known limit**: an older sibling with an account of their own can't play with a younger
+  sibling's profile (06 §9; 10 §Later; review A30-P-27).
+- **What others see** of a child: its display name only (and Q20i below). **What the child sees**:
+  the notice of 06 §9.8 and no nudges. **What the adult sees**: the child's current games (public
+  summaries only), devices, blocks and links, and can take the child out of a game (06 §9.9).
+- **Feedback**: a child can't send feedback (06 §9.10): it is free text from a child to someone
+  outside the household, kept with no adult in the loop; the adult reports problems from their own
+  account.
+- **No messaging** of any kind for a child; the quick-messages idea (10 §Later) is the only form a
+  child could ever use, under its conditions.
+- Child profiles never become past opponents, are never auto-joined, never use join links, typed
+  addresses, AI seats or AI assistance, and every child-human pair in a game is re-checked at
+  accept and Start (06 §9.7).
+
+**LEGAL — pending; for the owner's legal representative.** Each has its recommended default, which
+the spec uses until settled (research notes, not legal advice, informed the defaults; the design
+aims at the strictest common standard among Australia's Privacy Act and draft Children's Online
+Privacy Code, the UK Age Appropriate Design Code, COPPA and GDPR art. 8):
+
+| # | Point | Recommended default |
+|---|---|---|
+| Q20a | The adult threshold and how adult age and parental status are assured | `ADULT_AGE` 18, self-declared; at each child's creation the adult confirms parental responsibility (or the permission of whoever has it) |
+| Q20b | Consent wording, and whether a confirming email to the adult ("email plus") is needed | One explicit screen, not pre-ticked, with the elements of 06 §9.2, its time and text version recorded; a changed wording asked again at the next household action; no confirming email unless advised (it would count under the OTP caps) |
+| Q20e | Whether `MIN_AGE`'s meaning changes | Unchanged: the minimum age for an account of one's own; child profiles are for younger children through their adult |
+| Q20f | The default of who a child may play with | Only their own household: no child on any link until the adult adds them, link by link (letting a child through a link stays an adult action with the step-up whatever is decided) |
+| Q20g | Which jurisdictions the defaults target, and the audience statement | Design to the strictest common standard; state "for friends and family; child profiles are for children whose parent or carer has an account with us"; no geofencing |
+| Q20h | Whether any age (or age band) of the child is collected | No |
+| Q20i | Whether other players may see that a player is a child | No marker anywhere (`kind: "human"` to others) |
+| Q20j | The child notice and the privacy page's children's section | The 06 §9.8 notice at pairing and persistently on the child's screens; a ~150-word "For kids and grown-ups" section plus the full policy, with the parent's rights (to review what is kept, and to delete it, which is also how further collection is refused: there is no separate switch) |
+| Q20k | Whether an activity log about the child is kept for the adult | No log: the adult's view reads current data only |
+| Q20l | Retention of what is kept about a child | Everything goes with the profile, shared games keeping "Deleted player"; audit events 90 days like all `auth_events`; backups per the operator's stated retention; a profile unused for 12 months deleted after a warning to the adult 30 days before |
+| Q20m | Whether a download export of a child's data is needed | No: the adult's screens show it, and anything else goes through the operator contact |
+
+The legal review is reopened by any of: chat or free text, messaging beyond quick messages,
+public profiles or leaderboards, analytics or advertising, collecting a child's age, or child
+self-sign-up.

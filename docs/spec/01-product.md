@@ -44,7 +44,9 @@ the first game; a path-laying tile game for 2–8 players (good for kids and gro
 ## 4. Users
 
 - **Player**: someone aged `MIN_AGE`+ (default 13) with a phone who wants to play games with
-  friends and family. Younger children play through a parent's or carer's account (Q20).
+  friends and family. Younger children play through a parent's or carer's account (Q20), or, on an
+  instance whose operator turns child profiles on, through a **child profile** that a parent or
+  carer creates and manages (06 §9).
 - **Operator**: the person who deploys an instance (Cloudflare account or a Docker host). In
   practice the owner of this repo, plus anyone else who forks it. Operators administer their
   instance through the Admin API (05).
@@ -61,6 +63,16 @@ Accounts
 - U3. As a player I can change my display name.
 - U4. As a player I can sign out (this device) and sign out everywhere.
 - U5. As a player I can delete my account and my personal data.
+
+Child profiles (06 §9; only where the operator turns them on)
+- K1. As a parent I add a profile for my child with a name I choose, and sign it in on my child's
+  device with a short code, without my child needing an email address.
+- K2. As a parent I decide who my child can play with: only our household, or also, one by one,
+  households I've linked with after we both agreed (a second parent, a grandparent, a friend).
+- K3. As a parent I see my child's games and devices, take my child out of a game, block someone
+  for them, sign a device out, and delete the profile.
+- K4. As a child I see the games I'm in and play with the people my grown-up picked, and I'm told
+  that my grown-up can see my games.
 
 Framework
 - F1. As a player I pick which game to start, set its options and turn timeout, and choose players

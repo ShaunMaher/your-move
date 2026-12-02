@@ -222,6 +222,16 @@ dependent writes (its UPDATE already bumped the version), and guarding on `versi
 would let the loser's dependent writes through after the winner bumped it. A per-write token can
 only match the writer that set it.
 
+**The household guard** (child profiles, 06 §9.7 rule 4). An accept or a Start in a game with a
+child adds one predicate to statement 1's `WHERE`, beside the accept's block guard (A23-S-4): for
+every pair the transition's allowed() check judged allowed (06 §9.6), each `household_links` row
+and each `household_link_children` row that check read still exists (`EXISTS` by primary key), and
+no `blocks` row exists, in either direction, between the pair's members and their managing adults
+(`NOT EXISTS` over the ids the check read). The rows are known from step 1, so the predicate is a
+fixed conjunction of key lookups, at most a few per pair. An unlink, an untick or a block that
+commits first makes statement 1 match nothing, so the transition is stale (`409 STALE_GAME`) and
+the next try re-checks and writes the lobby effect (06 §9.7 rules 4–5).
+
 Belt and braces: `PRIMARY KEY(game_id, seq)` on `game_actions` makes a duplicate action a constraint error
 that aborts the whole batch/transaction.
 
@@ -294,6 +304,9 @@ filesystems are unsupported for the database anyway).
   supports this only for home-screen web apps (16.4+) and only after a user gesture grants
   permission — the UI asks after the first game is created or the first invitation is accepted
   (Q28), not at sign-in.
+- A child profile (06 §9.10) gets pushes only while its managing adult allows them and
+  `CHILD_PROFILES` is on, never the auto-join push, and never an email. In a game with a child
+  there is no auto-join push at all (every pick is an invitation, 06 §9.7 rule 3).
 - Push text is built only from public `describe` text (02 §5) and display names, never from state
   (e.g. "Alex played QUIZ for 64. Your turn."). The auto-join push is "<creator> added you to a
   game"; the invitation push names nobody (06 §6.2).
@@ -382,7 +395,8 @@ filesystems are unsupported for the database anyway).
   possible when two runs overlap) isn't sent, the run stops there as at the cap, and that seat is
   due again once `NUDGE_INTERVAL_MS` (24 h) has passed since the claim, so no fixed UTC day sends
   more than the cap (08 §4.2). It is a notification throttle, not game state: it is not a transition
-  (§5.2) and doesn't bump `version`. The email is a fixed template: the game type's name, the other
+  (§5.2) and doesn't bump `version`. The email is a fixed template (in a game with a child profile, the game type's name and the link
+  only, with no names and no `describe` text, 06 §9.10): the game type's name, the other
   seated players' display names ("New player" for a name that isn't set, "Deleted player" for a
   deleted account, 02 §5, 04), the last public `describe` text (names filled in, "You" for the
   recipient), a link to the game, and the unsubscribe link and headers (05 §Email links) — never
@@ -416,7 +430,9 @@ other steps still run. Every step is idempotent and uses the same transition mec
 except notification throttles such as `last_nudged_at` (§7) and invite claims, which are guarded
 row updates that check the game's version without bumping it (02 §4, §5.2):
 
-- Expire OTPs, sessions, invites, join links and rate-limit buckets.
+- Expire OTPs, sessions, invites, join links and rate-limit buckets, and (child profiles, 06 §9.11)
+  pairing codes and household requests; claim household requests still waiting for an address
+  whose holder has completed onboarding (06 §9.6), as for invites.
 - Delete accounts that haven't completed onboarding 7 days after creation — only rows with
   `onboarded_at IS NULL`, never users re-prompted after a `MIN_AGE` rise (06 §5).
 - Claim any `invited`, non-`inert` email seat in a `lobby` game whose `invite_email` matches an

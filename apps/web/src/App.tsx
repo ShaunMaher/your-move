@@ -5,6 +5,7 @@ import { type ClientConfig, type Me, loadConfig, loadSession } from "./auth-api.
 import { applyAppName } from "./document-meta.js";
 import { FEEDBACK_PATH } from "./feedback-entry.js";
 import { InstallBanner } from "./InstallBanner.js";
+import { cameFromLanding } from "./landing-entry.js";
 import { dropPushSubscription, resyncPush } from "./push.js";
 import {
   clearReturnPath,
@@ -18,6 +19,7 @@ import { Game } from "./screens/Game.js";
 import { Home } from "./screens/Home.js";
 import { Install } from "./screens/Install.js";
 import { Join } from "./screens/Join.js";
+import { Landing } from "./screens/Landing.js";
 import { NewGame } from "./screens/NewGame.js";
 import { Privacy } from "./screens/Privacy.js";
 import { Settings } from "./screens/Settings.js";
@@ -32,6 +34,7 @@ import {
   onBecameVisible,
   watchSession,
 } from "./session-sync.js";
+import { httpsUrl } from "./source-link.js";
 import { applyTheme } from "./theme.js";
 import { UpdateToast } from "./UpdateToast.js";
 
@@ -59,7 +62,8 @@ interface AppProps {
 function placeFor(me: Me | null, path: string, returnTo: string | null): string {
   // Anyone may read the privacy page, before giving an address or while onboarding (07 §1).
   if (path === PRIVACY_PATH) return path;
-  if (me === null) return "/signin";
+  // The landing page is what a signed-out visit to `/` shows; any other path goes to sign-in.
+  if (me === null) return path === "/" ? path : "/signin";
   if (me.needsOnboarding) return "/welcome";
   return path === "/signin" || path === "/welcome" ? (returnTo ?? "/") : path;
 }
@@ -145,7 +149,8 @@ export function App({ api }: AppProps) {
       // is remembered, so signing in lands back there.
       clearGameState();
       dropPushSubscription();
-      if (path !== "/signin") rememberReturnPath(path);
+      // The landing page has nothing to return to: signing in lands on home anyway.
+      if (path !== "/signin" && path !== "/") rememberReturnPath(path);
     } else if (place === path && isDestination(path)) {
       // Arrived at a real destination (not a sign-in screen on the way): the memory is spent.
       clearReturnPath();
@@ -210,7 +215,9 @@ export function App({ api }: AppProps) {
   const screenKey =
     boot.status === "ready"
       ? me === null && place !== PRIVACY_PATH
-        ? "signin"
+        ? place === "/"
+          ? "landing"
+          : "signin"
         : place
       : boot.status;
   const lastKey = useRef<string | null>(null);
@@ -271,12 +278,22 @@ export function App({ api }: AppProps) {
   } else if (place === PRIVACY_PATH) {
     // Back returns to the sign-in flow's own screen, never through `/`, which would replace the
     // remembered return path (07 §1, A21-P-1).
-    const back = me === null ? "/signin" : me.needsOnboarding ? "/welcome" : "/";
+    // Opened from the landing page, it returns there; `/` isn't a remembered path, so that is safe.
+    const back =
+      me === null
+        ? cameFromLanding(window.history.state)
+          ? "/"
+          : "/signin"
+        : me.needsOnboarding
+          ? "/welcome"
+          : "/";
     screen = <Privacy config={boot.config} back={back} />;
   } else if (me === null) {
     screen =
       boot.underAge === true ? (
         <UnderAgeNotice appName={boot.config.appName} onDone={dismissUnderAge} />
+      ) : place === "/" ? (
+        <Landing config={boot.config} />
       ) : (
         <SignIn api={api} appName={boot.config.appName} onSignedIn={signedInHere} />
       );
@@ -323,6 +340,7 @@ export function App({ api }: AppProps) {
         appName={boot.config.appName}
         pushKey={pushKey}
         id={gameId}
+        sourceUrl={httpsUrl(boot.config.sourceUrl)}
         onSessionLost={sessionLost}
       />
     );
@@ -343,6 +361,7 @@ export function App({ api }: AppProps) {
         onMeChanged={updateMe}
         onSessionLost={sessionLost}
         onSignedOut={signedOut}
+        sourceUrl={httpsUrl(boot.config.sourceUrl)}
       />
     );
   } else screen = <NotFound appName={boot.config.appName} />;

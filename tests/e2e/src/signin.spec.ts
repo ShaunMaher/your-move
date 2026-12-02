@@ -1,5 +1,11 @@
 import { expect, test } from "./fixtures.js";
-import { codeFrom, expectAccessible, freshAddress, requestCodeFor } from "./helpers.js";
+import {
+  codeFrom,
+  expectAccessible,
+  freshAddress,
+  LANDING_HEADING,
+  requestCodeFor,
+} from "./helpers.js";
 
 test("a new person signs in with an emailed code, names themselves, and signs out and in again", async ({
   page,
@@ -8,6 +14,10 @@ test("a new person signs in with an emailed code, names themselves, and signs ou
   const address = freshAddress();
 
   await page.goto("/");
+  await expect(page).toHaveURL(/\/$/u);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(LANDING_HEADING);
+  await expectAccessible(page);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(page).toHaveURL(/\/signin$/u);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in");
   await expectAccessible(page);
@@ -139,7 +149,7 @@ test("the service worker serves the shell offline, which then says so", async ({
     "WebKit's offline emulation does not reach service workers",
   );
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(LANDING_HEADING);
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
   await context.setOffline(true);
   await page.reload();
@@ -147,7 +157,7 @@ test("the service worker serves the shell offline, which then says so", async ({
   await context.setOffline(false);
   // Back online, the screen recovers by itself.
   await page.evaluate(() => window.dispatchEvent(new Event("online")));
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(LANDING_HEADING);
 });
 
 test("with the service worker in charge, no API response comes from it and only the shell is cached", async ({
@@ -163,9 +173,10 @@ test("with the service worker in charge, no API response comes from it and only 
   });
 
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Sign in");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText(LANDING_HEADING);
   // Wait until the worker controls the page, so the calls below really pass through it.
   await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
 
   await requestCodeFor(page, address);
   await page.getByLabel("Sign-in code").fill(await codeFrom(request, address, 0));

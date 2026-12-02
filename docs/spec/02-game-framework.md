@@ -359,6 +359,14 @@ and in the lobby, and the AI setting also in the game menu's details.
   held by an `invited` or `joined` row. A user who already holds an invitation in the game and joins
   through the link is treated as accepting it.
 
+**Games with a child profile** (06 §9.7): a child is seated only by being picked by `userId`
+(always as an invitation) or as the creator, and only with people its managing adult allowed
+(06 §9.6), in a game type that declares `freeText: false` and that the instance config marks
+`childProfiles: true` (§7.2); such a game has no
+typed address, join link, AI seat or AI assistance, and a pair that stops being allowed is handled
+at accept and Start exactly as a block. The operator's `CHILD_PROFILES` setting adds or removes
+the ways in; these rules hold for every game with a child either way (06 §9.1).
+
 A row that has never been `joined` (`joined_at` NULL) never shows a display name or user id to
 anyone but the creator, and to the creator only for a past opponent they picked by `userId`, whose
 name they already know (05 §Common types). While such a row is `invited`, the creator sees the
@@ -723,23 +731,56 @@ package except through these three entry points.
 ```ts
 interface GameManifest {
   type: string;            // ^[a-z][a-z0-9]{1,31}$, globally unique within an instance; the game_type stored in rows
-  name: string;            // neutral display name ("Words"); no trademarks (CLAUDE.md)
-  description: string;     // one line for the new-game picker
+  name: string;            // neutral display name ("Words"), at most 40 characters; no trademarks (CLAUDE.md)
+  description: string;     // one line for the new-game picker and the public landing page, at most 200 characters
   icon: string;            // SVG markup of original artwork, sanitised at build (no scripts, no external references)
   licence: string;         // SPDX id, must equal package.json "license"
   resources: ResourceRequest["kind"][];  // framework resource kinds the engine may request (§2.1 rule 7)
   hiddenInformation: boolean;            // as in GameDefinition (§6.3), declared up front for the catalog and §4
   players: { min: number; max: number }; // overall bounds across all options
   rules: { [version: number]: string };  // the rules as Markdown (no HTML), per rules version; served by the API (05) and the MCP server (§9.4)
+  freeText?: false;        // declares that no player can put free text in front of another (below); only such game types can seat a child profile, once the operator confirms it (§7.3, 06 §9.7)
   homepage?: string;       // source repository or docs
 }
 ```
+
+`name` and `description` are shown to everyone, signed out included (05 `GET /api/v1/config`),
+so the build refuses a manifest whose text has a control or bidirectional-override character or
+exceeds those lengths (alpha A31).
 
 SDK compatibility is stated once, by the package's `peerDependencies` range for `@your-move/sdk`;
 the manifest doesn't repeat it. The manifest must agree with the engine: the kit checks that
 `type`, `hiddenInformation` and the `players` bounds match every exported `GameDefinition`, that
 `rules` has an entry for every exported rules version, and that the engine only requests the
 resource kinds listed.
+
+`freeText: false` (alpha A30, for child profiles, 06 §9.7 rule 8) is the package author's
+declaration that nothing a player chooses reaches another player as text, beyond the game's own
+vocabulary (a dictionary word the engine checks, a ruleset's id). Absent means the game may carry
+free text, and it can't seat a child. `pnpm games:verify` checks it where it can:
+
+- every string in the action and options schemas of every exported engine has an `enum` or a
+  `const`, or is marked as a closed set with the SDK schema helper's annotation, which says the
+  engine refuses any value outside a set it knows; the kit plays a random value for each marked
+  string and expects `INVALID_ACTION` or `INVALID_OPTIONS`. No other string passes, whatever its
+  `pattern` or `maxLength`;
+- an array whose items are closed strings fails unless the array itself carries the annotation
+  (the engine checks the composed value against a vocabulary, such as a dictionary word) and passes
+  the same probe with a random composition, since closed letters strung together spell anything.
+
+Beyond that, composed values (letters placed on a board, the order of moves) and what records and
+`describe` text echo are the author's promise, which the operator accepts by installing the
+package, as for everything else a package does (08 T27).
+
+**The operator's confirmation, and dropping the declaration.** A game type seats a child only when
+the instance config also marks its package `childProfiles: true` (§7.3), which `games:verify`
+refuses for a package that doesn't declare `freeText: false`. The committed config is what
+remembers the declaration: a newer version of the package that drops it fails the build until the
+operator removes the mark. From then on new games with a child of that type are refused
+(`400 CHILD_RESTRICTED`, `gameType`), and games with a child already running finish under the rules
+version they were created with: rules versions are pinned per game (§7.4: each game stores its
+`game_version`, any change to the rules is a new version, and an old version stays exported while
+a live game uses it), so their engine, and what it lets a player send, doesn't change.
 
 ### 7.3 Instance composition (build time) and orphaned games (deploy and run time)
 
@@ -760,6 +801,10 @@ Cloudflare Workers can't load code at runtime, so an instance's set of games is 
   });
   ```
 
+  A package may also carry `childProfiles: true`, the operator's confirmation that its game type
+  may seat a child profile; `games:verify` refuses it for a package whose manifest doesn't declare
+  `freeText: false` (§7.2, 06 §9.7).
+
   Game packages are ordinary entries in the root `package.json` **`dependencies`** (never
   `devDependencies`), pinned by the lockfile; Renovate identifies them from this list (11 §8).
 - `pnpm games:generate` reads the config and generates three files into the git-ignored
@@ -778,7 +823,9 @@ Cloudflare Workers can't load code at runtime, so an instance's set of games is 
     `acceptLicence`;
   - a package violates the built-output rules (§7.5) or fails the generic test kit (§6) under the
     instance's SDK;
-  - the manifest disagrees with the engine (§7.2), or the manifest icon fails sanitisation.
+  - the manifest disagrees with the engine (§7.2), or the manifest icon fails sanitisation;
+  - a package marked `childProfiles: true` doesn't declare `freeText: false`, or a package that
+    declares it fails the `freeText` check (§7.2).
 
   `pnpm build` and the Docker build run it in **fast** mode; CI's test stage runs the **full** kit
   (§6). It plays each package's own test hooks (`test.optionInputs`, `test.context`,

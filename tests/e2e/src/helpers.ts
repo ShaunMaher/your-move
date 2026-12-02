@@ -4,6 +4,9 @@ import type { APIRequestContext, Page } from "@playwright/test";
 
 import { expect } from "./fixtures.js";
 
+/** The signed-out landing page's heading: the instance's name (alpha A31; the e2e server's `APP_NAME`). */
+export const LANDING_HEADING = "E2E Games";
+
 let counter = 0;
 /** An address no other test uses, so the per-address limits never interfere. */
 export function freshAddress(): string {

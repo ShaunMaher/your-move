@@ -450,3 +450,22 @@ describe("blocked players (07 §1, alpha A23)", () => {
     expect(screen.getByText("Bo")).toBeDefined();
   });
 });
+
+describe("the source link (alpha A31)", () => {
+  const withConfig = (config: object) =>
+    fakeApi({ "GET /api/v1/config": json(config), "GET /api/v1/me": json(ME) });
+
+  it("shows when the operator set a source URL, opening in a new tab", async () => {
+    render(<App api={withConfig({ ...CONFIG, sourceUrl: "https://gitlab.com/you/repo" }).api} />);
+    await screen.findByRole("heading", { name: "Settings" });
+    const link = screen.getByRole("link", { name: "Source code on GitLab" });
+    expect(link.getAttribute("href")).toBe("https://gitlab.com/you/repo");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+  });
+
+  it("is absent without one", async () => {
+    render(<App api={withConfig(CONFIG).api} />);
+    await screen.findByRole("heading", { name: "Settings" });
+    expect(screen.queryByRole("link", { name: /source code/iu })).toBeNull();
+  });
+});
