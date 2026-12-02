@@ -143,7 +143,7 @@ export interface paths {
     head?: never;
     /**
      * Change the display name or settings; confirm the age; completes onboarding
-     * @description Session only. The request that leaves both a display name and the age confirmation for the current `MIN_AGE` done completes onboarding (06 §5); they may come together or apart. After onboarding, at most 3 name changes per 30 days (`429`). `settings` changes only the keys given.
+     * @description Session only. The request that leaves both a display name and the age confirmation for the current `MIN_AGE` done completes onboarding (06 §5); they may come together or apart. After onboarding, at most 3 name changes per 30 days (`429`). `settings` changes only the keys given. A child profile may send only `settings.theme` (06 §9.5).
      */
     patch: operations["updateMe"];
     trace?: never;
@@ -728,6 +728,11 @@ export interface components {
         /** @description One-line description from the manifest. */
         description: string;
       }[];
+      /** @description Present only while the instance offers child profiles and household links (CHILD_PROFILES, 06 §9). */
+      childProfiles?: {
+        /** @description The age an account confirms before it manages child profiles (ADULT_AGE). */
+        adultAge: number;
+      };
     };
     EmptyObject: Record<string, never>;
     OtpRequest: {
@@ -743,9 +748,12 @@ export interface components {
     };
     Me: {
       id: string;
-      /** @enum {string} */
-      kind: "human" | "agent";
-      /** @description Null for an AI account. */
+      /**
+       * @description `agent` for an AI account (02 §9.2), `child` for a child profile's own session (06 §9).
+       * @enum {string}
+       */
+      kind: "human" | "agent" | "child";
+      /** @description Null for an AI account and a child profile. */
       email: string | null;
       /** @description Null until onboarding. */
       displayName: string | null;
@@ -756,6 +764,15 @@ export interface components {
       needsOnboarding: boolean;
       /** @description Lets the client show admin links; grants nothing. */
       isAdmin: boolean;
+      /** @description Sent only while the instance offers child profiles (`childProfiles` in `GET /api/v1/config`): whether the account's adult confirmation covers the current `adultAge` (06 §9.2). */
+      adultAttested?: boolean;
+      /** @description A child profile's own session only: its managing adult's display name (06 §9). */
+      adultName?: string | null;
+      /**
+       * @description Present only when true, whatever the instance's setting: the account manages a child profile, so the client shows Settings › Household (06 §9.1).
+       * @enum {boolean}
+       */
+      managesChildren?: true;
     };
     UserSettings: {
       /**
@@ -796,6 +813,11 @@ export interface components {
        * @enum {boolean}
        */
       ageAttested?: true;
+      /**
+       * @description Only while the instance offers child profiles (`childProfiles` in `GET /api/v1/config`; `400` otherwise), by an onboarded account: the user confirms they are at least `adultAge`. Records the time and the `ADULT_AGE` in force, or changes nothing while it is already confirmed (06 §9.2).
+       * @enum {boolean}
+       */
+      adultAttested?: true;
     };
     UserSettingsPatch: {
       /** @description Email me "It's your turn" after a game has waited 24 hours for me, at most once a day per game (03 §7). Off by default. */
@@ -1640,7 +1662,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`. */
+      /** @description `BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -1716,7 +1738,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`. */
+      /** @description `BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -1790,7 +1812,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `SUSPENDED`. */
+      /** @description `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -1848,7 +1870,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`. */
+      /** @description `BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -1917,7 +1939,7 @@ export interface operations {
           "application/json": components["schemas"]["Me"];
         };
       };
-      /** @description A display name breaking the rules, or an invalid request (`BAD_REQUEST`). */
+      /** @description A display name breaking the rules, `adultAttested` while the instance offers no child profiles, or an invalid request (`BAD_REQUEST`). */
       400: {
         headers: {
           [name: string]: unknown;
@@ -1935,7 +1957,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `BAD_ORIGIN`, `SUSPENDED`, or `ONBOARDING_REQUIRED` for `emailNudges: true` while onboarding isn't done (as this request leaves it, 06 §5). */
+      /** @description `BAD_ORIGIN`, `SUSPENDED`, `ONBOARDING_REQUIRED` for `emailNudges: true` or `adultAttested` while onboarding isn't done (as this request leaves it, 06 §5), or `CHILD_NOT_ALLOWED` for anything but `settings.theme` from a child profile (06 §9.5). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -2020,7 +2042,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`. */
+      /** @description `BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -2116,7 +2138,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`. */
+      /** @description `BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -2201,7 +2223,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`. */
+      /** @description `BAD_ORIGIN` (cookie request without this instance's `Origin`), `SUSPENDED`, or `CHILD_NOT_ALLOWED` for a child profile's session adding a subscription while its `notifications` setting is off (06 §9.10). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -2286,7 +2308,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`. */
+      /** @description `BAD_ORIGIN` (cookie request without this instance's `Origin`), `SUSPENDED`, or `CHILD_NOT_ALLOWED` for a child profile's session adding a subscription while its `notifications` setting is off (06 §9.10). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -2373,7 +2395,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `BAD_ORIGIN` (cookie request without this instance's `Origin`), `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5) or `SUSPENDED`. */
+      /** @description `BAD_ORIGIN` (cookie request without this instance's `Origin`), `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5) or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -2456,7 +2478,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `SUSPENDED`. */
+      /** @description `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -2588,7 +2610,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `ONBOARDING_REQUIRED` or `SUSPENDED`. */
+      /** @description `ONBOARDING_REQUIRED` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -2666,7 +2688,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `BAD_ORIGIN`, `ONBOARDING_REQUIRED` or `SUSPENDED`. */
+      /** @description `BAD_ORIGIN`, `ONBOARDING_REQUIRED` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -2774,7 +2796,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `BAD_ORIGIN`, `ONBOARDING_REQUIRED` or `SUSPENDED`. */
+      /** @description `BAD_ORIGIN`, `ONBOARDING_REQUIRED` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -2880,7 +2902,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `BAD_ORIGIN`, `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5) or `SUSPENDED`. */
+      /** @description `BAD_ORIGIN`, `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5) or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -2972,7 +2994,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `ONBOARDING_REQUIRED` or `SUSPENDED`. */
+      /** @description `ONBOARDING_REQUIRED` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -3049,7 +3071,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `SUSPENDED`. */
+      /** @description `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -3137,7 +3159,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `SUSPENDED`. */
+      /** @description `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -3227,7 +3249,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `BAD_ORIGIN` or `SUSPENDED`. */
+      /** @description `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -3335,7 +3357,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `BAD_ORIGIN` or `SUSPENDED`. */
+      /** @description `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -3443,7 +3465,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `NOT_ALLOWED` (not the creator), `BAD_ORIGIN` or `SUSPENDED`. */
+      /** @description `NOT_ALLOWED` (not the creator), `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -3551,7 +3573,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `ONBOARDING_REQUIRED`, `BAD_ORIGIN` or `SUSPENDED`. */
+      /** @description `ONBOARDING_REQUIRED`, `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -3666,7 +3688,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `NOT_ALLOWED` (the creator in the lobby: cancel instead), `BAD_ORIGIN` or `SUSPENDED`. */
+      /** @description `NOT_ALLOWED` (the creator in the lobby: cancel instead), `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -3774,7 +3796,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `BAD_ORIGIN` or `SUSPENDED`. */
+      /** @description `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -3882,7 +3904,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `NOT_ALLOWED` (not the creator), `BAD_ORIGIN` or `SUSPENDED`. */
+      /** @description `NOT_ALLOWED` (not the creator), `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -3990,7 +4012,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `NOT_ALLOWED` (not the creator), `BAD_ORIGIN` or `SUSPENDED`. */
+      /** @description `NOT_ALLOWED` (not the creator), `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -4098,7 +4120,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `NOT_ALLOWED` (not the creator), `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5), `BAD_ORIGIN` or `SUSPENDED`. */
+      /** @description `NOT_ALLOWED` (not the creator), `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5), `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -4200,7 +4222,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `NOT_ALLOWED` (not the creator), `BAD_ORIGIN` or `SUSPENDED`. */
+      /** @description `NOT_ALLOWED` (not the creator), `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -4296,7 +4318,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `ONBOARDING_REQUIRED`, `BAD_ORIGIN` or `SUSPENDED`. */
+      /** @description `ONBOARDING_REQUIRED`, `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -4392,7 +4414,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `ONBOARDING_REQUIRED`, `BAD_ORIGIN` or `SUSPENDED`. */
+      /** @description `ONBOARDING_REQUIRED`, `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -4495,7 +4517,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `SUSPENDED`. */
+      /** @description `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -4553,7 +4575,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`. */
+      /** @description `BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -4645,7 +4667,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `BAD_ORIGIN`, `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5) or `SUSPENDED`. */
+      /** @description `BAD_ORIGIN`, `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5) or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;
@@ -4724,7 +4746,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `BAD_ORIGIN` or `SUSPENDED`. */
+      /** @description `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;

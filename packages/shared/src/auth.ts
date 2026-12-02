@@ -7,6 +7,12 @@ import { createRoute, z } from "@hono/zod-openapi";
 import { errors } from "./error-responses.js";
 import { API_V1 } from "./routes.js";
 
+/**
+ * The lowest `ADULT_AGE` an operator may set (09 §1, 06 §9.2): 18 until the legal review of Q20a
+ * decides otherwise.
+ */
+export const ADULT_AGE_FLOOR = 18;
+
 /** Routes that need the session cookie (the `sessionCookie` scheme the server registers). */
 const SESSION = [{ sessionCookie: [] }];
 
@@ -29,7 +35,7 @@ const REQUEST_ERRORS = {
 const SESSION_ERRORS = {
   ...REQUEST_ERRORS,
   401: "No valid session (`UNAUTHENTICATED`).",
-  403: "`BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`.",
+  403: "`BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
 } as const;
 
 const EmailInput = z.string().max(320).openapi({
@@ -80,8 +86,14 @@ const UserSettingsPatchSchema = z
 export const MeSchema = z
   .object({
     id: z.string(),
-    kind: z.enum(["human", "agent"]),
-    email: z.string().nullable().openapi({ description: "Null for an AI account." }),
+    kind: z.enum(["human", "agent", "child"]).openapi({
+      description:
+        "`agent` for an AI account (02 §9.2), `child` for a child profile's own session (06 §9).",
+    }),
+    email: z
+      .string()
+      .nullable()
+      .openapi({ description: "Null for an AI account and a child profile." }),
     displayName: z.string().nullable().openapi({ description: "Null until onboarding." }),
     settings: UserSettingsSchema,
     ageAttested: z
@@ -94,6 +106,17 @@ export const MeSchema = z
     isAdmin: z
       .boolean()
       .openapi({ description: "Lets the client show admin links; grants nothing." }),
+    adultAttested: z.boolean().optional().openapi({
+      description:
+        "Sent only while the instance offers child profiles (`childProfiles` in `GET /api/v1/config`): whether the account's adult confirmation covers the current `adultAge` (06 §9.2).",
+    }),
+    adultName: z.string().nullable().optional().openapi({
+      description: "A child profile's own session only: its managing adult's display name (06 §9).",
+    }),
+    managesChildren: z.literal(true).optional().openapi({
+      description:
+        "Present only when true, whatever the instance's setting: the account manages a child profile, so the client shows Settings › Household (06 §9.1).",
+    }),
   })
   .strict()
   .openapi("Me");
@@ -220,7 +243,7 @@ export const getMeRoute = createRoute({
     ...errors({
       400: "A session cookie and a bearer token together (`BAD_REQUEST`).",
       401: SESSION_ERRORS[401],
-      403: "`SUSPENDED`.",
+      403: "`SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
       500: "Unexpected error.",
     }),
   },
@@ -237,6 +260,10 @@ export const PatchMeBodySchema = z
       description:
         "The user confirms they are at least `minAge` (`GET /api/v1/config`): records the time and the `MIN_AGE` in force, or changes nothing while the current `MIN_AGE` is already confirmed (06 §5). Onboarding completes once both this and a display name are given, in one request or two; a user re-prompted after a `MIN_AGE` rise sends it alone.",
     }),
+    adultAttested: z.literal(true).optional().openapi({
+      description:
+        "Only while the instance offers child profiles (`childProfiles` in `GET /api/v1/config`; `400` otherwise), by an onboarded account: the user confirms they are at least `adultAge`. Records the time and the `ADULT_AGE` in force, or changes nothing while it is already confirmed (06 §9.2).",
+    }),
   })
   .strict()
   .openapi("PatchMe");
@@ -250,7 +277,7 @@ export const patchMeRoute = createRoute({
   tags: ["Account"],
   summary: "Change the display name or settings; confirm the age; completes onboarding",
   description:
-    "Session only. The request that leaves both a display name and the age confirmation for the current `MIN_AGE` done completes onboarding (06 §5); they may come together or apart. After onboarding, at most 3 name changes per 30 days (`429`). `settings` changes only the keys given.",
+    "Session only. The request that leaves both a display name and the age confirmation for the current `MIN_AGE` done completes onboarding (06 §5); they may come together or apart. After onboarding, at most 3 name changes per 30 days (`429`). `settings` changes only the keys given. A child profile may send only `settings.theme` (06 §9.5).",
   request: { body: jsonBody(PatchMeBodySchema) },
   responses: {
     200: {
@@ -259,8 +286,8 @@ export const patchMeRoute = createRoute({
     },
     ...errors({
       ...SESSION_ERRORS,
-      400: "A display name breaking the rules, or an invalid request (`BAD_REQUEST`).",
-      403: "`BAD_ORIGIN`, `SUSPENDED`, or `ONBOARDING_REQUIRED` for `emailNudges: true` while onboarding isn't done (as this request leaves it, 06 §5).",
+      400: "A display name breaking the rules, `adultAttested` while the instance offers no child profiles, or an invalid request (`BAD_REQUEST`).",
+      403: "`BAD_ORIGIN`, `SUSPENDED`, `ONBOARDING_REQUIRED` for `emailNudges: true` or `adultAttested` while onboarding isn't done (as this request leaves it, 06 §5), or `CHILD_NOT_ALLOWED` for anything but `settings.theme` from a child profile (06 §9.5).",
       429: "Too many writes or display-name changes (`RATE_LIMITED`).",
     }),
   },

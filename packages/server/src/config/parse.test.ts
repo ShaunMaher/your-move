@@ -52,6 +52,7 @@ describe("parseConfig: valid configurations", () => {
       appShortName: DEFAULT_APP_NAME,
       publicUrl: "https://play.example.org",
       minAge: 13,
+      childProfiles: null,
       vapid: null,
       turnstile: null,
       enabledGames: [],
@@ -471,6 +472,52 @@ describe("parseConfig: invalid configurations", () => {
 
   it("puts every issue in the error message", () => {
     expect(() => parseConfig({}, NODE)).toThrow(/Invalid configuration:\n {2}- /u);
+  });
+});
+
+describe("parseConfig: CHILD_PROFILES and ADULT_AGE (09 §1, 06 §9.1–§9.2)", () => {
+  it("is off by default, and off with false", () => {
+    expect(parseConfig(PROD_ENV, NODE).childProfiles).toBeNull();
+    expect(parseConfig({ ...PROD_ENV, CHILD_PROFILES: "false" }, NODE).childProfiles).toBeNull();
+  });
+
+  it.each<[string, Env, number]>([
+    ["the default ADULT_AGE", { ...PROD_ENV, CHILD_PROFILES: "true" }, 18],
+    ["ADULT_AGE set", { ...PROD_ENV, CHILD_PROFILES: "true", ADULT_AGE: "21" }, 21],
+    [
+      "ADULT_AGE equal to a raised MIN_AGE",
+      { ...PROD_ENV, CHILD_PROFILES: "true", MIN_AGE: "19", ADULT_AGE: "19" },
+      19,
+    ],
+  ])("turns on with %s", (_name, env, adultAge) => {
+    expect(parseConfig(env, NODE).childProfiles).toEqual({ adultAge });
+  });
+
+  it.each(["12", "17", "abc", "18.5", "-18", "0", " 18"])(
+    "never reads ADULT_AGE=%j while CHILD_PROFILES is off",
+    (value) => {
+      expect(issuesOf({ ...PROD_ENV, ADULT_AGE: value })).toEqual([]);
+      expect(issuesOf({ ...PROD_ENV, CHILD_PROFILES: "false", ADULT_AGE: value })).toEqual([]);
+    },
+  );
+
+  const RULE = "ADULT_AGE: must be a whole number of at least 18 and at least MIN_AGE";
+
+  it.each<[string, Env]>([
+    ["ADULT_AGE below the floor", { ADULT_AGE: "17" }],
+    ["ADULT_AGE not a number", { ADULT_AGE: "eighteen" }],
+    ["ADULT_AGE with a fraction", { ADULT_AGE: "18.5" }],
+    ["ADULT_AGE zero", { ADULT_AGE: "0" }],
+    ["ADULT_AGE below MIN_AGE", { MIN_AGE: "21", ADULT_AGE: "20" }],
+    ["the default ADULT_AGE below a raised MIN_AGE", { MIN_AGE: "19" }],
+  ])("refuses %s while CHILD_PROFILES is on", (_name, env) => {
+    expect(issuesOf({ ...PROD_ENV, CHILD_PROFILES: "true", ...env })).toEqual([RULE]);
+  });
+
+  it.each(["yes", "1", "TRUE", "on"])("refuses CHILD_PROFILES=%j", (value) => {
+    expect(issuesOf({ ...PROD_ENV, CHILD_PROFILES: value })).toEqual([
+      "CHILD_PROFILES: must be true or false",
+    ]);
   });
 });
 

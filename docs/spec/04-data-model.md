@@ -184,7 +184,7 @@ written for a pair that includes a child profile (06 §9.7 rule 6). Read by
 ### `household_links` (06 §9.6)
 | Column | Type | Notes |
 |---|---|---|
-| user_a, user_b | TEXT FK → users ON DELETE CASCADE | PK(user_a, user_b) with `user_a < user_b`, so one row per pair; both onboarded, adult-confirmed humans when written |
+| user_a, user_b | TEXT FK → users ON DELETE CASCADE | PK(user_a, user_b) with `user_a < user_b` (a `CHECK`), so one row per pair; both onboarded, adult-confirmed humans when written |
 | created_at | INTEGER NOT NULL | when the request was approved |
 
 Written only by approving a household request; deleted by either adult, by a block between them
@@ -392,7 +392,9 @@ The schema (`schema.ts`) also makes these choices, which the tables above leave 
   `otp_challenges(email, purpose)`, `games(status, game_type)`, `games(created_by)`,
   `past_opponents(user_id, last_finished_at)` and `(other_id)`, `invites` (`game_id`, `inviter_id`,
   `email_hash`), `household_links(user_b)`, `household_link_children(other_user_id)`,
-  `household_requests` (`target_user_id`, `target_email_hash`, `expires_at`), `pairing_codes(expires_at)`, `blocks(blocked_id)`, `feedback` (`user_id`, `created_at`),
+  `household_requests` (`requester_id`, `target_user_id`, `target_email_hash`, `expires_at`; the
+  partial unique indexes don't serve a lookup by `requester_id` alone), `pairing_codes`
+  (`expires_at`, `created_by`), `blocks(blocked_id)`, `feedback` (`user_id`, `created_at`),
   `push_subscriptions` (`user_id`, `session_id`),
   `rate_limits(window_start)`, `api_tokens(created_by)`, `admin_audit` (`created_at`,
   `actor_user_id`), `auth_events` (`user_id`, `created_at`).

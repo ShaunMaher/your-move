@@ -71,7 +71,7 @@ export const sendFeedbackRoute = createRoute({
     ...errors({
       400: "Invalid request (`BAD_REQUEST`): an unknown kind, an empty or over-long text, a control character, or a screen that isn't a route pattern.",
       401: "No valid session (`UNAUTHENTICATED`).",
-      403: "`BAD_ORIGIN` (cookie request without this instance's `Origin`), `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5) or `SUSPENDED`.",
+      403: "`BAD_ORIGIN` (cookie request without this instance's `Origin`), `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5) or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
       413: "Body over 16 kB (`TOO_LARGE`).",
       415: "A body that isn't `application/json` (`UNSUPPORTED_MEDIA_TYPE`).",
       429: "Too much feedback, or too many writes (`RATE_LIMITED`); nothing is stored.",

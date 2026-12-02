@@ -12,7 +12,7 @@ const SESSION = [{ sessionCookie: [] }];
 const PUSH_ERRORS = {
   400: "Invalid request, or an endpoint or keys that 08 T12 refuses (`BAD_REQUEST`).",
   401: "No valid session (`UNAUTHENTICATED`).",
-  403: "`BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`.",
+  403: "`BAD_ORIGIN` (cookie request without this instance's `Origin`), `SUSPENDED`, or `CHILD_NOT_ALLOWED` for a child profile's session adding a subscription while its `notifications` setting is off (06 §9.10).",
   413: "Body over 16 kB (`TOO_LARGE`).",
   415: "A body that isn't `application/json` (`UNSUPPORTED_MEDIA_TYPE`).",
   429: "Too many writes (`RATE_LIMITED`).",

@@ -7,6 +7,7 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { subscribePushRoute, unsubscribePushRoute } from "@your-move/shared";
 
+import { readSettings } from "../accounts/settings.js";
 import { checkLimits } from "../auth/limits.js";
 import { requireSession } from "../auth/require-session.js";
 import { liveSessionCutoffs } from "../auth/session.js";
@@ -32,6 +33,11 @@ export function registerPushRoutes(app: OpenAPIHono<AppEnv>, platform: Platform)
 
   app.openapi(subscribePushRoute, async (c) => {
     const { session, user } = c.get("session");
+    // A child profile's device subscribes only while its adult allows notifications (06 §9.10).
+    // Off unless its managing adult turned it on (04 `users.settings`, 06 §9.3).
+    if (user.kind === "child" && readSettings(user.settings).notifications !== true) {
+      throw ApiError.of("CHILD_NOT_ALLOWED");
+    }
     await limit(user);
     const body = c.req.valid("json");
     const endpoint = parseEndpoint(body.endpoint);

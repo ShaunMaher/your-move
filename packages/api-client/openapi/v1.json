@@ -93,6 +93,18 @@
               "additionalProperties": false
             },
             "description": "The enabled game types, in installation order, for the signed-out landing page; the full catalog needs a session."
+          },
+          "childProfiles": {
+            "type": "object",
+            "properties": {
+              "adultAge": {
+                "type": "integer",
+                "description": "The age an account confirms before it manages child profiles (ADULT_AGE)."
+              }
+            },
+            "required": ["adultAge"],
+            "additionalProperties": false,
+            "description": "Present only while the instance offers child profiles and household links (CHILD_PROFILES, 06 §9)."
           }
         },
         "required": [
@@ -132,8 +144,15 @@
         "type": "object",
         "properties": {
           "id": { "type": "string" },
-          "kind": { "type": "string", "enum": ["human", "agent"] },
-          "email": { "type": ["string", "null"], "description": "Null for an AI account." },
+          "kind": {
+            "type": "string",
+            "enum": ["human", "agent", "child"],
+            "description": "`agent` for an AI account (02 §9.2), `child` for a child profile's own session (06 §9)."
+          },
+          "email": {
+            "type": ["string", "null"],
+            "description": "Null for an AI account and a child profile."
+          },
           "displayName": { "type": ["string", "null"], "description": "Null until onboarding." },
           "settings": { "$ref": "#/components/schemas/UserSettings" },
           "ageAttested": {
@@ -147,6 +166,19 @@
           "isAdmin": {
             "type": "boolean",
             "description": "Lets the client show admin links; grants nothing."
+          },
+          "adultAttested": {
+            "type": "boolean",
+            "description": "Sent only while the instance offers child profiles (`childProfiles` in `GET /api/v1/config`): whether the account's adult confirmation covers the current `adultAge` (06 §9.2)."
+          },
+          "adultName": {
+            "type": ["string", "null"],
+            "description": "A child profile's own session only: its managing adult's display name (06 §9)."
+          },
+          "managesChildren": {
+            "type": "boolean",
+            "enum": [true],
+            "description": "Present only when true, whatever the instance's setting: the account manages a child profile, so the client shows Settings › Household (06 §9.1)."
           }
         },
         "required": [
@@ -223,6 +255,11 @@
             "type": "boolean",
             "enum": [true],
             "description": "The user confirms they are at least `minAge` (`GET /api/v1/config`): records the time and the `MIN_AGE` in force, or changes nothing while the current `MIN_AGE` is already confirmed (06 §5). Onboarding completes once both this and a display name are given, in one request or two; a user re-prompted after a `MIN_AGE` rise sends it alone."
+          },
+          "adultAttested": {
+            "type": "boolean",
+            "enum": [true],
+            "description": "Only while the instance offers child profiles (`childProfiles` in `GET /api/v1/config`; `400` otherwise), by an onboarded account: the user confirms they are at least `adultAge`. Records the time and the `ADULT_AGE` in force, or changes nothing while it is already confirmed (06 §9.2)."
           }
         },
         "additionalProperties": false
@@ -1618,7 +1655,7 @@
             }
           },
           "403": {
-            "description": "`BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`.",
+            "description": "`BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -1673,7 +1710,7 @@
             }
           },
           "403": {
-            "description": "`BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`.",
+            "description": "`BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -1724,7 +1761,7 @@
             }
           },
           "403": {
-            "description": "`SUSPENDED`.",
+            "description": "`SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -1743,7 +1780,7 @@
         "security": [{ "sessionCookie": [] }],
         "tags": ["Account"],
         "summary": "Change the display name or settings; confirm the age; completes onboarding",
-        "description": "Session only. The request that leaves both a display name and the age confirmation for the current `MIN_AGE` done completes onboarding (06 §5); they may come together or apart. After onboarding, at most 3 name changes per 30 days (`429`). `settings` changes only the keys given.",
+        "description": "Session only. The request that leaves both a display name and the age confirmation for the current `MIN_AGE` done completes onboarding (06 §5); they may come together or apart. After onboarding, at most 3 name changes per 30 days (`429`). `settings` changes only the keys given. A child profile may send only `settings.theme` (06 §9.5).",
         "requestBody": {
           "required": true,
           "content": {
@@ -1756,7 +1793,7 @@
             "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Me" } } }
           },
           "400": {
-            "description": "A display name breaking the rules, or an invalid request (`BAD_REQUEST`).",
+            "description": "A display name breaking the rules, `adultAttested` while the instance offers no child profiles, or an invalid request (`BAD_REQUEST`).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -1768,7 +1805,7 @@
             }
           },
           "403": {
-            "description": "`BAD_ORIGIN`, `SUSPENDED`, or `ONBOARDING_REQUIRED` for `emailNudges: true` while onboarding isn't done (as this request leaves it, 06 §5).",
+            "description": "`BAD_ORIGIN`, `SUSPENDED`, `ONBOARDING_REQUIRED` for `emailNudges: true` or `adultAttested` while onboarding isn't done (as this request leaves it, 06 §5), or `CHILD_NOT_ALLOWED` for anything but `settings.theme` from a child profile (06 §9.5).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -1827,7 +1864,7 @@
             }
           },
           "403": {
-            "description": "`BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`.",
+            "description": "`BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -1888,7 +1925,7 @@
             }
           },
           "403": {
-            "description": "`BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`.",
+            "description": "`BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -1960,7 +1997,7 @@
             }
           },
           "403": {
-            "description": "`BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`.",
+            "description": "`BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -2021,7 +2058,7 @@
             }
           },
           "403": {
-            "description": "`BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`.",
+            "description": "`BAD_ORIGIN` (cookie request without this instance's `Origin`), `SUSPENDED`, or `CHILD_NOT_ALLOWED` for a child profile's session adding a subscription while its `notifications` setting is off (06 §9.10).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -2080,7 +2117,7 @@
             }
           },
           "403": {
-            "description": "`BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`.",
+            "description": "`BAD_ORIGIN` (cookie request without this instance's `Origin`), `SUSPENDED`, or `CHILD_NOT_ALLOWED` for a child profile's session adding a subscription while its `notifications` setting is off (06 §9.10).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -2146,7 +2183,7 @@
             }
           },
           "403": {
-            "description": "`BAD_ORIGIN` (cookie request without this instance's `Origin`), `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5) or `SUSPENDED`.",
+            "description": "`BAD_ORIGIN` (cookie request without this instance's `Origin`), `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5) or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -2206,7 +2243,7 @@
             }
           },
           "403": {
-            "description": "`SUSPENDED`.",
+            "description": "`SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -2320,7 +2357,7 @@
             }
           },
           "403": {
-            "description": "`BAD_ORIGIN`, `ONBOARDING_REQUIRED` or `SUSPENDED`.",
+            "description": "`BAD_ORIGIN`, `ONBOARDING_REQUIRED` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -2418,7 +2455,7 @@
             }
           },
           "403": {
-            "description": "`ONBOARDING_REQUIRED` or `SUSPENDED`.",
+            "description": "`ONBOARDING_REQUIRED` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -2498,7 +2535,7 @@
             }
           },
           "403": {
-            "description": "`BAD_ORIGIN`, `ONBOARDING_REQUIRED` or `SUSPENDED`.",
+            "description": "`BAD_ORIGIN`, `ONBOARDING_REQUIRED` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -2585,7 +2622,7 @@
             }
           },
           "403": {
-            "description": "`BAD_ORIGIN`, `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5) or `SUSPENDED`.",
+            "description": "`BAD_ORIGIN`, `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5) or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -2651,7 +2688,7 @@
             }
           },
           "403": {
-            "description": "`ONBOARDING_REQUIRED` or `SUSPENDED`.",
+            "description": "`ONBOARDING_REQUIRED` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -2719,7 +2756,7 @@
             }
           },
           "403": {
-            "description": "`SUSPENDED`.",
+            "description": "`SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -2799,7 +2836,7 @@
             }
           },
           "403": {
-            "description": "`SUSPENDED`.",
+            "description": "`SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -2879,7 +2916,7 @@
             }
           },
           "403": {
-            "description": "`BAD_ORIGIN` or `SUSPENDED`.",
+            "description": "`BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -2971,7 +3008,7 @@
             }
           },
           "403": {
-            "description": "`BAD_ORIGIN` or `SUSPENDED`.",
+            "description": "`BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -3063,7 +3100,7 @@
             }
           },
           "403": {
-            "description": "`NOT_ALLOWED` (not the creator), `BAD_ORIGIN` or `SUSPENDED`.",
+            "description": "`NOT_ALLOWED` (not the creator), `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -3155,7 +3192,7 @@
             }
           },
           "403": {
-            "description": "`ONBOARDING_REQUIRED`, `BAD_ORIGIN` or `SUSPENDED`.",
+            "description": "`ONBOARDING_REQUIRED`, `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -3248,7 +3285,7 @@
             }
           },
           "403": {
-            "description": "`NOT_ALLOWED` (the creator in the lobby: cancel instead), `BAD_ORIGIN` or `SUSPENDED`.",
+            "description": "`NOT_ALLOWED` (the creator in the lobby: cancel instead), `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -3340,7 +3377,7 @@
             }
           },
           "403": {
-            "description": "`BAD_ORIGIN` or `SUSPENDED`.",
+            "description": "`BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -3432,7 +3469,7 @@
             }
           },
           "403": {
-            "description": "`NOT_ALLOWED` (not the creator), `BAD_ORIGIN` or `SUSPENDED`.",
+            "description": "`NOT_ALLOWED` (not the creator), `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -3524,7 +3561,7 @@
             }
           },
           "403": {
-            "description": "`NOT_ALLOWED` (not the creator), `BAD_ORIGIN` or `SUSPENDED`.",
+            "description": "`NOT_ALLOWED` (not the creator), `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -3616,7 +3653,7 @@
             }
           },
           "403": {
-            "description": "`NOT_ALLOWED` (not the creator), `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5), `BAD_ORIGIN` or `SUSPENDED`.",
+            "description": "`NOT_ALLOWED` (not the creator), `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5), `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -3695,7 +3732,7 @@
             }
           },
           "403": {
-            "description": "`NOT_ALLOWED` (not the creator), `BAD_ORIGIN` or `SUSPENDED`.",
+            "description": "`NOT_ALLOWED` (not the creator), `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -3767,7 +3804,7 @@
             }
           },
           "403": {
-            "description": "`ONBOARDING_REQUIRED`, `BAD_ORIGIN` or `SUSPENDED`.",
+            "description": "`ONBOARDING_REQUIRED`, `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -3839,7 +3876,7 @@
             }
           },
           "403": {
-            "description": "`ONBOARDING_REQUIRED`, `BAD_ORIGIN` or `SUSPENDED`.",
+            "description": "`ONBOARDING_REQUIRED`, `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -3919,7 +3956,7 @@
             }
           },
           "403": {
-            "description": "`SUSPENDED`.",
+            "description": "`SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -3960,7 +3997,7 @@
             }
           },
           "403": {
-            "description": "`BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`.",
+            "description": "`BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -4029,7 +4066,7 @@
             }
           },
           "403": {
-            "description": "`BAD_ORIGIN`, `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5) or `SUSPENDED`.",
+            "description": "`BAD_ORIGIN`, `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5) or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }
@@ -4098,7 +4135,7 @@
             }
           },
           "403": {
-            "description": "`BAD_ORIGIN` or `SUSPENDED`.",
+            "description": "`BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
             "content": {
               "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } }
             }

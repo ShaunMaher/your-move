@@ -238,6 +238,10 @@ export function createApp(options: AppOptions): App {
           name: manifest.name,
           description: manifest.description,
         })),
+        // Only while the operator offers child profiles (06 §9.1).
+        ...(config.childProfiles === null
+          ? {}
+          : { childProfiles: { adultAge: config.childProfiles.adultAge } }),
       },
       200,
     ),

@@ -55,6 +55,7 @@ const METHODS = {
     setTheme: true,
     disableNudgesByEmailId: true,
     hasPastOpponent: true,
+    managesChildren: true,
     deleteAccount: true,
     underAgeDelete: true,
   } satisfies Record<keyof UserRepo, true>,

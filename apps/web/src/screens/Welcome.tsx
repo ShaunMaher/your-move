@@ -218,15 +218,21 @@ export function Welcome({
 
 interface UnderAgeNoticeProps {
   readonly appName: string;
+  /** Whether the instance offers child profiles (`childProfiles` in its config, 06 §9.1). */
+  readonly childProfiles: boolean;
   readonly onDone: () => void;
 }
 
 /** After "I'm under MIN_AGE" (06 §5): the session is over either way, and this says what next. */
-export function UnderAgeNotice({ appName, onDone }: UnderAgeNoticeProps) {
+export function UnderAgeNotice({ appName, childProfiles, onDone }: UnderAgeNoticeProps) {
   return (
     <Page appName={appName}>
       <h1 tabIndex={-1}>You&apos;re signed out</h1>
-      <p role="status">Ask a parent or carer to sign in and play with you on their account.</p>
+      <p role="status">
+        {childProfiles
+          ? "Ask a parent or carer to set up a child profile for you on their account."
+          : "Ask a parent or carer to sign in and play with you on their account."}
+      </p>
       <button type="button" className="button" onClick={onDone}>
         Back to sign in
       </button>
