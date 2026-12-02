@@ -212,6 +212,16 @@ input[aria-invalid="true"] {
   font-variant-numeric: tabular-nums;
 }
 
+/* A pairing code an adult reads out or shows (07 §1): large, in two groups of five. */
+.pairing-code {
+  font-size: 2.25rem;
+  font-weight: 700;
+  letter-spacing: 0.15em;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
 :focus-visible {
   outline: 3px solid var(--color-accent);
   outline-offset: 2px;

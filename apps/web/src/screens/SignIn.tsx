@@ -15,6 +15,8 @@ import { Problem } from "./Problem.js";
 interface SignInProps {
   readonly api: ApiClient;
   readonly appName: string;
+  /** Whether the instance offers child profiles: then a child's device can pair instead (07 §1). */
+  readonly childProfiles?: boolean;
   readonly onSignedIn: (me: Me) => void;
 }
 
@@ -52,7 +54,7 @@ function verifyMessage(failure: Failure): string {
   }
 }
 
-export function SignIn({ api, appName, onSignedIn }: SignInProps) {
+export function SignIn({ api, appName, childProfiles = false, onSignedIn }: SignInProps) {
   const [step, setStep] = useState<"email" | "code">("email");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
@@ -201,9 +203,16 @@ export function SignIn({ api, appName, onSignedIn }: SignInProps) {
       )}
       {step === "email" && (
         // On the email step only: leaving the code step would lose the typed address (A21-P-8).
-        <p className="aside">
-          <Link to="/privacy">Privacy</Link>
-        </p>
+        <>
+          {childProfiles ? (
+            <p>
+              <Link to="/pair">Signing in a child? Use a pairing code</Link>
+            </p>
+          ) : null}
+          <p className="aside">
+            <Link to="/privacy">Privacy</Link>
+          </p>
+        </>
       )}
     </Page>
   );

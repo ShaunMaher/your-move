@@ -1,6 +1,7 @@
 /**
  * Settings' *Blocked players* (07 §1, 05 §Blocks; alpha A23): the people you've blocked, newest
- * first, each with Unblock, which asks first. Nothing here is ever shown to the people listed.
+ * first, each with Unblock, which asks first. Nothing here is ever shown to the people listed. A
+ * child can't unblock: its adult does (07 §1 Child mode, 06 §9.9), so it is told to ask them.
  */
 import type { ApiClient } from "@your-move/api-client";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -14,11 +15,13 @@ interface BlockedPlayersProps {
   readonly api: ApiClient;
   /** A call answered 401: the session ended elsewhere. */
   readonly onSessionLost: () => void;
+  /** For a child: its adult's name, asked instead of offering Unblock. */
+  readonly unblockBy?: string;
 }
 
 const nameOf = (player: BlockedPlayer): string => player.displayName ?? "A player";
 
-export function BlockedPlayers({ api, onSessionLost }: BlockedPlayersProps) {
+export function BlockedPlayers({ api, onSessionLost, unblockBy }: BlockedPlayersProps) {
   const [blocks, setBlocks] = useState<readonly BlockedPlayer[] | null>(null);
   const [next, setNext] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -126,21 +129,26 @@ export function BlockedPlayers({ api, onSessionLost }: BlockedPlayersProps) {
               <span>
                 {nameOf(player)} <span className="hint">({blockedOn(player.createdAt)})</span>
               </span>
-              <button
-                type="button"
-                className="button secondary"
-                disabled={pending}
-                aria-label={`Unblock ${nameOf(player)}`}
-                onClick={() => {
-                  setConfirming(player);
-                }}
-              >
-                Unblock
-              </button>
+              {unblockBy === undefined ? (
+                <button
+                  type="button"
+                  className="button secondary"
+                  disabled={pending}
+                  aria-label={`Unblock ${nameOf(player)}`}
+                  onClick={() => {
+                    setConfirming(player);
+                  }}
+                >
+                  Unblock
+                </button>
+              ) : null}
             </li>
           ))}
         </ul>
       )}
+      {unblockBy !== undefined && blocks !== null && blocks.length > 0 ? (
+        <p>Ask {unblockBy} to unblock someone.</p>
+      ) : null}
       {next === null ? null : (
         <button
           type="button"

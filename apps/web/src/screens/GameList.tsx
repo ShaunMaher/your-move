@@ -9,6 +9,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import type { Me } from "../auth-api.js";
 import { loadCatalog } from "../catalog.js";
+import { useChildMode } from "../child-mode.js";
 import { type CatalogGame, type GameSummary, listGames } from "../game-api.js";
 import { opponentNames, type Section, sectionOf, textOf } from "../game-text.js";
 import { GameIcon } from "../GameIcon.js";
@@ -85,6 +86,8 @@ function Row({
 }
 
 export function GameList({ api, reminder, onSessionLost }: GameListProps) {
+  // A child starts no games of its own yet (A36), so the empty list doesn't ask it to.
+  const child = useChildMode() !== null;
   const [games, setGames] = useState<readonly GameSummary[] | null>(null);
   const [more, setMore] = useState<string | null>(null);
   /** Hidden invitations (06 §6.7): fetched apart, first page only; never badged or unread. */
@@ -220,7 +223,9 @@ export function GameList({ api, reminder, onSessionLost }: GameListProps) {
           onSessionLost={onSessionLost}
         />
       )}
-      {games.length === 0 ? <p className="card">No games yet. Start one with a friend.</p> : null}
+      {games.length === 0 ? (
+        <p className="card">{child ? "No games yet." : "No games yet. Start one with a friend."}</p>
+      ) : null}
       {SECTIONS.map(({ id, title }) => {
         const rows = inSection(id);
         if (rows.length === 0) return null;

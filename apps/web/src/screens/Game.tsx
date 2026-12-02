@@ -11,6 +11,7 @@ import type { BoardResources, GameClientModule, PublicWordList } from "@your-mov
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { loadCatalog } from "../catalog.js";
+import { useChildMode } from "../child-mode.js";
 import { rematchProblem } from "../create-problems.js";
 import {
   adapt,
@@ -127,6 +128,8 @@ export function Game({
   loadClient = loadGameClient,
 }: GameProps) {
   const [load, setLoad] = useState<Load>({ status: "loading" });
+  // A child's device gets no notification offer (06 §9.8).
+  const child = useChildMode() !== null;
   /** The notifications offer, open after an accepted invitation (A8-P-2). */
   const [offering, setOffering] = useState(false);
   /** The offer just closed: focus goes to the screen's heading (A8-R2-4). */
@@ -347,7 +350,12 @@ export function Game({
         else apply(result.data);
         // An invited player may never create a game: they are offered notifications here, once
         // per device, after the tap that accepted (03 §7).
-        if (verb === "accept" && pushKey !== undefined && (await shouldOfferPush(pushKey))) {
+        if (
+          verb === "accept" &&
+          !child &&
+          pushKey !== undefined &&
+          (await shouldOfferPush(pushKey))
+        ) {
           rememberPushOffered();
           setOffering(true);
         }
@@ -362,7 +370,7 @@ export function Game({
         verb === "resign" ? RESIGN_PROBLEMS : LOBBY_PROBLEMS,
       );
     },
-    [api, id, game, apply, refetch, onSessionLost, pushKey],
+    [api, id, game, apply, refetch, onSessionLost, pushKey, child],
   );
 
   /** The creator removes a seat (05 `remove-seat`). */
