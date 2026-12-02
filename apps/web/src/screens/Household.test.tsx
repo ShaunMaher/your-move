@@ -60,7 +60,8 @@ describe("Settings › Household", () => {
     const { calls } = app({ "PATCH /api/v1/me": json(ADULT) }, ON, { ...ME, adultAttested: false });
     await heading();
     expect(screen.queryByRole("button", { name: "Add a child" })).toBeNull();
-    const box = screen.getByRole<HTMLInputElement>("checkbox", { name: /I'm 18 or older/u });
+    // The age only (07 §1): parental responsibility is the consent screen's.
+    const box = screen.getByRole<HTMLInputElement>("checkbox", { name: "I'm 18 or older" });
     expect(box.checked).toBe(false);
     fireEvent.click(box);
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
@@ -154,6 +155,8 @@ describe("Settings › Household", () => {
       },
     });
     const renew = await screen.findByRole("heading", { name: "Your consent for Leo" });
+    // The consent screen comes first: no new child until it is given (07 §1).
+    expect(screen.queryByRole("button", { name: "Add a child" })).toBeNull();
     const section = renew.closest("section");
     if (section === null) throw new Error("no section");
     fireEvent.click(within(section).getByRole("checkbox", { name: /parental responsibility/u }));
@@ -161,6 +164,37 @@ describe("Settings › Household", () => {
     await screen.findByText("Consent saved for Leo.");
     expect(screen.queryByRole("heading", { name: "Your consent for Leo" })).toBeNull();
     expect(calls.at(-1)).toMatchObject({ method: "PATCH", body: { consent: true } });
+    // The screen went with the focus in it: the page's heading has it now.
+    expect(document.activeElement).toBe(
+      screen.getByRole("heading", { name: "Household", level: 1 }),
+    );
+    expect(screen.getByRole("button", { name: "Add a child" })).toBeTruthy();
+  });
+
+  it("asks for the code in the consent screen, with ids of its own, and says a 400 is no name problem", async () => {
+    app({
+      "GET /api/v1/household/children": json({ children: [child({ consentRequired: true })] }),
+      "PATCH /api/v1/household/children/c1": (call) =>
+        (call.body as { stepUpCode?: string }).stepUpCode === undefined
+          ? problem(403, "STEP_UP_REQUIRED")
+          : problem(400, "BAD_REQUEST"),
+      "POST /api/v1/me/step-up/otp": json({}, 202),
+    });
+    const renew = await screen.findByRole("heading", { name: "Your consent for Leo" });
+    const section = renew.closest("section");
+    if (section === null) throw new Error("no section");
+    fireEvent.click(within(section).getByRole("checkbox", { name: /parental responsibility/u }));
+    fireEvent.click(within(section).getByRole("button", { name: "Give consent" }));
+    const code = await within(section).findByLabelText("Code from your email");
+    fireEvent.change(code, { target: { value: "1234 5678" } });
+    fireEvent.click(within(section).getByRole("button", { name: "Give consent" }));
+    await within(section).findByText("Something went wrong. Please try again.");
+    expect(within(section).queryByText(/That name can't be used/u)).toBeNull();
+    // Every id on the page is its own, and the field's description names this form's problem.
+    const ids = [...document.querySelectorAll("[id]")].map((element) => element.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    const described = code.getAttribute("aria-describedby")?.split(" ") ?? [];
+    expect(described.every((id) => section.querySelector(`[id="${id}"]`) !== null)).toBe(true);
   });
 
   it("renames a child and turns its notifications on", async () => {

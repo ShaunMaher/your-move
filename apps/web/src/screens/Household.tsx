@@ -12,7 +12,7 @@
  * string the legal review owns comes from `household-consent.ts` (LEGAL: pending).
  */
 import type { ApiClient } from "@your-move/api-client";
-import { type SyntheticEvent, useCallback, useEffect, useRef, useState } from "react";
+import { type SyntheticEvent, useCallback, useEffect, useId, useRef, useState } from "react";
 
 import type { Me } from "../auth-api.js";
 import { Dialog } from "../Dialog.js";
@@ -60,12 +60,23 @@ const NAME_WARNING =
 const CODE_WARNING =
   "This code also lets this device make other changes to your household for 10 minutes. Never read it out or send it to anyone.";
 
-/** What a failed household call says, for the codes every action can meet. */
-function problemOf(result: Extract<Call<unknown>, { ok: false }>): string {
+/** What a refused name says (06 §9.3: the display-name rules). */
+const BAD_NAME =
+  'That name can\'t be used. Pick another: no links, long numbers or words like "admin".';
+
+/**
+ * What a failed household call says, for the codes every action can meet. A `400 BAD_REQUEST`
+ * means a refused name only for a call that sends one (`badRequest`); for any other it is just a
+ * failure.
+ */
+function problemOf(
+  result: Extract<Call<unknown>, { ok: false }>,
+  badRequest: string = SOMETHING_WRONG,
+): string {
   if (result.status === 0) return OFFLINE;
   switch (result.code) {
     case "BAD_REQUEST":
-      return 'That name can\'t be used. Pick another: no links, long numbers or words like "admin".';
+      return badRequest;
     case "INVALID_CODE":
       return "That code is wrong or has expired. Check the newest email, or send a new code.";
     case "RATE_LIMITED":
@@ -89,22 +100,27 @@ function CodeField({
   onCode,
   onResend,
   pending,
+  problemId,
 }: {
   readonly email: string | null;
   readonly code: string;
   readonly onCode: (code: string) => void;
   readonly onResend: () => void;
   readonly pending: boolean;
+  /** The form's problem line, which also describes the field. */
+  readonly problemId: string;
 }) {
+  // Ids of this instance: two forms with a code field may be on the page at once.
+  const id = useId();
   return (
     <div className="field">
-      <label htmlFor="household-code">Code from your email</label>
-      <p id="household-code-hint" className="hint">
+      <label htmlFor={`${id}-code`}>Code from your email</label>
+      <p id={`${id}-hint`} className="hint">
         {email === null ? "We've emailed you a code." : `We've emailed a code to ${email}.`}{" "}
         {CODE_WARNING}
       </p>
       <input
-        id="household-code"
+        id={`${id}-code`}
         name="code"
         className="code-input"
         type="text"
@@ -117,7 +133,7 @@ function CodeField({
         onChange={(event) => {
           onCode(cleanCode(event.target.value));
         }}
-        aria-describedby="household-code-hint household-problem"
+        aria-describedby={`${id}-hint ${problemId}`}
       />
       <button type="button" className="button secondary" disabled={pending} onClick={onResend}>
         Send a new code
@@ -171,6 +187,8 @@ function useAdultAction<T>(
   attempt: (code: string | undefined) => Promise<Call<T>>,
   onDone: (data: T) => void,
   onSessionLost: () => void,
+  /** What a `400 BAD_REQUEST` of the action itself says (a refused name, for one that sends it). */
+  badRequest: string = SOMETHING_WRONG,
 ) {
   const [step, setStep] = useState<"start" | "code">("start");
   const [code, setCode] = useState("");
@@ -210,7 +228,7 @@ function useAdultAction<T>(
     if (result.code === "STEP_UP_REQUIRED") await sendCode();
     else {
       setRefused(result.code);
-      setProblem(problemOf(result));
+      setProblem(problemOf(result, badRequest));
     }
     setPending(false);
   }
@@ -268,7 +286,9 @@ function AddChild({
       onAdded(created.displayName);
     },
     onSessionLost,
+    BAD_NAME,
   );
+  const problemId = useId();
   // A refused name goes back to the name step, the code (if any) still good for the window.
   const refusedName = action.refused === "BAD_REQUEST";
 
@@ -312,10 +332,10 @@ function AddChild({
                   action.clearRefused();
                 }
               }}
-              aria-describedby="child-name-hint household-problem"
+              aria-describedby={`child-name-hint ${problemId}`}
             />
           </div>
-          <Problem id="household-problem" message={action.problem} />
+          <Problem id={problemId} message={action.problem} />
           <div className="row">
             <button type="submit" className="button">
               Continue
@@ -334,6 +354,7 @@ function AddChild({
               onCode={action.setCode}
               onResend={() => void action.resend()}
               pending={action.pending}
+              problemId={problemId}
             />
           ) : (
             <ConsentText
@@ -343,7 +364,7 @@ function AddChild({
               onAgreed={setAgreed}
             />
           )}
-          <Problem id="household-problem" message={action.problem} />
+          <Problem id={problemId} message={action.problem} />
           <div className="row">
             <button
               type="submit"
@@ -400,9 +421,10 @@ function RenewConsent({
     onRenewed,
     onSessionLost,
   );
+  const id = useId();
   return (
-    <section className="card stack" aria-labelledby="consent-heading">
-      <h2 id="consent-heading">Your consent for {child.displayName}</h2>
+    <section className="card stack" aria-labelledby={`${id}-heading`}>
+      <h2 id={`${id}-heading`}>Your consent for {child.displayName}</h2>
       <p>The wording has changed since you gave it. Please read it and agree again.</p>
       <form
         className="stack"
@@ -419,6 +441,7 @@ function RenewConsent({
             onCode={action.setCode}
             onResend={() => void action.resend()}
             pending={action.pending}
+            problemId={`${id}-problem`}
           />
         ) : (
           <ConsentText
@@ -428,7 +451,7 @@ function RenewConsent({
             onAgreed={setAgreed}
           />
         )}
-        <Problem id="household-problem" message={action.problem} />
+        <Problem id={`${id}-problem`} message={action.problem} />
         <button
           type="submit"
           className="button"
@@ -520,7 +543,7 @@ function RenameChild({
     setPending(false);
     if (result.ok) onRenamed(result.data);
     else if (result.status === 401) onSessionLost();
-    else setProblem(problemOf(result));
+    else setProblem(problemOf(result, BAD_NAME));
   }
 
   return (
@@ -755,8 +778,10 @@ export function Household({
           email={me.email ?? null}
           child={renewing}
           onRenewed={(child) => {
+            // The consent screen goes with the focus in it: the heading takes it.
             replace(child);
             setDone(`Consent saved for ${child.displayName}.`);
+            heading.current?.focus();
           }}
           onSessionLost={onSessionLost}
         />
@@ -810,7 +835,8 @@ export function Household({
         )}
         <Problem id="children-problem" message={problem} />
       </section>
-      {adultConfirmed ? (
+      {adultConfirmed && renewing === undefined ? (
+        // The consent screen comes first while any child needs it (07 §1).
         <button
           type="button"
           className="button"

@@ -9,9 +9,12 @@
  * managing adult to give the new consent.
  */
 
-/** "I'm <ADULT_AGE> or older" (06 §9.2). LEGAL: pending. */
+/**
+ * "I'm <ADULT_AGE> or older" (07 §1, 06 §9.2): the age only, which is all the stored record holds;
+ * parental responsibility is the consent screen's to confirm. LEGAL: pending.
+ */
 export function adultConfirmationLabel(adultAge: number): string {
-  return `I'm ${String(adultAge)} or older, and I'm a parent or carer of the children I add.`;
+  return `I'm ${String(adultAge)} or older`;
 }
 
 /** One paragraph of the consent screen: a heading and what it says. */
@@ -45,7 +48,7 @@ export function consentParts(appName: string, operatorContact: string): readonly
     },
     {
       heading: "What you can do",
-      text: 'You can see your child\'s games and delete the profile at any time. Deleting it removes the profile, its devices, its blocks and its settings; games shared with others keep a "Deleted player" in their place.',
+      text: 'You can delete the profile at any time. Deleting it takes your child out of their games (resigning, or leaving the ones not started yet) and removes the profile, its devices, its blocks, its household links and its settings; games shared with others keep a "Deleted player" in their place.',
     },
   ];
 }
@@ -63,6 +66,6 @@ export function kidsAndGrownUps(appName: string): readonly string[] {
     `${appName} is for friends and family. Child profiles are for children whose parent or carer has an account here.`,
     "A grown-up sets up each child profile and picks who the child can play with. The child plays games and sees the names of the people they play with. We don't ask a child for anything: no age, no real name, no photo, no school and no location.",
     "We keep the name the grown-up picks, the child's games and moves, which devices are signed in, and security records with a scrambled network address. We use it only to run the games: no advertising, no analytics and no sharing.",
-    "The grown-up can see the child's games and delete the profile at any time, which also stops us keeping anything more. To ask about what we keep, contact the people who run this site.",
+    "The grown-up can delete the profile at any time, which takes the child out of their games and deletes the profile. To ask about what we keep, contact the people who run this site.",
   ];
 }
