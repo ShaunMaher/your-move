@@ -227,7 +227,9 @@ validate:
         esac
         # No breaking change within /api/v1 (05 §Versioning).
         if git show "$CI_MERGE_REQUEST_DIFF_BASE_SHA:packages/api-client/openapi/v1.json" > /tmp/openapi-base.json 2>/dev/null; then
-          oasdiff breaking /tmp/openapi-base.json packages/api-client/openapi/v1.json --fail-on ERR
+          # oasdiff-levels.txt lowers response-property-enum-value-added to info: 05 §Versioning
+          # makes new enum values in responses additive (clients must tolerate unknown values).
+          oasdiff breaking /tmp/openapi-base.json packages/api-client/openapi/v1.json --fail-on ERR --severity-levels oasdiff-levels.txt
         else
           echo "The target branch has no OpenAPI document yet: nothing to compare"
         fi

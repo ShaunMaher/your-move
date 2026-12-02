@@ -33,7 +33,9 @@ app, the MCP server (02 §9.4) and anyone else's tools are clients of the same A
   `/api/v2`, which runs alongside v1 for at least 6 months. Endpoints scheduled for removal send
   `Deprecation` (RFC 9745) and `Sunset` (RFC 8594) headers and are listed in the changelog.
 - A CI check compares the generated OpenAPI document with the one on the target branch and fails
-  on a breaking change within v1 (`oasdiff breaking`, 11 §9).
+  on a breaking change within v1 (`oasdiff breaking`, 11 §9); `oasdiff-levels.txt` lowers
+  `response-property-enum-value-added` to info, since new enum values in responses are additive
+  (above).
 - **Contract tests**: one API test suite, written against `@your-move/api-client`, runs against
   both the Node build and the Worker build (Miniflare) in CI (11 §4).
 
