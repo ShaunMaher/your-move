@@ -37,6 +37,7 @@ services:
       APP_NAME: ${APP_NAME:-}
       OPERATOR_CONTACT: ${OPERATOR_CONTACT:?set OPERATOR_CONTACT to the address shown on the privacy page}
       PRIVACY_RETENTION: ${PRIVACY_RETENTION:-}
+      SOURCE_URL: ${SOURCE_URL:-}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}
       EMAIL_PROVIDER: gmail
       EMAIL_FROM: ${EMAIL_FROM:?set EMAIL_FROM to "Name" <address>}

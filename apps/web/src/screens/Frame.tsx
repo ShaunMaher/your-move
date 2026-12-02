@@ -22,6 +22,7 @@ import { DELETED_PLAYER, endReasonText, seatLabel } from "../game-text.js";
 import { Link, navigate } from "../router.js";
 import { History } from "./History.js";
 import { Problem } from "./Problem.js";
+import { SourceLink } from "./SourceLink.js";
 
 type Panel = "menu" | "rules" | "history" | "resign" | null;
 
@@ -49,6 +50,8 @@ interface FrameProps {
    */
   readonly onAddPlayer: (userId: string) => Promise<string | null>;
   readonly onSessionLost: () => void;
+  /** `SOURCE_URL`, when the operator has set it: a link in the menu (alpha A31). */
+  readonly sourceUrl?: string | undefined;
   /** Why the screen may be out of date (offline, a failing server), or `null`. */
   readonly notice: string | null;
 }
@@ -352,7 +355,7 @@ function Results({
 }
 
 export function Frame(props: FrameProps) {
-  const { api, game, view, client, gameName, notice } = props;
+  const { api, game, view, client, gameName, notice, sourceUrl } = props;
   const [panel, setPanel] = useState<Panel>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -522,6 +525,9 @@ export function Frame(props: FrameProps) {
             >
               Report a problem
             </button>
+            {sourceUrl === undefined ? null : (
+              <SourceLink url={sourceUrl} className="button secondary" />
+            )}
             {canResign ? (
               <button
                 type="button"

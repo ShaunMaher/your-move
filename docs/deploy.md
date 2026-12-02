@@ -285,7 +285,9 @@ the app trusts it only from the tunnel's own address.
    file outside the repository and fill it in: `PUBLIC_URL=https://<hostname>`, `SECRETS_DIR`,
    `OPERATOR_CONTACT`, `EMAIL_FROM`, `GMAIL_SENDER`, `VAPID_SUBJECT`, `PRIVACY_RETENTION` (the
    privacy page's statement of how long logs, backups and the _Sent_ folder's copies are kept;
-   allow for the 30 days purged mail stays in Trash) and optionally `APP_NAME` and `ADMIN_EMAILS`.
+   allow for the 30 days purged mail stays in Trash) and optionally `APP_NAME`, `ADMIN_EMAILS` and `SOURCE_URL` (an https URL such as
+   `https://example.org/you/repo`: shows a "Fork me" ribbon on the landing page and a source link in
+   the menus; unset, neither appears).
 5. **The image**, by digest: the `publish:image` job of the pipeline that built the commit you
    want prints it. Put it in the settings file as `APP_IMAGE=<registry>/<project>/server@sha256:<digest>`,
    and `docker login` to the registry first if it is private.

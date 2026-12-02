@@ -87,6 +87,8 @@ export interface AppConfig {
   readonly operatorContact: string;
   /** `PRIVACY_RETENTION`: the operator's retention statement for the privacy page (08 §5). */
   readonly privacyRetention: string | null;
+  /** `SOURCE_URL`: where this instance's source code lives, an absolute `https:` URL (09 §1). */
+  readonly sourceUrl: string | null;
   readonly minAge: number;
   readonly turnstile: { readonly siteKey: string; readonly secret: string } | null;
   /** `LIMIT_*` overrides, keyed by the name after the prefix, e.g. `DICT_TOTAL_BYTES`. */
@@ -151,6 +153,15 @@ function required(message = "is required") {
 
 const text = z.string().regex(NO_CONTROL_CHARS, { error: "must not contain control characters" });
 
+function isHttpsUrl(value: string): boolean {
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" && url.username === "" && url.password === "";
+  } catch {
+    return false;
+  }
+}
+
 function list(value: string | undefined): string[] | null {
   if (value === undefined) return null;
   return value.split(",").map((item) => item.trim());
@@ -194,6 +205,13 @@ const envSchema = z.looseObject({
       error: `must be at most ${String(PRIVACY_RETENTION_MAX)} characters`,
     })
     .pipe(text)
+    .optional(),
+  // An absolute https URL with no credentials, so the web app can link to it (A31).
+  SOURCE_URL: z
+    .string()
+    .refine(isHttpsUrl, {
+      error: "must be an absolute https URL such as https://example.org/you/repo",
+    })
     .optional(),
   MIN_AGE: z
     .string()
@@ -488,6 +506,7 @@ function toConfig(raw: RawEnv, options: ParseConfigOptions): AppConfig {
         : null,
     operatorContact: raw.OPERATOR_CONTACT,
     privacyRetention: raw.PRIVACY_RETENTION ?? null,
+    sourceUrl: raw.SOURCE_URL === undefined ? null : new URL(raw.SOURCE_URL).href,
     minAge: raw.MIN_AGE === undefined ? 13 : Number(raw.MIN_AGE),
     turnstile:
       raw.TURNSTILE_SITE_KEY !== undefined && raw.TURNSTILE_SECRET !== undefined

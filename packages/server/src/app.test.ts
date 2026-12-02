@@ -46,11 +46,17 @@ describe("GET /api/v1/config", () => {
       minAge: 13,
       privacyRetention: "Logs 14 days, backups 30 days.",
       vapidPublicKey: TEST_VAPID.publicKey,
-
       uploadsEnabled: true,
+      games: [],
     });
     expect(body).not.toContain(TEST_VAPID.privateKey);
     expect(body).not.toMatch(/smtp:\/\//u);
+  });
+
+  it("carries SOURCE_URL as sourceUrl when set", async () => {
+    const { app } = setup({ ...PROD_ENV, SOURCE_URL: "https://example.org/you/repo" });
+    const body = (await (await app.request("/api/v1/config")).json()) as Record<string, unknown>;
+    expect(body["sourceUrl"]).toBe("https://example.org/you/repo");
   });
 
   it("omits optional keys that are not configured", async () => {
@@ -58,6 +64,7 @@ describe("GET /api/v1/config", () => {
     const body = (await (await app.request("/api/v1/config")).json()) as Record<string, unknown>;
     expect(body).not.toHaveProperty("vapidPublicKey");
     expect(body).not.toHaveProperty("turnstileSiteKey");
+    expect(body).not.toHaveProperty("sourceUrl");
     expect(body).not.toHaveProperty("privacyRetention");
   });
 });

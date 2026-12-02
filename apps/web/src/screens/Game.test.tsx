@@ -61,7 +61,7 @@ function open(
     string,
     Response | Error | ((call: never) => Response | Error | Promise<Response | Error>)
   > = {},
-  options: { client?: typeof fakeClient | null; pushKey?: string } = {},
+  options: { client?: typeof fakeClient | null; pushKey?: string; sourceUrl?: string } = {},
 ) {
   const fake = fakeApi({
     "GET /api/v1/catalog": json(CATALOG),
@@ -77,6 +77,7 @@ function open(
       appName="Family Games"
       pushKey={options.pushKey}
       id="g1"
+      sourceUrl={options.sourceUrl}
       onSessionLost={lost}
       loadClient={() => Promise.resolve(client)}
     />,
@@ -973,6 +974,29 @@ describe("the menu", () => {
     expect(screen.getByRole("dialog", { name: "Rules" }).textContent).toContain(
       'Rules for v1 {"rulesetId":"standard"}',
     );
+  });
+
+  it("links to the source code only when the operator set one (alpha A31)", async () => {
+    open({}, { sourceUrl: "https://github.com/you/repo" });
+    await screen.findByRole("region", { name: "Fake board" });
+    click("Menu");
+    const link = within(screen.getByRole("dialog", { name: "Menu" })).getByRole("link", {
+      name: "Source code on GitHub",
+    });
+    expect(link.getAttribute("href")).toBe("https://github.com/you/repo");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+  });
+
+  it("has no source link when none is set", async () => {
+    open();
+    await screen.findByRole("region", { name: "Fake board" });
+    click("Menu");
+    expect(
+      within(screen.getByRole("dialog", { name: "Menu" })).queryByRole("link", {
+        name: /source code/iu,
+      }),
+    ).toBeNull();
   });
 
   it("is a floating button, with no header bar, and starts with the app's navigation (07 §1, A29)", async () => {

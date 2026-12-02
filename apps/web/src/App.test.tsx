@@ -17,7 +17,8 @@ const signedIn = (me: object = ME) => ({
 });
 
 beforeEach(() => {
-  window.history.replaceState(null, "", "/");
+  // Signed out, `/` is the landing page (alpha A31); most tests start at the sign-in screen.
+  window.history.replaceState(null, "", "/signin");
   clearReturnPath();
 });
 afterEach(cleanup);
@@ -69,6 +70,55 @@ describe("the instance's name", () => {
 });
 
 describe("signed out", () => {
+  it("shows the landing page at /, not the sign-in screen (07 §1, alpha A31)", async () => {
+    window.history.replaceState(null, "", "/");
+    render(<App api={fakeApi(signedOut).api} />);
+    await screen.findByRole("heading", { name: /Play games with friends/u });
+    expect(window.location.pathname).toBe("/");
+    expect(peekReturnPath()).toBeNull();
+    click("Sign in");
+    await screen.findByRole("heading", { name: "Sign in" });
+    expect(window.location.pathname).toBe("/signin");
+  });
+
+  it("makes no request at / beyond the config and session ones", async () => {
+    window.history.replaceState(null, "", "/");
+    const { api, calls } = fakeApi(signedOut);
+    render(<App api={api} />);
+    await screen.findByRole("heading", { name: /Play games with friends/u });
+    expect(calls.map((call) => call.path).sort()).toEqual(["/api/v1/config", "/api/v1/me"]);
+  });
+
+  it("goes from the landing page's Privacy link and back", async () => {
+    window.history.replaceState(null, "", "/");
+    render(<App api={fakeApi(signedOut).api} />);
+    await screen.findByRole("heading", { name: /Play games with friends/u });
+    fireEvent.click(screen.getByRole("link", { name: "Privacy" }));
+    await screen.findByRole("heading", { name: "Privacy" });
+    fireEvent.click(screen.getByRole("link", { name: "Back" }));
+    await screen.findByRole("heading", { name: /Play games with friends/u });
+  });
+
+  it("signs in from the landing page and lands on the game list", async () => {
+    window.history.replaceState(null, "", "/");
+    const { api } = fakeApi({
+      ...signedOut,
+      "POST /api/v1/auth/otp/request": json({}, 202),
+      "POST /api/v1/auth/otp/verify": json({ user: ME, needsOnboarding: false }),
+    });
+    render(<App api={api} />);
+    await screen.findByRole("heading", { name: /Play games with friends/u });
+    click("Sign in");
+    await screen.findByLabelText("Email address");
+    typeInto("Email address", "sam@example.org");
+    click("Email me a code");
+    await screen.findByLabelText("Sign-in code");
+    typeInto("Sign-in code", "1234 5678");
+    click("Sign in");
+    await screen.findByRole("heading", { name: "Hi, Sam" });
+    expect(window.location.pathname).toBe("/");
+  });
+
   it("lands on /signin whatever was asked for", async () => {
     window.history.replaceState(null, "", "/settings");
     render(<App api={fakeApi(signedOut).api} />);

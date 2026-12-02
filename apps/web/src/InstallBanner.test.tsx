@@ -264,14 +264,18 @@ describe("the install guide in the app", () => {
     expect(window.localStorage.getItem("ym.game.words.u1.g1")).toBeNull();
   });
 
-  it("does not put the banner on the sign-in screen", async () => {
+  it.each([
+    ["/", /Play games with friends/u],
+    ["/signin", "Sign in"],
+  ])("does not put the banner on the signed-out screen at %s", async (path, heading) => {
+    window.history.replaceState(null, "", path);
     setBrowser(IPHONE_SAFARI, false);
     const api = fakeApi({
       "GET /api/v1/config": json(CONFIG),
       "GET /api/v1/me": json({ code: "UNAUTHENTICATED" }, 401),
     }).api;
     render(<App api={api} />);
-    await screen.findByRole("heading", { name: "Sign in" });
+    await screen.findByRole("heading", { name: heading });
     expect(screen.queryByRole("link", { name: "Show me how" })).toBeNull();
   });
 });
