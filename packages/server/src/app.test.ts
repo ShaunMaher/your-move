@@ -1,9 +1,11 @@
 import { createRoute, z } from "@hono/zod-openapi";
+import type { AnyGameDefinition } from "@your-move/sdk";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { describe, expect, it } from "vitest";
 
-import { createApp } from "./app.js";
+import { createApp, type InstalledGame } from "./app.js";
+import { parseConfig } from "./config/parse.js";
 import { ApiError } from "./http/api-error.js";
 import { loggedIssues } from "./http/error-log.js";
 import { securityHeaders } from "./http/security-headers.js";
@@ -57,6 +59,56 @@ describe("GET /api/v1/config", () => {
     const { app } = setup({ ...PROD_ENV, SOURCE_URL: "https://example.org/you/repo" });
     const body = (await (await app.request("/api/v1/config")).json()) as Record<string, unknown>;
     expect(body["sourceUrl"]).toBe("https://example.org/you/repo");
+  });
+
+  it("lists the enabled game types, in installation order, from their manifests", async () => {
+    const stub = (type: string, name: string, description: string): InstalledGame => ({
+      manifest: {
+        type,
+        name,
+        description,
+        icon: "",
+        licence: "MIT",
+        resources: [],
+        hiddenInformation: false,
+        players: { min: 2, max: 2 },
+        rules: {},
+      },
+      // Only what the registry reads at startup; no game is played here.
+      engines: {
+        1: {
+          type,
+          version: 1,
+          configSchema: z.object({}).strict(),
+          checkConfig: () => ({ ok: true }),
+        } as unknown as AnyGameDefinition,
+      },
+      enabledByDefault: type !== "hidden",
+    });
+    const platform = testPlatform(PROD_ENV);
+    const config = parseConfig(PROD_ENV, {
+      runtime: "node",
+      installedGames: [
+        { type: "alpha", enabledByDefault: true },
+        { type: "hidden", enabledByDefault: false },
+        { type: "gamma", enabledByDefault: true },
+      ],
+    });
+    const app = createApp({
+      platform: { ...platform, config },
+      games: [
+        stub("alpha", "Alpha", "The first game."),
+        stub("hidden", "Hidden", "Not offered."),
+        stub("gamma", "Gamma", "The third game."),
+      ],
+      onboardingClaims: 8,
+      blockLobbies: 6,
+    });
+    const body = (await (await app.request("/api/v1/config")).json()) as { games: unknown };
+    expect(body.games).toEqual([
+      { type: "alpha", name: "Alpha", description: "The first game." },
+      { type: "gamma", name: "Gamma", description: "The third game." },
+    ]);
   });
 
   it("omits optional keys that are not configured", async () => {

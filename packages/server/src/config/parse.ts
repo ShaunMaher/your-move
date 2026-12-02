@@ -153,7 +153,12 @@ function required(message = "is required") {
 
 const text = z.string().regex(NO_CONTROL_CHARS, { error: "must not contain control characters" });
 
+/** `SOURCE_URL` is at most this long (09 §1). */
+const SOURCE_URL_MAX = 2048;
+
+/** An absolute https URL: no credentials, no query, no fragment, so no copied token can ride along. */
 function isHttpsUrl(value: string): boolean {
+  if (value.length > SOURCE_URL_MAX || value.includes("?") || value.includes("#")) return false;
   try {
     const url = new URL(value);
     return url.protocol === "https:" && url.username === "" && url.password === "";
@@ -206,11 +211,12 @@ const envSchema = z.looseObject({
     })
     .pipe(text)
     .optional(),
-  // An absolute https URL with no credentials, so the web app can link to it (A31).
+  // An absolute https URL, public in the config, so no credentials, query or fragment (A31).
   SOURCE_URL: z
     .string()
     .refine(isHttpsUrl, {
-      error: "must be an absolute https URL such as https://example.org/you/repo",
+      error:
+        "must be an absolute https URL such as https://example.org/you/repo, with no credentials, query or fragment, at most 2048 characters",
     })
     .optional(),
   MIN_AGE: z

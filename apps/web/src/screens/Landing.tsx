@@ -5,23 +5,17 @@
  * the one action, pinned to the bottom of the screen so it stays in reach however long the text.
  */
 import type { ClientConfig } from "../auth-api.js";
+import { FROM_LANDING } from "../landing-entry.js";
 import { Link, navigate } from "../router.js";
-import { ribbonLabel, sourceLabel } from "../source-link.js";
+import { httpsUrl, ribbonLabel, sourceLabel } from "../source-link.js";
 
 interface LandingProps {
   readonly config: ClientConfig;
 }
 
-/** History state of the Privacy link here, so its Back returns to this page, not to sign-in. */
-const FROM_LANDING = { from: "landing" } as const;
-
-/** Whether a history entry's state says the person opened it from the landing page. */
-export function cameFromLanding(state: unknown): boolean {
-  return typeof state === "object" && state !== null && "from" in state && state.from === "landing";
-}
-
 export function Landing({ config }: LandingProps) {
-  const { appName, minAge, games, sourceUrl } = config;
+  const { appName, minAge, games } = config;
+  const sourceUrl = httpsUrl(config.sourceUrl);
   return (
     <div className="shell landing">
       {sourceUrl !== undefined && (
@@ -40,7 +34,8 @@ export function Landing({ config }: LandingProps) {
         <p className="brand">{appName}</p>
       </header>
       <main className="stack landing-body">
-        <h1 tabIndex={-1}>Play games with friends, whenever you have a minute</h1>
+        <h1 tabIndex={-1}>{appName}</h1>
+        <p className="landing-tagline">Play games with friends, whenever you have a minute</p>
         <p>
           {appName} is a place for turn-based games with friends and family. Take your turn when it
           suits you. Nobody needs to be online at the same time.
@@ -63,12 +58,12 @@ export function Landing({ config }: LandingProps) {
           <li>Invite people by email, or share a link.</li>
           <li>Sign in with a code we email you. No password.</li>
           <li>Works on your phone, and you can add it to your home screen.</li>
-          <li>No ads and no tracking.</li>
+          <li>No ads. No third-party trackers.</li>
         </ul>
 
         <p className="landing-note">
-          {appName} is for people aged {String(minAge)} and over. Younger children can play with a
-          parent or carer.
+          {appName} is for people aged {String(minAge)} and over. Children can play on a
+          parent&apos;s or carer&apos;s account.
         </p>
         <p className="aside">
           <Link to="/privacy" state={FROM_LANDING}>

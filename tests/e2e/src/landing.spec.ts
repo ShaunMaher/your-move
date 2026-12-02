@@ -101,9 +101,65 @@ for (const colorScheme of ["light", "dark"] as const) {
   }
 }
 
-test("a signed-in person finds the source link in Settings and in a game's menu", async ({
-  page,
-}) => {
+/** Serves the real config with `patch` applied, so a page shows a case the e2e server isn't set to. */
+async function withConfig(page: Page, patch: (config: Record<string, unknown>) => void) {
+  await page.route("**/api/v1/config", async (route) => {
+    const response = await route.fetch();
+    const config = (await response.json()) as Record<string, unknown>;
+    patch(config);
+    await route.fulfill({ response, json: config });
+  });
+}
+
+test("the longest ribbon label, for Codeberg, fits inside the triangle", async ({ page }) => {
+  await withConfig(page, (config) => {
+    config["sourceUrl"] = "https://codeberg.org/example/repo";
+  });
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto("/");
+  const ribbon = page.getByRole("link", { name: /Fork me on Codeberg/u });
+  await expect(ribbon).toBeVisible();
+  // The usable chord of the band is about 7.7rem; the label, measured in its own font, is inside it.
+  const { width, chord } = await ribbon.locator("span").evaluate((span) => {
+    const context = document.createElement("canvas").getContext("2d");
+    if (context === null) throw new Error("no canvas");
+    const style = getComputedStyle(span);
+    context.font = style.font;
+    const rem = parseFloat(getComputedStyle(document.documentElement).fontSize);
+    return { width: context.measureText(span.textContent).width, chord: 7.7 * rem };
+  });
+  expect(width).toBeLessThanOrEqual(chord);
+  const heading = await box(page.getByRole("heading", { level: 1 }));
+  expect(overlaps(await box(ribbon), heading)).toBe(false);
+});
+
+test("with a long list of games, Sign in stays pinned while the text scrolls", async ({ page }) => {
+  await withConfig(page, (config) => {
+    config["games"] = Array.from({ length: 14 }, (_, n) => ({
+      type: `game${String(n)}`,
+      name: `Game number ${String(n)}`,
+      description: "A longer description that wraps onto a second line on a phone.",
+    }));
+  });
+  await page.setViewportSize({ width: 360, height: 640 });
+  await page.goto("/");
+  const signIn = page.getByRole("button", { name: "Sign in", exact: true });
+  await expect(signIn).toBeVisible();
+  const scrollable = await page.evaluate(
+    () => document.documentElement.scrollHeight > window.innerHeight,
+  );
+  expect(scrollable).toBe(true);
+  for (const position of [0, 400, 100000]) {
+    await page.evaluate((top) => {
+      window.scrollTo(0, top);
+    }, position);
+    const button = await box(signIn);
+    expect(button.y + button.height).toBeLessThanOrEqual(640);
+    expect(button.y).toBeGreaterThanOrEqual(320);
+  }
+});
+
+test("a signed-in person finds the source link in Settings", async ({ page }) => {
   await signUp(page, freshAddress(), "Kim");
   await page.goto("/settings");
   const link = page.getByRole("link", { name: "Source code on GitHub" });

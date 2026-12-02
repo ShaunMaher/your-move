@@ -73,7 +73,7 @@ describe("signed out", () => {
   it("shows the landing page at /, not the sign-in screen (07 §1, alpha A31)", async () => {
     window.history.replaceState(null, "", "/");
     render(<App api={fakeApi(signedOut).api} />);
-    await screen.findByRole("heading", { name: /Play games with friends/u });
+    await screen.findByRole("heading", { level: 1, name: "Family Games" });
     expect(window.location.pathname).toBe("/");
     expect(peekReturnPath()).toBeNull();
     click("Sign in");
@@ -85,18 +85,18 @@ describe("signed out", () => {
     window.history.replaceState(null, "", "/");
     const { api, calls } = fakeApi(signedOut);
     render(<App api={api} />);
-    await screen.findByRole("heading", { name: /Play games with friends/u });
+    await screen.findByRole("heading", { level: 1, name: "Family Games" });
     expect(calls.map((call) => call.path).sort()).toEqual(["/api/v1/config", "/api/v1/me"]);
   });
 
   it("goes from the landing page's Privacy link and back", async () => {
     window.history.replaceState(null, "", "/");
     render(<App api={fakeApi(signedOut).api} />);
-    await screen.findByRole("heading", { name: /Play games with friends/u });
+    await screen.findByRole("heading", { level: 1, name: "Family Games" });
     fireEvent.click(screen.getByRole("link", { name: "Privacy" }));
     await screen.findByRole("heading", { name: "Privacy" });
     fireEvent.click(screen.getByRole("link", { name: "Back" }));
-    await screen.findByRole("heading", { name: /Play games with friends/u });
+    await screen.findByRole("heading", { level: 1, name: "Family Games" });
   });
 
   it("signs in from the landing page and lands on the game list", async () => {
@@ -107,7 +107,7 @@ describe("signed out", () => {
       "POST /api/v1/auth/otp/verify": json({ user: ME, needsOnboarding: false }),
     });
     render(<App api={api} />);
-    await screen.findByRole("heading", { name: /Play games with friends/u });
+    await screen.findByRole("heading", { level: 1, name: "Family Games" });
     click("Sign in");
     await screen.findByLabelText("Email address");
     typeInto("Email address", "sam@example.org");
@@ -116,7 +116,9 @@ describe("signed out", () => {
     typeInto("Sign-in code", "1234 5678");
     click("Sign in");
     await screen.findByRole("heading", { name: "Hi, Sam" });
-    expect(window.location.pathname).toBe("/");
+    await waitFor(() => {
+      expect(window.location.pathname).toBe("/");
+    });
   });
 
   it("lands on /signin whatever was asked for", async () => {

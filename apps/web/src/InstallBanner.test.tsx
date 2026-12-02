@@ -265,7 +265,7 @@ describe("the install guide in the app", () => {
   });
 
   it.each([
-    ["/", /Play games with friends/u],
+    ["/", "Family Games"],
     ["/signin", "Sign in"],
   ])("does not put the banner on the signed-out screen at %s", async (path, heading) => {
     window.history.replaceState(null, "", path);

@@ -174,6 +174,10 @@ describe("parseConfig: valid configurations", () => {
     "example.org/you/repo",
     "https://user:pass@example.org/repo",
     "data:text/html,x",
+    "https://example.org/you/repo?token=x",
+    "https://example.org/you/repo#readme",
+    "https://example.org/you/repo?",
+    `https://example.org/${"a".repeat(2048)}`,
   ])("refuses SOURCE_URL %s", (value) => {
     expect(() => parseConfig({ ...PROD_ENV, SOURCE_URL: value }, NODE)).toThrow(
       /SOURCE_URL: must be an absolute https URL/u,

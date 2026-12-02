@@ -30,3 +30,13 @@ export function ribbonLabel(url: string): string {
   const host = sourceHostName(url);
   return host === null ? "Fork me" : `Fork me on ${host}`;
 }
+
+/** The URL when it is an https one, else `undefined`: the client's own check before it is a link. */
+export function httpsUrl(url: string | undefined): string | undefined {
+  if (url === undefined) return undefined;
+  try {
+    return new URL(url).protocol === "https:" ? url : undefined;
+  } catch {
+    return undefined;
+  }
+}

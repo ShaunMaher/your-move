@@ -5,6 +5,7 @@ import { type ClientConfig, type Me, loadConfig, loadSession } from "./auth-api.
 import { applyAppName } from "./document-meta.js";
 import { FEEDBACK_PATH } from "./feedback-entry.js";
 import { InstallBanner } from "./InstallBanner.js";
+import { cameFromLanding } from "./landing-entry.js";
 import { dropPushSubscription, resyncPush } from "./push.js";
 import {
   clearReturnPath,
@@ -18,7 +19,7 @@ import { Game } from "./screens/Game.js";
 import { Home } from "./screens/Home.js";
 import { Install } from "./screens/Install.js";
 import { Join } from "./screens/Join.js";
-import { cameFromLanding, Landing } from "./screens/Landing.js";
+import { Landing } from "./screens/Landing.js";
 import { NewGame } from "./screens/NewGame.js";
 import { Privacy } from "./screens/Privacy.js";
 import { Settings } from "./screens/Settings.js";
@@ -33,6 +34,7 @@ import {
   onBecameVisible,
   watchSession,
 } from "./session-sync.js";
+import { httpsUrl } from "./source-link.js";
 import { applyTheme } from "./theme.js";
 import { UpdateToast } from "./UpdateToast.js";
 
@@ -338,7 +340,7 @@ export function App({ api }: AppProps) {
         appName={boot.config.appName}
         pushKey={pushKey}
         id={gameId}
-        sourceUrl={boot.config.sourceUrl}
+        sourceUrl={httpsUrl(boot.config.sourceUrl)}
         onSessionLost={sessionLost}
       />
     );
@@ -359,7 +361,7 @@ export function App({ api }: AppProps) {
         onMeChanged={updateMe}
         onSessionLost={sessionLost}
         onSignedOut={signedOut}
-        sourceUrl={boot.config.sourceUrl}
+        sourceUrl={httpsUrl(boot.config.sourceUrl)}
       />
     );
   } else screen = <NotFound appName={boot.config.appName} />;

@@ -656,8 +656,14 @@ summary {
  * scrolling.
  */
 .landing {
+  position: relative;
   display: flex;
   flex-direction: column;
+}
+
+.landing-tagline {
+  font-size: 1.15rem;
+  font-weight: 600;
 }
 
 .landing-body {
@@ -691,12 +697,8 @@ summary {
  * text. The landing bar is tall enough that the heading starts below it, so it covers nothing.
  */
 .landing .bar {
-  min-height: 6.25rem;
+  min-height: 6.5rem;
   align-items: flex-start;
-}
-
-.landing {
-  position: relative;
 }
 
 .ribbon {
@@ -719,7 +721,7 @@ summary {
   padding: 0.15rem 0;
   box-sizing: border-box;
   text-align: center;
-  font-size: 0.68rem;
+  font-size: 0.65rem;
   font-weight: 700;
   line-height: 1.2;
   white-space: nowrap;
