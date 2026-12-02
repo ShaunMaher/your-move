@@ -422,6 +422,19 @@ describe("onboarding", () => {
     expect(calls.some((call) => call.path === "/api/v1/auth/logout")).toBe(true);
   });
 
+  it('"I\'m under 13" asks for a child profile where the instance offers them (06 §9.1)', async () => {
+    await toWelcome(json(ME), {
+      "GET /api/v1/config": json({ ...CONFIG, childProfiles: { adultAge: 18 } }),
+      "POST /api/v1/me/under-age": new Response(null, { status: 204 }),
+    });
+    click("I'm under 13");
+    expect(await screen.findByRole("heading", { name: "You're signed out" })).toBeDefined();
+    expect(
+      screen.getByText("Ask a parent or carer to set up a child profile for you on their account."),
+    ).toBeDefined();
+    expect(screen.queryByText(/sign in and play with you/u)).toBeNull();
+  });
+
   it('"I\'m under 13" ends the session with the parent or carer message, then sign-in', async () => {
     const calls = await toWelcome(json(ME), {
       "POST /api/v1/me/under-age": new Response(null, { status: 204 }),

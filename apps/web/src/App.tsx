@@ -291,7 +291,11 @@ export function App({ api }: AppProps) {
   } else if (me === null) {
     screen =
       boot.underAge === true ? (
-        <UnderAgeNotice appName={boot.config.appName} onDone={dismissUnderAge} />
+        <UnderAgeNotice
+          appName={boot.config.appName}
+          childProfiles={boot.config.childProfiles !== undefined}
+          onDone={dismissUnderAge}
+        />
       ) : place === "/" ? (
         <Landing config={boot.config} />
       ) : (
