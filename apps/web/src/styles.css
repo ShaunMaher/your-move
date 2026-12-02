@@ -691,7 +691,7 @@ summary {
  * text. The landing bar is tall enough that the heading starts below it, so it covers nothing.
  */
 .landing .bar {
-  min-height: 5.5rem;
+  min-height: 6.25rem;
   align-items: flex-start;
 }
 
@@ -704,8 +704,8 @@ summary {
   top: 0;
   right: 0;
   z-index: 1;
-  width: 6.5rem;
-  height: 6.5rem;
+  width: 7.5rem;
+  height: 7.5rem;
   overflow: hidden;
   clip-path: polygon(0 0, 100% 0, 100% 100%);
   text-decoration: none;
@@ -713,8 +713,8 @@ summary {
 
 .ribbon span {
   position: absolute;
-  top: 1.6rem;
-  right: -2.55rem;
+  top: 2.55rem;
+  right: -1.4rem;
   width: 9rem;
   padding: 0.15rem 0;
   box-sizing: border-box;
