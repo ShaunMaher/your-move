@@ -405,4 +405,12 @@ export const RESERVED_ERROR_CODES: readonly string[] = Object.freeze([
   "RATE_LIMITED",
   "INTERNAL",
   "UPLOADS_FULL",
+  // Child profiles (alpha A30, 06 §9).
+  "CHILD_NOT_ALLOWED",
+  "CHILD_RESTRICTED",
+  "ADULT_CONFIRMATION_REQUIRED",
+  "CONSENT_REQUIRED",
+  "STEP_UP_REQUIRED",
+  "TOO_MANY_CHILDREN",
+  "TOO_MANY_HOUSEHOLD_REQUESTS",
 ]);
