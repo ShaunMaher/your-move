@@ -184,7 +184,7 @@ written for a pair that includes a child profile (06 §9.7 rule 6). Read by
 ### `household_links` (06 §9.6)
 | Column | Type | Notes |
 |---|---|---|
-| user_a, user_b | TEXT FK → users ON DELETE CASCADE | PK(user_a, user_b) with `user_a < user_b`, so one row per pair; both onboarded, adult-confirmed humans when written |
+| user_a, user_b | TEXT FK → users ON DELETE CASCADE | PK(user_a, user_b) with `user_a < user_b` (a `CHECK`), so one row per pair; both onboarded, adult-confirmed humans when written |
 | created_at | INTEGER NOT NULL | when the request was approved |
 
 Written only by approving a household request; deleted by either adult, by a block between them

@@ -734,9 +734,10 @@ a younger sibling's child profile. A later item (10 §Later), not designed here.
   join link, its accept and Start still re-check allowed(), a finish still writes no past opponent
   for a child, and no push goes to a child's subscriptions.
 - **Turned off after child profiles exist**, the profiles, links and games stay in the database
-  untouched. A child profile's session counts as no session (`401`), so a child's seat takes no
-  action and its games wait at its turn as for a suspended player (turn timeouts, once built,
-  apply, 02 §4); the other players can leave or resign as always. A managing adult
+  untouched. A child profile's session counts as no session (`401`; the session row and its cookie
+  are kept, not cleared, so the device is still paired when the setting is back), so a child's
+  seat takes no action and its games wait at its turn as for a suspended player (turn timeouts,
+  once built, apply, 02 §4); the other players can leave or resign as always. A managing adult
   (`GET /api/v1/me` then says `managesChildren: true`) keeps a reduced Settings › Household
   (07 §1) and its routes, which answer as with the setting on: the list of their children
   (`GET /api/v1/household/children`), a child's games and taking the child out of one
