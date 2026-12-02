@@ -5,7 +5,9 @@ with generated SQL migrations in `packages/server/migrations/` (`pnpm --filter @
 db:generate <name>`, reviewed and committed), applied by `wrangler d1 migrations apply` on
 Cloudflare and by the Node runtime on startup; §Migrations below has the rules. Every table below
 is created by the first migration, before the milestones that use it, except `feedback`, which
-migration `0003_feedback` adds (alpha A28).
+migration `0003_feedback` adds (alpha A28), and the child-profile columns and tables
+(`users.adult_attested_*` and `child_consent_*`, `pairing_codes`, `household_links`,
+`household_requests`), which one additive migration adds in alpha A31 (06 §9).
 
 Conventions:
 
@@ -32,14 +34,18 @@ Conventions:
 | Column | Type | Notes |
 |---|---|---|
 | id | TEXT PK | |
-| kind | TEXT NOT NULL DEFAULT 'human' | `human` · `agent` (an AI account, 02 §9.2) |
-| owner_user_id | TEXT NULL FK → users ON DELETE CASCADE | set exactly when `kind = 'agent'`: the human who owns it (≤ 3 per owner) |
-| email | TEXT UNIQUE NULL | normalised; NOT NULL exactly when `kind = 'human'` (agents have no email and can't sign in) |
+| kind | TEXT NOT NULL DEFAULT 'human' | `human` · `agent` (an AI account, 02 §9.2) · `child` (a child profile, 06 §9) |
+| owner_user_id | TEXT NULL FK → users ON DELETE CASCADE | set exactly when `kind` is `agent` or `child`: the human who owns it (≤ 3 agents per owner) or manages it (the managing adult, ≤ `LIMIT_CHILDREN_PER_ADULT` live child profiles, 06 §9.3) |
+| email | TEXT UNIQUE NULL | normalised; NOT NULL exactly when `kind = 'human'` (agents and child profiles have no email; agents can't sign in, child profiles sign in only with a pairing code, 06 §9.4) |
 | email_id | TEXT UNIQUE NULL | the address's `emailId` (09 §1.1), set exactly while `settings.emailNudges` is true — written when the user turns email nudges on, cleared when they are turned off (in Settings or by an unsubscribe) — so a `nudges` unsubscribe token, which carries only the `emailId` (05 §Email links), can find the account |
 | display_name | TEXT NULL | NULL until onboarding completed (06 §5). The display-name rules (06 §5.1) are checked when a name is set; a later change to them (e.g. alpha A17's digit count) never rewrites or refuses a stored name. Wherever a name is shown (UI, push, email) and it is NULL, the fallback label "New player" is used |
-| settings | TEXT NOT NULL DEFAULT '{}' | JSON: `{ emailNudges: boolean (default false, 03 §7), whoCanAddMe: "pastOpponents" \| "nobody" (default "pastOpponents", 06 §6.2), theme: "system" \| "light" \| "dark" (default "system", 07 §5), lastGameType?: string, lastOptions?: { [gameType]: unknown }, ... }` |
+| settings | TEXT NOT NULL DEFAULT '{}' | JSON: `{ emailNudges: boolean (default false, 03 §7), whoCanAddMe: "pastOpponents" \| "nobody" (default "pastOpponents", 06 §6.2), theme: "system" \| "light" \| "dark" (default "system", 07 §5), lastGameType?: string, lastOptions?: { [gameType]: unknown }, ... }`. A child profile's also has `contacts: "household" \| "linked"` (default `"household"`) and `notifications: boolean` (default `false`), written only by its managing adult (06 §9.3); its `whoCanAddMe` is always `"nobody"` and `emailNudges` always `false` |
 | age_attested_at | INTEGER NULL | when the user confirmed they meet `MIN_AGE` (06 §5); NULL until the user confirms (which may come before or after the display name, so before onboarding completes) |
 | age_attested_min_age | INTEGER NULL | the `MIN_AGE` value in force when they confirmed. If the operator raises `MIN_AGE` above it, the user is **re-prompted** (06 §5): `onboarded_at` is never cleared, the sweep never deletes them, but they get `403 ONBOARDING_REQUIRED` on the gated endpoints until they confirm again |
+| adult_attested_at | INTEGER NULL | when a human confirmed they are at least `ADULT_AGE` (06 §9.2); NULL until then. Only with `CHILD_PROFILES` on |
+| adult_attested_age | INTEGER NULL | the `ADULT_AGE` in force when they confirmed; below the current value, they confirm again before a household action that widens who can reach a child, and their children are paused meanwhile (06 §9.5) |
+| child_consent_at | INTEGER NULL | child profiles only: when the managing adult gave the consent of 06 §9.2 |
+| child_consent_version | TEXT NULL | child profiles only: the server's `CHILD_CONSENT_VERSION` at that time |
 | onboarded_at | INTEGER NULL | set when display name and age confirmation are both done (06 §5). Until then the account is treated as unknown for invitations and is deleted by the sweep after 7 days |
 | deletion_requested_at | INTEGER NULL | set when account deletion starts; the sweep resumes unfinished deletions (§Account deletion) |
 | suspended_at | INTEGER NULL | set by an admin (05 §Admin API). A suspended user can't sign in or use tokens; their sessions and tokens are revoked at suspension. Their games are not touched: seats to act simply time out (02 §4). An agent is suspended with its owner |
@@ -50,7 +56,7 @@ Conventions:
 |---|---|---|
 | id | TEXT PK | |
 | email | TEXT NOT NULL | normalised; indexed |
-| purpose | TEXT NOT NULL | `signin` · `delete_account` · `token_create` · `token_admin` (06 §7) — a code only verifies for its purpose, and each purpose has its own email template |
+| purpose | TEXT NOT NULL | `signin` · `delete_account` · `token_create` · `token_admin` · `child_create` · `household` · `child_pair` (06 §7, §9.2) — a code only verifies for its purpose, and each purpose has its own email template |
 | code_hash | TEXT NOT NULL | HMAC-SHA256(K_otp, challengeId ‖ code), see 06 §3 |
 | attempts | INTEGER NOT NULL DEFAULT 0 | |
 | created_at, expires_at | INTEGER | expiry = created + 10 min |
@@ -65,7 +71,7 @@ At most 3 *live* challenges per (email, purpose); issuing a 4th burns the oldest
 | id | TEXT PK | |
 | user_id | TEXT FK → users ON DELETE CASCADE | indexed |
 | token_hash | TEXT UNIQUE NOT NULL | SHA-256 of the 256-bit random token; raw token only in the cookie |
-| created_at, last_seen_at, expires_at | INTEGER | sliding expiry, see 06 §4 |
+| created_at, last_seen_at, expires_at | INTEGER | sliding expiry, see 06 §4; a child profile's session has its own, shorter lifetime and at most 3 live per child (06 §9.4) |
 | user_agent | TEXT NULL | truncated to 200 chars, for "your devices" list |
 
 ### `games` (game-agnostic — module state lives in `state`)
@@ -161,8 +167,41 @@ every pair of seated users who **both** have `acted_once = 1`, except players wh
 link: they're never paired automatically. The creator may confirm one afterwards ("Add <name> to
 your players?", `POST /api/v1/games/:id/add-player`, 05), which writes only creator ↔ that player, and
 only if both acted (06 §6.9). **Never written for a pair with a block in either direction** (checked
-in the same transition), and deleted in both directions when either user blocks the other. Read by
+in the same transition), and deleted in both directions when either user blocks the other. Never
+written for a pair that includes a child profile (06 §9.7 rule 6). Read by
 `whoCanAddMe` checks and `/api/v1/players/recent`.
+
+### `pairing_codes` (06 §9.4)
+| Column | Type | Notes |
+|---|---|---|
+| child_id | TEXT PK FK → users ON DELETE CASCADE | one live code per child profile; a new code replaces the row |
+| code_hash | TEXT UNIQUE NOT NULL | `HMAC-SHA256(K_pair, code)` (`pair/v1`, 09 §1.1); the code itself is shown once to the adult and never stored |
+| created_by | TEXT NOT NULL FK → users ON DELETE CASCADE | the managing adult |
+| created_at, expires_at | INTEGER NOT NULL | expiry = created + 10 min; redeeming deletes the row with one statement guarded on `expires_at`; swept when expired |
+
+### `household_links` (06 §9.6)
+| Column | Type | Notes |
+|---|---|---|
+| user_a, user_b | TEXT FK → users ON DELETE CASCADE | PK(user_a, user_b) with `user_a < user_b`, so one row per pair; both onboarded, adult-confirmed humans when written |
+| created_at | INTEGER NOT NULL | when the request was approved |
+
+Written only by approving a household request; deleted by either adult, by a block between them
+(in the block's batch) and with either account.
+
+### `household_requests` (06 §9.6)
+| Column | Type | Notes |
+|---|---|---|
+| id | TEXT PK | |
+| requester_id | TEXT NOT NULL FK → users ON DELETE CASCADE | an adult-confirmed human |
+| target_user_id | TEXT NULL FK → users ON DELETE CASCADE | set when the request was sent to an onboarded human (picked or typed), or when a typed address is claimed at onboarding; NULL until then |
+| target_email_hash | TEXT NULL | the typed address's `emailId` (09 §1.1); NULL for a picked past opponent |
+| invite_email | TEXT NULL | the typed address, normalised, shown only to the requester while the request lives; the row is deleted when it ends |
+| delivery | TEXT NOT NULL DEFAULT 'normal' | `normal` · `inert` (a block in either direction, or over the target's inbound cap: never shown, never approved). The requester sees both alike |
+| created_at, expires_at | INTEGER NOT NULL | expiry = created + 14 days; deleted on approval, decline, withdrawal, expiry (sweep) and with either account |
+
+A decline deletes the row but the requester's list keeps showing "Waiting" until `expires_at`
+(the client is sent `expiresAt` with each request), so a decline is silent (06 §9.6). Unique
+(requester_id, target_email_hash) and (requester_id, target_user_id) among live rows.
 
 ### `join_links`
 | Column | Type | Notes |
@@ -309,7 +348,7 @@ NULL but keeps `actor_key`, so an admin deleting their own account can't erase t
 an admin's self-deletion is itself audited (`user.delete_self`).
 
 ### `auth_events` (security audit, retained 90 days)
-| id | user_id NULL (FK → users ON DELETE SET NULL) | type (`otp_requested`, `otp_failed`, `signed_in`, `signed_out_all`, `display_name_changed`, `under_age_exit`, `account_deleted`, `token_created`, `token_revoked`, `token_rejected`, `agent_created`, `agent_deleted`) | ip_hash | created_at |
+| id | user_id NULL (FK → users ON DELETE SET NULL) | type (`otp_requested`, `otp_failed`, `signed_in`, `signed_out_all`, `display_name_changed`, `under_age_exit`, `account_deleted`, `token_created`, `token_revoked`, `token_rejected`, `agent_created`, `agent_deleted`, and for child profiles `child_created`, `child_deleted`, `child_paired`, `child_device_signed_out`, `household_link_changed`, 06 §9.11) | ip_hash | created_at |
 
 ## Schema details beyond the tables above (M2a)
 
@@ -331,7 +370,8 @@ The schema (`schema.ts`) also makes these choices, which the tables above leave 
 - **Extra indexes** for sweeps, cascades and lookups: `users(owner_user_id)`,
   `otp_challenges(email, purpose)`, `games(status, game_type)`, `games(created_by)`,
   `past_opponents(user_id, last_finished_at)` and `(other_id)`, `invites` (`game_id`, `inviter_id`,
-  `email_hash`), `blocks(blocked_id)`, `feedback` (`user_id`, `created_at`),
+  `email_hash`), `household_links(user_b)`, `household_requests` (`target_user_id`,
+  `target_email_hash`, `expires_at`), `pairing_codes(expires_at)`, `blocks(blocked_id)`, `feedback` (`user_id`, `created_at`),
   `push_subscriptions` (`user_id`, `session_id`),
   `rate_limits(window_start)`, `api_tokens(created_by)`, `admin_audit` (`created_at`,
   `actor_user_id`), `auth_events` (`user_id`, `created_at`).
@@ -471,6 +511,14 @@ Framework-level (module-specific invariants live in each game doc):
    agent's deletion left a lobby, §Account deletion). Its onboarding state is its owner's: an
    agent's `age_attested_min_age` stays NULL and `needsOnboarding` / re-prompt are computed from
    the owner (06 §8).
+8. **Child profiles** (06 §9): a `kind = 'child'` user has `owner_user_id` set to a `human`, and
+   `email`, `email_id`, `age_attested_*` and `adult_attested_*` NULL; has no OTP challenges, API
+   tokens, AI accounts, feedback, uploaded dictionaries, `past_opponents` rows, household links or
+   requests, never owns a child profile, never holds a `game_players` row with `invite_email` set
+   or `joined_via` `added`, `join_link` or `email_invite`, and is never in a game that has a typed
+   address, a join link, an AI seat or `ai_assistance = allowed`. Every pair of a child and another
+   human seated together was allowed (06 §9.6) when the later of them was seated, accepted or
+   started.
 
 ## Account deletion
 
@@ -479,7 +527,8 @@ game handled by its own `write_token` transition (with the usual retries, 02 §4
 deleted first, so the account is unusable from the moment deletion starts.
 
 1. Delete sessions and API tokens (cascades push subscriptions; live sockets closed, 06 §4).
-   The user's AI accounts are deleted first by this same sequence (02 §9.2).
+   The user's AI accounts and child profiles are deleted first by this same sequence (02 §9.2,
+   06 §9.11); a child profile is deleted the same way on its own, with no step-up code.
 2. For each of the user's games:
    - `active` where they're `playing`: a real resign transition (module `onResign`; others notified),
      or the decline rule if they haven't acted yet (02 §4);
@@ -490,8 +539,8 @@ deleted first, so the account is unusable from the moment deletion starts.
      user, with the same `404` as every other refusal (alpha A18);
    - other `lobby` games: a real `leave` (or decline, if `invited`) transition, so no orphaned
      `joined` seat can auto-start a game.
-3. Delete OTP challenges for the email, blocks and `past_opponents` rows in both directions, and the
-   user's `feedback` rows (alpha A28; the foreign key also cascades when the users row goes). Mark the
+3. Delete OTP challenges for the email, blocks and `past_opponents` rows in both directions, the
+   user's household links and requests (either side) and pairing codes, and the user's `feedback` rows (alpha A28; the foreign key also cascades when the users row goes). Mark the
    user's uploaded dictionaries deleted (`deleted_at`); the sweep purges their blobs once
    unreferenced.
 4. `auth_events`: write the `account_deleted` event now, while the user row still exists (an

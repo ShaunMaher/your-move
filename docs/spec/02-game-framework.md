@@ -359,6 +359,12 @@ and in the lobby, and the AI setting also in the game menu's details.
   held by an `invited` or `joined` row. A user who already holds an invitation in the game and joins
   through the link is treated as accepting it.
 
+**Games with a child profile** (06 §9.7), where the operator turns child profiles on: a child is
+seated only by being picked by `userId` (always as an invitation) or as the creator, and only with
+people its managing adult allowed (06 §9.6); such a game has no typed address, join link, AI seat
+or AI assistance, and a pair that stops being allowed is handled at accept and Start exactly as a
+block.
+
 A row that has never been `joined` (`joined_at` NULL) never shows a display name or user id to
 anyone but the creator, and to the creator only for a past opponent they picked by `userId`, whose
 name they already know (05 §Common types). While such a row is `invited`, the creator sees the

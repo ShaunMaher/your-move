@@ -294,6 +294,8 @@ filesystems are unsupported for the database anyway).
   supports this only for home-screen web apps (16.4+) and only after a user gesture grants
   permission — the UI asks after the first game is created or the first invitation is accepted
   (Q28), not at sign-in.
+- A child profile (06 §9.10) gets pushes only while its managing adult allows them, never the
+  auto-join push, and never an email.
 - Push text is built only from public `describe` text (02 §5) and display names, never from state
   (e.g. "Alex played QUIZ for 64. Your turn."). The auto-join push is "<creator> added you to a
   game"; the invitation push names nobody (06 §6.2).
@@ -416,7 +418,8 @@ other steps still run. Every step is idempotent and uses the same transition mec
 except notification throttles such as `last_nudged_at` (§7) and invite claims, which are guarded
 row updates that check the game's version without bumping it (02 §4, §5.2):
 
-- Expire OTPs, sessions, invites, join links and rate-limit buckets.
+- Expire OTPs, sessions, invites, join links and rate-limit buckets, and (child profiles, 06 §9.11)
+  pairing codes and household requests.
 - Delete accounts that haven't completed onboarding 7 days after creation — only rows with
   `onboarded_at IS NULL`, never users re-prompted after a `MIN_AGE` rise (06 §5).
 - Claim any `invited`, non-`inert` email seat in a `lobby` game whose `invite_email` matches an
