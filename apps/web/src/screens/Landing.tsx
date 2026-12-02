@@ -31,10 +31,13 @@ export function Landing({ config }: LandingProps) {
         </a>
       )}
       <header className="bar">
-        <p className="brand">{appName}</p>
+        {/* The name once, as the page's heading (review A31-P-1), where the other screens' bars
+            show it. */}
+        <h1 className="brand" tabIndex={-1}>
+          {appName}
+        </h1>
       </header>
       <main className="stack landing-body">
-        <h1 tabIndex={-1}>{appName}</h1>
         <p className="landing-tagline">Play games with friends, whenever you have a minute</p>
         <p>
           {appName} is a place for turn-based games with friends and family. Take your turn when it

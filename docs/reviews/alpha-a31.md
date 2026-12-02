@@ -6,7 +6,7 @@ It had one round of the picky review (A31-P) and of the security review (A31-S, 
 
 | ID | Outcome | Where |
 |---|---|---|
-| A31-P-1 | Fixed. The `h1` is the configured name; the tagline sits below it as a paragraph; tests assert the configured name. | `apps/web/src/screens/Landing.tsx`, 07 §1 |
+| A31-P-1 | Fixed. The `h1` is the configured name; the tagline sits below it as a paragraph; tests assert the configured name. The name is shown once: the `h1` sits in the top bar (owner sign-off). | `apps/web/src/screens/Landing.tsx`, 07 §1 |
 | A31-P-2 | Rebutted as a spec departure, wording matched to the privacy page: "is for people aged N and over. Children can play on a parent's or carer's account." | `apps/web/src/screens/Landing.tsx`, 07 §1 |
 | A31-P-3 | Fixed. "No ads. No third-party trackers." | `apps/web/src/screens/Landing.tsx`, 07 §1 |
 | A31-P-4 | Fixed. A server test with three installed games, one not enabled: only the enabled two, in installation order, with name and description. | `packages/server/src/app.test.ts` |
