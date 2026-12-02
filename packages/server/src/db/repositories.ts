@@ -45,7 +45,15 @@ type EmailNudgesChange =
 
 /** The `users` columns the account endpoints change. `updated_at` is always set. */
 export type UserUpdate = Partial<
-  Pick<UserRecord, "displayName" | "onboardedAt" | "ageAttestedAt" | "ageAttestedMinAge">
+  Pick<
+    UserRecord,
+    | "displayName"
+    | "onboardedAt"
+    | "ageAttestedAt"
+    | "ageAttestedMinAge"
+    | "adultAttestedAt"
+    | "adultAttestedAge"
+  >
 > &
   Pick<UserRecord, "updatedAt">;
 
@@ -203,6 +211,11 @@ export interface UserRepo {
    * acted), which lifts the new-account invite-email rate (06 §6.6).
    */
   hasPastOpponent(userId: string): Promise<boolean>;
+  /**
+   * Whether the user manages a child profile (06 §9.3: a `kind = 'child'` row whose
+   * `owner_user_id` is theirs), whatever `CHILD_PROFILES` says (06 §9.1).
+   */
+  managesChildren(userId: string): Promise<boolean>;
   /**
    * Deletes an account (04 §Account deletion steps 1, 3, 4 and 5): its sessions and API tokens,
    * its OTP challenges, blocks and past-opponent rows, the join links of the lobbies it created

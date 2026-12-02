@@ -9,6 +9,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { address, authRepositoryContract } from "./auth-contract.js";
+import { childRepositoryContract } from "./child-contract.js";
 import { feedbackRepositoryContract } from "./feedback-contract.js";
 import { inviteRepositoryContract } from "./invite-contract.js";
 import { joinLinkRepositoryContract } from "./join-link-contract.js";
@@ -129,6 +130,7 @@ export function repositoryContract(name: string, connect: () => Promise<Contract
     inviteRepositoryContract(() => target);
     joinLinkRepositoryContract(() => target);
     feedbackRepositoryContract(() => target);
+    childRepositoryContract(() => target);
 
     describe("users", () => {
       it("creates and finds a user by id and by email", async () => {

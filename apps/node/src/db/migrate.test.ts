@@ -28,9 +28,13 @@ const TABLES = [
   "game_players",
   "game_resources",
   "games",
+  "household_link_children",
+  "household_links",
+  "household_requests",
   "invites",
   "join_links",
   "otp_challenges",
+  "pairing_codes",
   "past_opponents",
   "push_subscriptions",
   "rate_limits",
@@ -95,6 +99,23 @@ function withExtraMigration(
     writeFileSync(join(folder, `${tag}.sql`), extra.sql);
   }
   writeFileSync(journalPath, JSON.stringify(journal));
+  return folder;
+}
+
+/** A copy of the migrations folder that ends with `tag`, as an earlier build shipped it. */
+function migrationsUpTo(tag: string): string {
+  copies += 1;
+  const folder = join(dir, `migrations-${String(copies)}`);
+  cpSync(MIGRATIONS, folder, { recursive: true });
+  const journalPath = join(folder, "meta", "_journal.json");
+  const journal = JSON.parse(readFileSync(journalPath, "utf8")) as { entries: { tag: string }[] };
+  const end = journal.entries.findIndex((entry) => entry.tag === tag);
+  if (end < 0) throw new Error(`no migration ${tag}`);
+  for (const later of journal.entries.slice(end + 1)) rmSync(join(folder, `${later.tag}.sql`));
+  writeFileSync(
+    journalPath,
+    JSON.stringify({ ...journal, entries: journal.entries.slice(0, end + 1) }),
+  );
   return folder;
 }
 
@@ -204,6 +225,41 @@ describe("migrate", () => {
     sqlite.close();
   });
 
+  it("adds child profiles to a database in use and changes none of its rows (alpha A32)", () => {
+    const sqlite = openSqlite(join(dir, "app.sqlite"));
+    // The database as the build before 0004_child_profiles left it, in use.
+    expect(migrate(sqlite, migrationsUpTo("0003_feedback")).applied).toBe(KNOWN - 1);
+    seedFamily(sqlite);
+    const before = familyCounts(sqlite);
+    const rows = (table: string) => sqlite.prepare(`SELECT * FROM ${table} ORDER BY id`).all();
+    const [users, sessions] = [rows("users"), rows("sessions")];
+    expect(migrate(sqlite, MIGRATIONS)).toEqual({ applied: 1, known: KNOWN });
+    expect(familyCounts(sqlite)).toEqual(before);
+    // Every row keeps its values; the new columns are NULL.
+    expect(rows("users")).toEqual(
+      users.map((row) => ({
+        ...row,
+        adult_attested_at: null,
+        adult_attested_age: null,
+        child_consent_at: null,
+        child_consent_version: null,
+      })),
+    );
+    expect(rows("sessions")).toEqual(
+      sessions.map((row) => ({ ...row, household_step_up_until: null })),
+    );
+    for (const table of [
+      "pairing_codes",
+      "household_links",
+      "household_link_children",
+      "household_requests",
+    ]) {
+      expect(sqlite.prepare(`SELECT count(*) AS n FROM ${table}`).get(), table).toEqual({ n: 0 });
+    }
+    expect(sqlite.prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+    sqlite.close();
+  });
+
   it("keeps every child row when a migration rebuilds a parent table (M2a review P-1)", () => {
     const sqlite = openSqlite(join(dir, "app.sqlite"));
     migrate(sqlite, MIGRATIONS);
@@ -220,7 +276,7 @@ describe("migrate", () => {
     const sqlite = openSqlite(join(dir, "app.sqlite"));
     migrate(sqlite, MIGRATIONS);
     const folder = withExtraMigration(
-      "INSERT INTO `sessions` VALUES ('s2', 'nobody', 'h2', 0, 0, 0, NULL);",
+      "INSERT INTO `sessions` (`id`, `user_id`, `token_hash`, `created_at`, `last_seen_at`, `expires_at`) VALUES ('s2', 'nobody', 'h2', 0, 0, 0);",
       1000,
     );
     expect(() => migrate(sqlite, folder)).toThrow(/migrations would leave 1 row\(s\) breaking/u);
@@ -232,7 +288,9 @@ describe("migrate", () => {
   describe("a foreign key already broken before the migrations (P2-3)", () => {
     function breakForeignKey(sqlite: DatabaseSync): void {
       sqlite.exec("PRAGMA foreign_keys = OFF");
-      sqlite.exec("INSERT INTO `sessions` VALUES ('s2', 'nobody', 'h2', 0, 0, 0, NULL)");
+      sqlite.exec(
+        "INSERT INTO `sessions` (`id`, `user_id`, `token_hash`, `created_at`, `last_seen_at`, `expires_at`) VALUES ('s2', 'nobody', 'h2', 0, 0, 0)",
+      );
       sqlite.exec("PRAGMA foreign_keys = ON");
     }
 
@@ -358,7 +416,8 @@ describe("migrate", () => {
 function seedFamily(sqlite: DatabaseSync): void {
   sqlite.exec(`
     INSERT INTO users (id, email, created_at, updated_at) VALUES ('u1', 'a@example.org', 0, 0);
-    INSERT INTO sessions VALUES ('s1', 'u1', 'h1', 0, 0, 0, NULL);
+    INSERT INTO sessions (id, user_id, token_hash, created_at, last_seen_at, expires_at)
+      VALUES ('s1', 'u1', 'h1', 0, 0, 0);
     INSERT INTO games (id, game_type, game_version, options, status, created_by, seats,
       turn_timeout_days, seat_order, ai_assistance, last_action_at, created_at, updated_at)
       VALUES ('g1', 'words', 1, '{}', 'lobby', 'u1', 2, 3, 'join', 'off', 0, 0, 0);

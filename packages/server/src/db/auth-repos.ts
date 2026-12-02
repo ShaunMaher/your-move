@@ -406,6 +406,15 @@ export function userRepo(db: Database): UserRepo {
         .get();
       return row !== undefined;
     },
+    async managesChildren(userId) {
+      const row = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(and(eq(users.ownerUserId, userId), eq(users.kind, "child")))
+        .limit(1)
+        .get();
+      return row !== undefined;
+    },
     async deleteAccount(user, event) {
       const exists = sql`EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${user.id})`;
       await runBatch(db, [
