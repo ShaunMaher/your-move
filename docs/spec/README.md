@@ -47,11 +47,11 @@ Framework terms:
 | Instance config | `instance.config.ts`: the game packages an instance installs; composed at build time (02 §7.3). |
 | API token | A personal, scoped (`read`, `play`, `games:create`, `join`; or an exclusive, short-lived `admin`), expiring credential (`ym_pat_…`) for the public API (06 §8, 05 §Token scopes). |
 | Orphaned game | A `lobby`/`active` game whose game type or rules version is no longer installed; writes get `409 GAME_UNAVAILABLE` and the sweep cancels it (02 §7.3). |
-| Step-up code | A one-time code sent for one specific sensitive action (`delete_account`, `token_create`, `token_admin`), separate from sign-in (06 §7). |
+| Step-up code | A one-time code sent for one specific sensitive action (`delete_account`, `token_create`, `token_admin`, and for child profiles `child_create`, `household`, `child_pair`), separate from sign-in (06 §7); a household code also opens a 10-minute household step-up window on its session (06 §9.2). |
 | AI account | An account of kind `agent`, owned by a person, with no email, acting only through tokens and always labelled AI (02 §9.2). |
 | Child profile | An account of kind `child` with no email, created, named, signed in and deleted by its managing adult; only where the operator sets `CHILD_PROFILES` (06 §9). |
 | Managing adult | The adult account that owns a child profile; one per child (06 §9.3). |
-| Household / household link | An adult and the child profiles they manage; a link is two adults' mutual approval that lets their households play together (06 §9.6). |
+| Household / household link | An adult and the child profiles they manage; a link is two adults' mutual approval that lets their households play together, each adult choosing which of their own children may play through it (06 §9.6). |
 | Pairing code | A 10-minute, single-use code an adult makes to sign a child profile in on a device (06 §9.4). |
 | AI assistance | The per-game setting that decides whether people's own agents may make moves on human seats (02 §9.3). |
 | AI move | A move submitted with an API token (`via = token`), shown as AI or AI-assisted in history (02 §9.1). |

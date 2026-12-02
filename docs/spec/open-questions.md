@@ -43,7 +43,10 @@ unanswered by the time it's needed (milestone in brackets).
 Design decisions (Claude as owner; spec in 06 §9):
 
 - **The operator setting** `CHILD_PROFILES`, off by default (project-owner decision): with it off,
-  nothing changes, so the code can be merged before the legal decisions (06 §9.1).
+  nothing changes, so the code can be merged before the legal decisions (06 §9.1). It removes entry
+  points only: every rule of a game with a child holds whatever the setting, no push reaches a
+  child while it is off, and an adult who manages children keeps a reduced Household to see their
+  games, take them out and delete them (review A30-S-1, A30-P-7, A30-P-13).
 - **Q20c, scope.** Child profiles under one adult account only. "Household profiles" for adults
   (several adult profiles under one email) are **out**: anyone with the inbox could use every
   profile, and one email being one adult keeps §3's sign-in as it is; a later idea if asked for.
@@ -60,8 +63,26 @@ Design decisions (Claude as owner; spec in 06 §9):
   emailed; the child's devices are listed and revocable by the adult.
 - **Who a child meets.** Household links that both adults approve (with a step-up code), instead
   of the proposal's address and domain allow-lists: a typed address never reveals an account
-  (Q3), no domain can open a child to everyone, and the target always consents. Per child,
-  `household` (default) or `linked`.
+  (Q3), no domain can open a child to everyone, and the target always consents. **Per link, per
+  child**: each adult chooses which of their own children may play through each link (none at
+  first), so a second parent can be let in without opening the child to every other linked
+  household (review A30-P-14, A30-S-15).
+- **A child doesn't bridge adults.** In a game with a child, every adult the creator picks is the
+  creator's past opponent, linked with the creator's household, or a picked child's managing adult
+  (review A30-P-3): a linked adult can't use someone else's child to reach a third adult, while a
+  household may bring together adults it linked with.
+- **Step-up.** One verified household code opens a 10-minute window on its session, so setting up
+  a family takes two or three codes, not seven (review A30-P-4); the window is a T34 residual.
+- **The adult can see their child's hidden information** by pairing a device as the child: an
+  accepted residual (F-28; review A30-S-6), since a parent can always look at the child's screen.
+- **Game types.** Only game types whose manifest declares `freeText: false` can seat a child,
+  checked by `games:verify` where it can (review A30-S-7); display names are the one free text a
+  child reads.
+- **Notices.** The adult is emailed (naming no child) when a device is paired to a child and when a
+  child profile is deleted; sign out everywhere can include the children's devices (review
+  A30-S-9).
+- **Known limit**: an older sibling with an account of their own can't play with a younger
+  sibling's profile (06 §9; 10 §Later; review A30-P-27).
 - **What others see** of a child: its display name only (and Q20i below). **What the child sees**:
   the notice of 06 §9.8 and no nudges. **What the adult sees**: the child's current games (public
   summaries only), devices, blocks and links, and can take the child out of a game (06 §9.9).
@@ -84,11 +105,11 @@ Privacy Code, the UK Age Appropriate Design Code, COPPA and GDPR art. 8):
 | Q20a | The adult threshold and how adult age and parental status are assured | `ADULT_AGE` 18, self-declared; at each child's creation the adult confirms parental responsibility (or the permission of whoever has it) |
 | Q20b | Consent wording, and whether a confirming email to the adult ("email plus") is needed | One explicit screen, not pre-ticked, with the elements of 06 §9.2, its time and text version recorded; a changed wording asked again at the next household action; no confirming email unless advised (it would count under the OTP caps) |
 | Q20e | Whether `MIN_AGE`'s meaning changes | Unchanged: the minimum age for an account of one's own; child profiles are for younger children through their adult |
-| Q20f | The default of who a child may play with | `household` (the strictest) |
+| Q20f | The default of who a child may play with | Only their own household: no child on any link until the adult adds them, link by link (letting a child through a link stays an adult action with the step-up whatever is decided) |
 | Q20g | Which jurisdictions the defaults target, and the audience statement | Design to the strictest common standard; state "for friends and family; child profiles are for children whose parent or carer has an account with us"; no geofencing |
 | Q20h | Whether any age (or age band) of the child is collected | No |
 | Q20i | Whether other players may see that a player is a child | No marker anywhere (`kind: "human"` to others) |
-| Q20j | The child notice and the privacy page's children's section | The 06 §9.8 notice at pairing and persistently on the child's screens; a ~150-word "For kids and grown-ups" section plus the full policy, with the parent's rights (review, delete, refuse further collection) |
+| Q20j | The child notice and the privacy page's children's section | The 06 §9.8 notice at pairing and persistently on the child's screens; a ~150-word "For kids and grown-ups" section plus the full policy, with the parent's rights (to review what is kept, and to delete it, which is also how further collection is refused: there is no separate switch) |
 | Q20k | Whether an activity log about the child is kept for the adult | No log: the adult's view reads current data only |
 | Q20l | Retention of what is kept about a child | Everything goes with the profile, shared games keeping "Deleted player"; audit events 90 days like all `auth_events`; backups per the operator's stated retention; a profile unused for 12 months deleted after a warning to the adult 30 days before |
 | Q20m | Whether a download export of a child's data is needed | No: the adult's screens show it, and anything else goes through the operator contact |

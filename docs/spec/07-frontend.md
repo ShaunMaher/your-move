@@ -22,7 +22,7 @@ are no app-only endpoints.
 | `/` | Game list across all game types (each row: game icon, players, `summary`, last action): *Your turn* · *Invitations* (accept/decline/block) · *Waiting* (their turn, lobbies) · *Finished* (collapsed, with the end reason) · *Hidden invitations* (collapsed, no badge, fetched separately with `?invitations=hidden`, 06 §6.7); "New game" button; a "Send feedback" link at the bottom (alpha A28) |
 | `/new` | New game flow (§1.1) |
 | `/pair` | **Sign in with a pairing code** (child profiles, 06 §9.4; only with `CHILD_PROFILES` on): below |
-| `/settings/household` | **Household** (child profiles, 06 §9.9; only with `CHILD_PROFILES` on): below |
+| `/settings/household` | **Household** (child profiles, 06 §9.9; with `CHILD_PROFILES` on, and in its reduced form for an adult who manages child profiles while it is off, 06 §9.1): below |
 | `/g/:id` | Lobby (status `lobby`: seats and their states, turn timeout, seat order, word list and other resources; rows never joined show the creator the typed address (or the picked past opponent's name) only while invited, and otherwise only their state ("Invited", "Declined", "Removed"), which is all everyone else ever sees; for the creator: join-link share sheet (making a new link or turning it off while one works is confirmed first), Remove per seat, a status of how many of the seats have joined, Start/Cancel; for an invitation: Accept/Decline/Block; for others: Leave) or the game frame + module `Board`. The history drawer pages through `GET /api/v1/games/:id/history`. The finished screen shows ranks (or "Declined — no result") and, for the creator, "Add <name> to your players?" for each person in the envelope's `canAddPlayers` (02 §4, alpha A19), with **Add** (`POST /api/v1/games/:id/add-player`; on `204` the question gives way to "Added <name> to your players.", the same whether or not a block stopped the pair, since that `204` is silent, and the screen refetches) and **Not now** (hides the question on this screen only: it comes back on the next visit, or when Rematch is refused for want of the people listed). While anyone is still asked on this screen (neither added nor hidden by Not now) and the button reads "Rematch", a line under it says what a rematch needs ("To rematch, first add <names> to your players."); after Not now it says nothing of the kind. Rematch refused with `INVALID_INVITEES` while anyone listed is still to add then says "Add them to your players first, then press Rematch again." instead of the general text below, and asks again. For a player who isn't the creator, `INVALID_INVITEES` says "You can't start this rematch yet. Ask <creator> to start it, or to add you to their players." (the creator's name from `players`; "the game's creator" without one): they may have joined by link and not been added, and only the creator can add them (06 §6.11). Beside "Back to games", a finished game (status `finished` only) shows one rematch button from the envelope's `rematch` (05): "Rematch" while it is null (also once a rematch ended unplayed, which may be replaced), "Accept rematch" when you hold an invitation in it, "Go to rematch" when you've joined it, and none when you're in it no longer (alpha A15). Each calls `POST /api/v1/games/:id/rematch` (it is disabled while the call runs, reading "Starting rematch…", "Joining rematch…" or "Opening rematch…" respectively) and opens the game it answers; a refusal is shown under the buttons: the limits with the new-game flow's texts (§1.1), and the rest with texts of their own, since there is no form to go back to ("Someone from this game can't be added any more. Start a new game with the people you can play." for the creator; "This game's options aren't available to you. Start a new game instead."; `REMATCH_UNAVAILABLE`: "Too few players from this game are left to play it again."). After a `404` or `409` the screen refetches the finished game, so the button matches what the server now says |
 | `/join#<token>` | Join-link landing page: game type, options (the word list; a module options summary is future work), turn timeout, turn order, creator and joined players; an explicit "Join" button, or for someone already in the game "You're in this game" with Open (the lookup's `youAreIn`), and "Not now", which forgets the link. On load it reads the fragment and replaces the URL with plain `/join` (`history.replaceState`). Signed-out visitors sign in first (and someone signed in who hasn't finished onboarding onboards first); the path and fragment are kept in `sessionStorage` (same-origin `/join` only), restored afterwards, and cleared after a join or a `404` (06 §6.8): the fragment in an entry of its own, which only a well-formed `/join#<token>` fills, while the sign-in screens' return path is plain `/join`, so the token never returns to the address bar or the history; the entry also goes when the session ends in the tab. Never joins automatically. Shows the AI-assistance setting and, before Join, that the game waits for its creator to start it |
 | `/settings` | Display name, **who can add me to games** (06 §6.2), notifications toggle, email nudges, devices/sessions, sign out, sign out everywhere (with "also revoke all API tokens", checked by default), blocked players, delete account, send feedback (alpha A28), about/licence/source link |
@@ -120,39 +120,58 @@ service worker's build version (§4), asked of the worker controlling the page; 
 development build, or no worker in control yet) none is sent.
 
 **Child profiles** (06 §9; everything here exists only while `GET /api/v1/config` has
-`childProfiles`, and nothing of it otherwise). User-facing copy marked LEGAL in 06 §9 is a
-placeholder until the legal review (Q20) and is replaced in A37.
+`childProfiles`, and nothing of it otherwise, except the reduced Household below). User-facing
+copy marked LEGAL in 06 §9 is a placeholder until the legal review (Q20) and is replaced in A37.
 
 - **Sign-in screen**: under the email step, a link "Signing in a child? Use a pairing code" to
   `/pair`. `/pair` has one field, "Pairing code" (`autocomplete="off"`, `autocapitalize="characters"`,
-  `inputmode="text"`, at least 44 px tall, paste-friendly), and **Sign in**. If the device already
-  has a session it says first "This signs <name> out of this device." and asks to confirm. On
-  success it clears client state (06 §4), shows the child notice (06 §9.8) with **Start playing**,
-  then the game list. Failure: "That code didn't work. Ask your grown-up for a new one." Signed-out
-  visitors only reach it from the sign-in screen; it remembers nothing.
+  `autocorrect="off"`, `spellcheck="false"`, `inputmode="text"`, at least 44 px tall,
+  paste-friendly), and **Sign in**. If the device already has a session it says first "This signs
+  <name> out of this device." and asks to confirm. On success it clears client state (06 §4),
+  shows the child notice (06 §9.8) with **Start playing**, then the game list. Failure: "That code
+  didn't work. Ask your grown-up for a new one." Signed-out visitors only reach it from the
+  sign-in screen; it remembers nothing.
+- **Step-up**: an **adult** action answered `403 STEP_UP_REQUIRED` asks for the emailed code of its
+  purpose (requesting it with `POST /api/v1/me/step-up/otp`) and sends the action again with it;
+  inside the 10-minute window nothing is asked (06 §9.2). `403 CONSENT_REQUIRED` shows the consent
+  screen for that child first.
 - **Household** (`/settings/household`, Settings' "Household" section for an adult, onboarded
-  account): the adult-age confirmation when it isn't current ("I'm 18 or older", with `ADULT_AGE`;
-  LEGAL wording); **Add a child** (display name with its warning, the consent screen of 06 §9.2,
-  not pre-ticked, then the `child_create` step-up code); per child: name, **Sign in a device**
-  (the code in large type, two groups of five, its countdown to expiry and "Type this on your
-  child's device at <PUBLIC_URL>/pair. Nobody else should see it."; on the adult's own device a
-  **Use this device for <name>** button, which explains that it signs the adult out of this device),
-  **Who can <name> play with?** (`household`: "Only our household"; `linked`: "Our household and
-  linked households", which asks for a `household` code), **Notifications on <name>'s devices**,
-  devices with Sign out and Sign out everywhere, games with **Take <name> out of this game**
-  (confirmed), blocks with Unblock and Block, Rename and **Delete <name>'s profile** (confirmed:
-  what goes, and that games shared with others keep a "Deleted player"). **Linked households**:
-  links with Remove (confirmed), sent requests ("Waiting", Withdraw), **Link with someone** (a
-  past opponent or a typed address shown back for confirmation, with "They'll see your name and
-  email address. They won't see your children's names until you're linked."), and received
-  requests with Approve (its warning, 06 §9.6), Decline and Block.
+  account): the adult-age confirmation when it isn't current ("I'm <ADULT_AGE> or older"; LEGAL
+  wording); the consent screen first for any child with `consentRequired`; **Add a child** (display
+  name with its warning, the consent screen of 06 §9.2, not pre-ticked, then the step-up); per
+  child: name, **Sign in a device** (the code in large type, two groups of five, its countdown to
+  expiry and "Open <APP_NAME> on your child's device (the Home Screen app, if it's installed), tap
+  'Signing in a child?' and type this code. Nobody else should see it."; the address
+  `<PUBLIC_URL>/pair` only as a fallback for a device without the app; on the adult's own device a
+  **Use this device for <name>** button, which explains that it signs the adult out of this
+  device), **Notifications on <name>'s devices**, devices with Sign out and Sign out everywhere,
+  games with **Take <name> out of this game** (confirmed), blocks with Unblock (with the step-up)
+  and Block, Rename and **Delete <name>'s profile** (confirmed: what goes, and that games shared
+  with others keep a "Deleted player"). **Linked households**: each link with **Who can play with
+  <their name>'s household?**, a checkbox per child, none ticked at first (ticking asks for the
+  step-up; unticking doesn't), and Remove (confirmed); sent requests ("Waiting", Withdraw); **Link
+  with someone** (a past opponent or a typed address shown back for confirmation, with "They'll see
+  your name and email address. They won't see your children's names unless you let a child play
+  with their household."); and received requests with Approve (its warning, 06 §9.6), Decline and
+  Block.
+- **Reduced Household** (an adult with `managesChildren` while `GET /api/v1/config` has no
+  `childProfiles`, 06 §9.1): Settings › Household lists the children with their games, **Take
+  <name> out of this game** and **Delete <name>'s profile**, and says "Child profiles are turned
+  off on this site." Nothing else of the above shows.
+- **Sign out everywhere** for an adult who manages child profiles adds "Also sign out your
+  children's devices", checked by default (06 §9.9).
 - **Game list for an adult**: received household requests appear in a *Requests* section above
   *Invitations*, with an in-app badge; each opens its Approve / Decline / Block screen.
-- **New game flow**: the players step adds "Your household" and linked children from
-  `GET /api/v1/players/household` (a child as "<name> (<adultName>'s)") to the picks; once a
-  child is picked, the address fields, the join-link toggle, "Add my AI" and AI assistance are
-  hidden with a one-line reason ("Games with a child profile use picked players only."). For a
-  child the step shows only that list.
+- **New game flow**: in a game type that declares `freeText: false` (02 §7.2), the players step
+  adds "Your household" and linked children from `GET /api/v1/players/household` (a child as
+  "<name> (<adultName>'s)") to the picks, and, once a child is picked, the linked adults from the
+  same list; once a child is picked, the address fields, the join-link toggle, "Add my AI" and AI
+  assistance are hidden with a one-line reason ("Games with a child profile use picked players
+  only."). If the options chose an uploaded word list, the players step says "Games with a child
+  profile use the built-in word lists." with **Change word list**, back to Options, and Create
+  waits until it is changed. For a child, the Game step lists only types that declare
+  `freeText: false`, Options never show "Your uploads" or "Upload a word list…", and the players
+  step shows only the household list.
 - **Child mode** (a child profile's session, `kind: "child"`): the game list, lobby, game menu
   and finished screen carry the child notice (06 §9.8) as a short line with an "About your
   account" link to the full text; there is no feedback link or **Report a problem**, no

@@ -67,8 +67,8 @@ Accounts
 Child profiles (06 §9; only where the operator turns them on)
 - K1. As a parent I add a profile for my child with a name I choose, and sign it in on my child's
   device with a short code, without my child needing an email address.
-- K2. As a parent I decide who my child can play with: only our household, or also households I've
-  linked with after we both agreed.
+- K2. As a parent I decide who my child can play with: only our household, or also, one by one,
+  households I've linked with after we both agreed (a second parent, a grandparent, a friend).
 - K3. As a parent I see my child's games and devices, take my child out of a game, block someone
   for them, sign a device out, and delete the profile.
 - K4. As a child I see the games I'm in and play with the people my grown-up picked, and I'm told

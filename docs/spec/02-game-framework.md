@@ -359,11 +359,12 @@ and in the lobby, and the AI setting also in the game menu's details.
   held by an `invited` or `joined` row. A user who already holds an invitation in the game and joins
   through the link is treated as accepting it.
 
-**Games with a child profile** (06 §9.7), where the operator turns child profiles on: a child is
-seated only by being picked by `userId` (always as an invitation) or as the creator, and only with
-people its managing adult allowed (06 §9.6); such a game has no typed address, join link, AI seat
-or AI assistance, and a pair that stops being allowed is handled at accept and Start exactly as a
-block.
+**Games with a child profile** (06 §9.7): a child is seated only by being picked by `userId`
+(always as an invitation) or as the creator, and only with people its managing adult allowed
+(06 §9.6), in a game type whose manifest declares `freeText: false` (§7.2); such a game has no
+typed address, join link, AI seat or AI assistance, and a pair that stops being allowed is handled
+at accept and Start exactly as a block. The operator's `CHILD_PROFILES` setting adds or removes
+the ways in; these rules hold for every game with a child either way (06 §9.1).
 
 A row that has never been `joined` (`joined_at` NULL) never shows a display name or user id to
 anyone but the creator, and to the creator only for a past opponent they picked by `userId`, whose
@@ -737,6 +738,7 @@ interface GameManifest {
   hiddenInformation: boolean;            // as in GameDefinition (§6.3), declared up front for the catalog and §4
   players: { min: number; max: number }; // overall bounds across all options
   rules: { [version: number]: string };  // the rules as Markdown (no HTML), per rules version; served by the API (05) and the MCP server (§9.4)
+  freeText?: false;        // declares that no player can put free text in front of another (below); only such game types can seat a child profile (06 §9.7)
   homepage?: string;       // source repository or docs
 }
 ```
@@ -746,6 +748,17 @@ the manifest doesn't repeat it. The manifest must agree with the engine: the kit
 `type`, `hiddenInformation` and the `players` bounds match every exported `GameDefinition`, that
 `rules` has an entry for every exported rules version, and that the engine only requests the
 resource kinds listed.
+
+`freeText: false` (alpha A30, for child profiles, 06 §9.7 rule 8) is the package author's
+declaration that nothing a player chooses reaches another player as text, beyond the game's own
+vocabulary (a dictionary word the engine checks, a ruleset's id). Absent means the game may carry
+free text, and it can't seat a child. `pnpm games:verify` checks it where it can: every string in
+the action and options schemas of every exported engine must have an `enum` or `const`, or a
+`pattern` with a `maxLength` of at most 32, or be marked as a closed set with the SDK schema
+helper's annotation, which says the engine refuses any value outside a set it knows; the kit then
+plays a random value for each marked string and expects `INVALID_ACTION` or `INVALID_OPTIONS`. The
+rest (what records and `describe` text echo) is the author's promise, which the operator accepts
+by installing the package, as for everything else a package does (08 T27).
 
 ### 7.3 Instance composition (build time) and orphaned games (deploy and run time)
 

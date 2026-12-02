@@ -294,8 +294,9 @@ filesystems are unsupported for the database anyway).
   supports this only for home-screen web apps (16.4+) and only after a user gesture grants
   permission — the UI asks after the first game is created or the first invitation is accepted
   (Q28), not at sign-in.
-- A child profile (06 §9.10) gets pushes only while its managing adult allows them, never the
-  auto-join push, and never an email.
+- A child profile (06 §9.10) gets pushes only while its managing adult allows them and
+  `CHILD_PROFILES` is on, never the auto-join push, and never an email. In a game with a child
+  there is no auto-join push at all (every pick is an invitation, 06 §9.7 rule 3).
 - Push text is built only from public `describe` text (02 §5) and display names, never from state
   (e.g. "Alex played QUIZ for 64. Your turn."). The auto-join push is "<creator> added you to a
   game"; the invitation push names nobody (06 §6.2).
@@ -384,7 +385,8 @@ filesystems are unsupported for the database anyway).
   possible when two runs overlap) isn't sent, the run stops there as at the cap, and that seat is
   due again once `NUDGE_INTERVAL_MS` (24 h) has passed since the claim, so no fixed UTC day sends
   more than the cap (08 §4.2). It is a notification throttle, not game state: it is not a transition
-  (§5.2) and doesn't bump `version`. The email is a fixed template: the game type's name, the other
+  (§5.2) and doesn't bump `version`. The email is a fixed template (in a game with a child profile, the game type's name and the link
+  only, with no names and no `describe` text, 06 §9.10): the game type's name, the other
   seated players' display names ("New player" for a name that isn't set, "Deleted player" for a
   deleted account, 02 §5, 04), the last public `describe` text (names filled in, "You" for the
   recipient), a link to the game, and the unsubscribe link and headers (05 §Email links) — never
@@ -419,7 +421,8 @@ except notification throttles such as `last_nudged_at` (§7) and invite claims, 
 row updates that check the game's version without bumping it (02 §4, §5.2):
 
 - Expire OTPs, sessions, invites, join links and rate-limit buckets, and (child profiles, 06 §9.11)
-  pairing codes and household requests.
+  pairing codes and household requests; claim household requests still waiting for an address
+  whose holder has completed onboarding (06 §9.6), as for invites.
 - Delete accounts that haven't completed onboarding 7 days after creation — only rows with
   `onboarded_at IS NULL`, never users re-prompted after a `MIN_AGE` rise (06 §5).
 - Claim any `invited`, non-`inert` email seat in a `lobby` game whose `invite_email` matches an
