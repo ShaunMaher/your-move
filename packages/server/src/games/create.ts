@@ -600,7 +600,8 @@ export async function createGame(
     added: pickedRows.flatMap((row) =>
       row.state === "joined" && row.userId != null ? [row.userId] : [],
     ),
-    invitations: emails.length === 0 && picks.length === 0 ? null : { mail, invited },
+    // Every pick counts, a child's too: it has no address to mail, but gets the push (06 §9.10).
+    invitations: emails.length === 0 && pickedRows.length === 0 ? null : { mail, invited },
     joinToken,
   };
 }

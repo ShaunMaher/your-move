@@ -10,6 +10,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 import { address, authRepositoryContract } from "./auth-contract.js";
 import { childRepositoryContract } from "./child-contract.js";
+import { childGamesRepositoryContract } from "./child-games-contract.js";
 import { feedbackRepositoryContract } from "./feedback-contract.js";
 import { householdRepositoryContract } from "./household-contract.js";
 import { inviteRepositoryContract } from "./invite-contract.js";
@@ -133,6 +134,7 @@ export function repositoryContract(name: string, connect: () => Promise<Contract
     joinLinkRepositoryContract(() => target);
     feedbackRepositoryContract(() => target);
     childRepositoryContract(() => target);
+    childGamesRepositoryContract(() => target);
     householdRepositoryContract(() => target);
     pairingRepositoryContract(() => target);
 
