@@ -1173,6 +1173,8 @@ export interface components {
         userId?: string;
         /** @description As the child's envelope shows it: null where the child sees no name. */
         displayName: string | null;
+        /** @description The seat, once the game has started: what the summary's player names refer to. */
+        seat: number | null;
         /** @enum {string} */
         state: "invited" | "joined" | "declined" | "left" | "removed" | "playing" | "out";
       }[];

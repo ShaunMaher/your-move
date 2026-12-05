@@ -396,6 +396,9 @@ const ChildGamePlayerSchema = z
     displayName: z.string().nullable().openapi({
       description: "As the child's envelope shows it: null where the child sees no name.",
     }),
+    seat: z.number().int().nullable().openapi({
+      description: "The seat, once the game has started: what the summary's player names refer to.",
+    }),
     state: gameEnvelopeSchema.shape.players.element.shape.state,
   })
   .strict();

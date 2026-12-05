@@ -127,6 +127,7 @@ export function registerChildGameRoutes(
         players: visiblePlayers({ game, players: rowsOf, users, viewer: member }).map((player) => ({
           ...(player.userId === null ? {} : { userId: player.userId }),
           displayName: player.displayName,
+          seat: player.seat,
           state: player.state,
         })),
         summary: { headline: plainText(summary.headline) },

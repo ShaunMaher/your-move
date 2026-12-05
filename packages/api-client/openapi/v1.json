@@ -541,12 +541,16 @@
                   "type": ["string", "null"],
                   "description": "As the child's envelope shows it: null where the child sees no name."
                 },
+                "seat": {
+                  "type": ["integer", "null"],
+                  "description": "The seat, once the game has started: what the summary's player names refer to."
+                },
                 "state": {
                   "type": "string",
                   "enum": ["invited", "joined", "declined", "left", "removed", "playing", "out"]
                 }
               },
-              "required": ["displayName", "state"],
+              "required": ["displayName", "seat", "state"],
               "additionalProperties": false
             }
           },
