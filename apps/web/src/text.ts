@@ -50,6 +50,18 @@ export function blockedOn(at: number): string {
   return `blocked ${playedDate.format(new Date(at))}`;
 }
 
+const clockTime = new Intl.DateTimeFormat(undefined, { hour: "numeric", minute: "2-digit" });
+
+/** A time of day in the device's locale: when a pairing code stops working (07 §1). */
+export function timeOfDay(at: number): string {
+  return clockTime.format(new Date(at));
+}
+
+/** A date in the device's locale, as the lists show one (a child's devices, 06 §9.9). */
+export function shortDate(at: number): string {
+  return playedDate.format(new Date(at));
+}
+
 /** "last played <date>" for a past opponent (07 §1.1), in the device's locale. */
 export function lastPlayed(at: number): string {
   return `last played ${playedDate.format(new Date(at))}`;

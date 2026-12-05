@@ -1,7 +1,9 @@
 /**
  * Sessions (docs/spec/06-auth.md §4): a 256-bit random token in an `HttpOnly` cookie, stored only
  * as its SHA-256; sliding expiry 180 days since last use, refreshed at most hourly; an absolute
- * cap of 400 days. Local-dev mode uses the plain `sid` cookie without `Secure` (06 §4, 08 T19).
+ * cap of 400 days. A child profile's session (§9.4) lives 30 days since last use and 180 days at
+ * most, its cookie as long. Local-dev mode uses the plain `sid` cookie without `Secure` (06 §4,
+ * 08 T19).
  */
 import { toBase64Url } from "../base64.js";
 import type {
@@ -12,31 +14,63 @@ import type {
 } from "../db/repositories.js";
 
 const DAY = 86_400_000;
-const SLIDING_EXPIRY_MS = 180 * DAY;
-const ABSOLUTE_EXPIRY_MS = 400 * DAY;
 const TOUCH_INTERVAL_MS = 3_600_000;
-/** 400 days, the browser maximum (06 §4). */
-const COOKIE_MAX_AGE_S = 34_560_000;
+
+/** How long a session lives: since its last use, and at most since it was made. */
+interface Lifetime {
+  readonly slidingMs: number;
+  readonly absoluteMs: number;
+  /** The cookie's `Max-Age`, in seconds. */
+  readonly cookieMaxAgeS: number;
+}
+
+/**
+ * A session made by a sign-in code, whatever the person's age (06 §4): the cookie lives 400 days,
+ * the browser maximum.
+ */
+const PERSON_LIFETIME: Lifetime = {
+  slidingMs: 180 * DAY,
+  absoluteMs: 400 * DAY,
+  cookieMaxAgeS: 34_560_000,
+};
+
+/** A child profile's session (06 §9.4), then a new pairing code. */
+const CHILD_LIFETIME: Lifetime = {
+  slidingMs: 30 * DAY,
+  absoluteMs: 180 * DAY,
+  cookieMaxAgeS: 15_552_000,
+};
+
+/** The lifetime of a session of an account of this kind. */
+function lifetimeOf(kind: UserRecord["kind"]): Lifetime {
+  return kind === "child" ? CHILD_LIFETIME : PERSON_LIFETIME;
+}
 
 function cookieName(localDev: boolean): string {
   return localDev ? "sid" : "__Host-sid";
 }
 
 /** A fresh 256-bit session token. */
-function newSessionToken(): string {
+export function newSessionToken(): string {
   return toBase64Url(crypto.getRandomValues(new Uint8Array(32)));
 }
 
 /** SHA-256 of the token, hex: the only form stored (06 §4). */
-async function hashSessionToken(token: string): Promise<string> {
+export async function hashSessionToken(token: string): Promise<string> {
   const digest = new Uint8Array(
     await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token)),
   );
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export function sessionCookie(token: string, localDev: boolean): string {
-  const attributes = ["Path=/", "HttpOnly", "SameSite=Lax", `Max-Age=${String(COOKIE_MAX_AGE_S)}`];
+/** The cookie of a new session of an account of `kind` (a person's by default). */
+export function sessionCookie(
+  token: string,
+  localDev: boolean,
+  kind: UserRecord["kind"] = "human",
+): string {
+  const maxAge = lifetimeOf(kind).cookieMaxAgeS;
+  const attributes = ["Path=/", "HttpOnly", "SameSite=Lax", `Max-Age=${String(maxAge)}`];
   if (!localDev) attributes.splice(1, 0, "Secure");
   return [`${cookieName(localDev)}=${token}`, ...attributes].join("; ");
 }
@@ -61,9 +95,17 @@ export function readSessionCookie(header: string | undefined, localDev: boolean)
   return null;
 }
 
-/** The sliding expiry after use at `now`, never past the absolute cap. */
-function slidingExpiry(createdAt: number, now: number): number {
-  return Math.min(now + SLIDING_EXPIRY_MS, createdAt + ABSOLUTE_EXPIRY_MS);
+/**
+ * The sliding expiry after use at `now`, never past the absolute cap of the account's kind. A
+ * child's session stores its own shorter cap here, so the cutoffs below need no kind.
+ */
+export function slidingExpiry(
+  createdAt: number,
+  now: number,
+  kind: UserRecord["kind"] = "human",
+): number {
+  const lifetime = lifetimeOf(kind);
+  return Math.min(now + lifetime.slidingMs, createdAt + lifetime.absoluteMs);
 }
 
 /**
@@ -71,7 +113,7 @@ function slidingExpiry(createdAt: number, now: number): number {
  * session check and every query that needs live sessions (push subscriptions, 03 §7) use it.
  */
 export function liveSessionCutoffs(now: number): SessionCutoffs {
-  return { expiresAfter: now, createdAfter: now - ABSOLUTE_EXPIRY_MS };
+  return { expiresAfter: now, createdAfter: now - PERSON_LIFETIME.absoluteMs };
 }
 
 function isLive(session: SessionRecord, cutoffs: SessionCutoffs): boolean {
@@ -123,7 +165,7 @@ export async function loadSession(
       ? await repos.users.findById(user.ownerUserId)
       : null;
   if (now - session.lastSeenAt >= TOUCH_INTERVAL_MS) {
-    const expiresAt = slidingExpiry(session.createdAt, now);
+    const expiresAt = slidingExpiry(session.createdAt, now, user.kind);
     return {
       active: { session: { ...session, lastSeenAt: now, expiresAt }, user, manager },
       touch: () => repos.sessions.touch(session.id, now, expiresAt),
@@ -132,12 +174,22 @@ export async function loadSession(
   return { active: { session, user, manager }, touch: null };
 }
 
-/** Creates a session for a user and returns its token (the cookie value). */
+/** A user agent as stored for the devices lists (04 `sessions.user_agent`). */
+export function storedUserAgent(userAgent: string | undefined): string | null {
+  return userAgent?.slice(0, 200) ?? null;
+}
+
+/**
+ * Creates a session for a user and returns its token (the cookie value). A child profile's
+ * (`kind` `child`) gets its own lifetime; pairing creates those in its own batch (06 §9.4), and
+ * tests seed them here.
+ */
 export async function createSession(
   repos: Repositories,
   userId: string,
   now: number,
   userAgent: string | undefined,
+  kind: UserRecord["kind"] = "human",
 ): Promise<string> {
   const token = newSessionToken();
   await repos.sessions.create({
@@ -146,8 +198,8 @@ export async function createSession(
     tokenHash: await hashSessionToken(token),
     createdAt: now,
     lastSeenAt: now,
-    expiresAt: slidingExpiry(now, now),
-    userAgent: userAgent?.slice(0, 200) ?? null,
+    expiresAt: slidingExpiry(now, now, kind),
+    userAgent: storedUserAgent(userAgent),
   });
   return token;
 }

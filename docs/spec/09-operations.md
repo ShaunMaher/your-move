@@ -249,20 +249,21 @@ that work on both runtimes, plus SMTP for Node only.
   `7,22,37,52 * * * *` (its account-deletion step on its own, below; alpha A33).
 - The Cron Trigger runs the sweep (03 §8). One invocation has a bounded budget of D1 queries and
   subrequests, so a Worker run expires at most 1 overdue lobby, claims at most 1 email-invite seat,
-  deletes at most 100 expired join links and sends at most 2 email nudges (Node: 100 of each, and
-  1,000 join links); the rest wait 15 minutes for the next one
+  deletes at most 100 expired join links and 100 expired pairing codes and sends at most 2 email
+  nudges (Node: 100 of each, and 1,000 join links and pairing codes); the rest wait 15 minutes for
+  the next one
   (alpha A17 halved the nudges from A6's 4 to make room). The arithmetic, counting every
   statement of a batch as a query (the conservative reading): the lobby step's list (1), and per
   lobby its load (2) and the expiry transition (1, plus one per row with a typed address: 1 for a
   two-seat game) — 5; the claim step's list (1), and per seat the game's load (2), the block
   lookup (1) and the claim (1) — 5; the nudge step's instance-wide cap read (2 statements), due list
   (1) and, when capped, the once-per-window alert counter (2) — at most 5, the join-link step's one
-  delete (1, alpha A18), and per nudge the
+  delete (1, alpha A18), the pairing-code step's one delete (1, alpha A34), and per nudge the
   recipient's cap read (2), the claim (1), counting both caps (4), the game's players (1), their
-  users (1) and the last move (1) — 10. So a run is at most 5 + 5 + 1 + 25 = 36 statements for
-  two-seat games (42 with a full eight-seat lobby); a claimed `normal` invitation's push (alpha
+  users (1) and the last move (1) — 10. So a run is at most 5 + 5 + 1 + 1 + 25 = 37 statements for
+  two-seat games (43 with a full eight-seat lobby); a claimed `normal` invitation's push (alpha
   A20) adds the subscriptions (1) and, for a claimant with a device, the daily counter (2), the
-  delivery marks (1) and the deletions (1) — 41 (47), inside the Workers Free plan's per-invocation
+  delivery marks (1) and the deletions (1) — 42 (48), inside the Workers Free plan's per-invocation
   D1 query limit (50 at the time of writing; check the current Cloudflare limits). A lost race
   retries a lobby's expiry or a claim from its load, at most three more times (03 §5.2), which
   can add up to 24 in the worst case; that needs a concurrent request on the same lobby in that moment,
@@ -330,7 +331,7 @@ that work on both runtimes, plus SMTP for Node only.
     alert. **Node** takes up to 50 steps in the request and 100 a sweep run.
   - **The Worker's deletion run** is a Cron Trigger invocation of its own
     (`7,22,37,52 * * * *`, between the sweep's runs), because the sweep's other steps already
-    take up to 47 of the 50: it takes at most **3 steps**. Its statements: the list of pending
+    take up to 48 of the 50: it takes at most **3 steps**. Its statements: the list of pending
     accounts (1); per account visited, at most 3, its games or children read (1); per step, a game's
     departure, at most 14 for a two-seat game or an eight-seat lobby (the game's load, 3; its
     Cancel, Leave or Decline, up to 11 for eight seats; or its Resign or Decline in a game under

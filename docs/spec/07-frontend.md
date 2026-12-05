@@ -121,14 +121,17 @@ service worker's build version (§4), asked of the worker controlling the page; 
 development build, or no worker in control yet) none is sent.
 
 **Child profiles** (06 §9; everything here exists only while `GET /api/v1/config` has
-`childProfiles`, and nothing of it otherwise, except the reduced Household below). User-facing
+`childProfiles`, and nothing of it otherwise, except the reduced Household below and Sign out
+everywhere's "Also sign out your children's devices", which only restricts, 06 §9.1). User-facing
 copy marked LEGAL in 06 §9 is a placeholder until the legal review (Q20) and is replaced in A37.
 
 - **Sign-in screen**: under the email step, a link "Signing in a child? Use a pairing code" to
   `/pair`. `/pair` has one field, "Pairing code" (`autocomplete="off"`, `autocapitalize="characters"`,
   `autocorrect="off"`, `spellcheck="false"`, `inputmode="text"`, at least 44 px tall,
   paste-friendly), and **Sign in**. If the device already has a session it says first "This signs
-  <name> out of this device." and asks to confirm. On success it clears client state (06 §4),
+  <name> out of this device. If your email is open on this device, sign out of it too: anyone who
+  can read it could sign in as you." (06 §9.4, 08 T36; "This signs you out …" while the account has
+  no name yet) and asks to confirm. On success it clears client state (06 §4),
   shows the child notice (06 §9.8) with **Start playing**, then the game list. Failure: "That code
   didn't work. Ask your grown-up for a new one." Signed-out visitors only reach it from the
   sign-in screen; it remembers nothing.
@@ -144,10 +147,17 @@ copy marked LEGAL in 06 §9 is a placeholder until the legal review (Q20) and is
   name with its warning, the consent screen of 06 §9.2, not pre-ticked, then the step-up); per
   child: name, **Sign in a device** (the code in large type, two groups of five, its countdown to
   expiry and "Open <APP_NAME> on your child's device (the Home Screen app, if it's installed), tap
-  'Signing in a child?' and type this code. Nobody else should see it."; the address
-  `<PUBLIC_URL>/pair` only as a fallback for a device without the app; on the adult's own device a
+  'Signing in a child?' and type this code. Nobody else should see it."; the ticking countdown is
+  hidden from screen readers, which hear a static "Works until <hh:mm>." and, once, "This code has
+  expired."; the address `<origin>/pair` only as a fallback for a device without the app, the
+  page's own origin since `GET /api/v1/config` carries no `PUBLIC_URL` (the same on any deployment
+  that serves the app from `PUBLIC_URL`); on the adult's own device a
   **Use this device for <name>** button, which explains that it signs the adult out of this
-  device), **Notifications on <name>'s devices**, devices with Sign out and Sign out everywhere,
+  device, with /pair's open-mailbox sentence; neither shows for a child whose consent needs
+  renewing, which gets the consent screen first), **Notifications on <name>'s devices**, devices
+  with Sign out and Sign out everywhere (each device named by a short label from its user agent,
+  such as "Safari on iPhone", in the list and in its Sign out button's accessible name; the full
+  string isn't shown),
   games with **Take <name> out of this game** (confirmed), blocks with Unblock (with the step-up)
   and Block, Rename and **Delete <name>'s profile** (confirmed: what goes, and that games shared
   with others keep a "Deleted player"). **Linked households**: each link with **Who can play with

@@ -1,10 +1,11 @@
 /**
- * Managing child profiles (docs/spec/05-api.md §Households and child profiles, 06 §9.1–§9.3,
- * §9.11; alpha A33): the list, create, change and delete routes, and the household step-up codes
- * (`POST /api/v1/me/step-up/otp`). Every route is registered whatever the config, so the API
- * document doesn't depend on it; with `CHILD_PROFILES` off a guard ahead of the session answers
- * the `404` of an unregistered path, except the list and the delete for an adult who manages
- * child profiles (06 §9.1).
+ * Managing child profiles (docs/spec/05-api.md §Households and child profiles, 06 §9.1–§9.4,
+ * §9.9, §9.11; alpha A33, A34): the list, create, change and delete routes, the household step-up
+ * codes (`POST /api/v1/me/step-up/otp`), pairing codes, and a child's devices with their sign-out.
+ * Every route is registered whatever the config, so the API document doesn't depend on it; with
+ * `CHILD_PROFILES` off a guard ahead of the session answers the `404` of an unregistered path,
+ * except the list, the delete and the devices routes for an adult who manages child profiles
+ * (06 §9.1).
  *
  * Each handler works in the order 06 §9.2 sets: the session (a child profile's is refused by the
  * Child column, 06 §9.5), the body's schema, the per-user write limit for a write, then every id
@@ -16,8 +17,12 @@ import {
   CHILD_CONSENT_VERSION,
   type ChildSchema,
   createChildRoute,
+  createPairingCodeRoute,
   deleteChildRoute,
+  listChildDevicesRoute,
   listChildrenRoute,
+  signOutChildDeviceRoute,
+  signOutChildDevicesRoute,
   stepUpOtpRoute,
   updateChildRoute,
 } from "@your-move/shared";
@@ -48,6 +53,7 @@ import type { AppEnv, Platform } from "../platform.js";
 import type { AccountDeletion } from "./deletion.js";
 import { type Gate, passGate, strictest } from "./gates.js";
 import { takeHouseholdNoticeRoom } from "./notices.js";
+import { generatePairingCode, hashPairingCode, PAIRING_CODE_TTL_MS } from "./pairing-code.js";
 
 export interface HouseholdRouteOptions {
   readonly platform: Platform;
@@ -83,6 +89,9 @@ function childView(record: ChildRecord): Child {
 /** The paths of this module's household routes, as Hono matches them. */
 const CHILDREN_PATH = listChildrenRoute.path;
 const CHILD_PATH = honoPath(updateChildRoute.path);
+const PAIRING_CODE_PATH = honoPath(createPairingCodeRoute.path);
+const DEVICES_PATH = honoPath(listChildDevicesRoute.path);
+const DEVICE_PATH = honoPath(signOutChildDeviceRoute.path);
 
 export function registerHouseholdRoutes(
   app: OpenAPIHono<AppEnv>,
@@ -104,8 +113,9 @@ export function registerHouseholdRoutes(
 
   /**
    * With `CHILD_PROFILES` off (06 §9.1): the `404` of an unregistered path, signed in or not,
-   * except the list and the delete for a session of an adult who manages child profiles, which go
-   * on to the session gate and answer as with the setting on.
+   * except the reading and restricting routes kept for a session of an adult who manages child
+   * profiles (the list, the delete, the devices and their sign-out: every `GET` and `DELETE` here),
+   * which go on to the session gate and answer as with the setting on.
    */
   const settingOff: MiddlewareHandler<AppEnv> = async (c, next) => {
     if (config.childProfiles !== null) return next();
@@ -122,7 +132,7 @@ export function registerHouseholdRoutes(
   };
 
   const session = requireSession(platform);
-  for (const path of [CHILDREN_PATH, CHILD_PATH]) {
+  for (const path of [CHILDREN_PATH, CHILD_PATH, PAIRING_CODE_PATH, DEVICES_PATH, DEVICE_PATH]) {
     // Registered before the handlers, the guard first, so each runs before the route.
     app.use(path, settingOff);
     app.use(path, session);
@@ -281,6 +291,68 @@ export function registerHouseholdRoutes(
         });
       }
     }
+    return c.body(null, 204);
+  });
+
+  app.openapi(createPairingCodeRoute, async (c) => {
+    const { user } = c.get("session");
+    const { id } = c.req.valid("param");
+    const body = c.req.valid("json");
+    await writeLimit(user.id);
+    const child = await ownChild(user.id, id);
+    // An adult action about this child: its consent must be current, and a sign-in in the last
+    // 15 minutes stands in for the step-up (06 §9.2).
+    await passGate(gateDeps, c, "adult", {
+      purpose: "child_pair",
+      stepUpCode: body.stepUpCode,
+      consentVersion: child.consentVersion,
+      recentSignIn: true,
+    });
+    const at = now();
+    const [limit] = await checkLimits(repos, config, at, [
+      { name: "PAIRING_CODES_USER_DAY", key: user.id, amount: 1 },
+    ]);
+    if (limit?.exceeded === true) throw ApiError.of("RATE_LIMITED");
+    // The code leaves the server once, in this answer: only its keyed hash is stored (06 §9.4).
+    const code = generatePairingCode();
+    const expiresAt = at + PAIRING_CODE_TTL_MS;
+    const stored = await repos.household.storePairingCode({
+      childId: id,
+      adultId: user.id,
+      codeHash: await hashPairingCode(await options.keys(), code),
+      at,
+      expiresAt,
+    });
+    // Deleted meanwhile: the 404 of a child that isn't there.
+    if (!stored) throw ApiError.of("NOT_FOUND");
+    return c.json({ code, expiresAt }, 201);
+  });
+
+  app.openapi(listChildDevicesRoute, async (c) => {
+    const { user } = c.get("session");
+    const { id } = c.req.valid("param");
+    await ownChild(user.id, id);
+    const devices = await repos.household.childDevices(user.id, id, liveSessionCutoffs(now()));
+    return c.json({ devices }, 200);
+  });
+
+  app.openapi(signOutChildDeviceRoute, async (c) => {
+    const { user } = c.get("session");
+    const { id, sessionId } = c.req.valid("param");
+    await writeLimit(user.id);
+    await ownChild(user.id, id);
+    // Restricting is never gated (06 §9.2). The push subscription goes with the session (04).
+    const signedOut = await repos.household.signOutChildDevice(user.id, id, sessionId, now());
+    if (!signedOut) throw ApiError.of("NOT_FOUND");
+    return c.body(null, 204);
+  });
+
+  app.openapi(signOutChildDevicesRoute, async (c) => {
+    const { user } = c.get("session");
+    const { id } = c.req.valid("param");
+    await writeLimit(user.id);
+    await ownChild(user.id, id);
+    await repos.household.signOutChildDevices(user.id, id, now());
     return c.body(null, 204);
   });
 }

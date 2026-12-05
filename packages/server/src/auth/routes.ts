@@ -135,6 +135,8 @@ function toMe(account: MeAccount, config: AppConfig): Me {
       // Off unless turned on (03 §7).
       emailNudges: child ? false : (settings.emailNudges ?? false),
       theme: settings.theme ?? "system",
+      // A child's own: whether its adult lets its devices have push notifications (06 §9.10).
+      ...(child ? { notifications: settings.notifications === true } : {}),
     },
     // A child confirms no age (06 §9.3), so there is never one to ask for: no client shows a child
     // the age step or the under-age exit (§9.5), paused or not.
@@ -347,6 +349,11 @@ export function registerAuthRoutes(app: OpenAPIHono<AppEnv>, options: AuthRouteO
     const at = now();
     await repos.sessions.deleteAll(active.user.id);
     if (body.revokeTokens === true) await repos.apiTokens.revokeAll(active.user.id, at);
+    // The children's devices and live pairing codes too, when asked (06 §9.9), whatever
+    // CHILD_PROFILES says: it only restricts. Nothing for an account that manages none.
+    if (body.signOutChildren === true && active.user.kind === "human") {
+      await repos.household.signOutChildren(active.user.id, at);
+    }
     await repos.authEvents.record({
       userId: active.user.id,
       type: "signed_out_all",

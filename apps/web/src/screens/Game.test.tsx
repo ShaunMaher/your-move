@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { forgetCatalog } from "../catalog.js";
+import { ChildModeProvider } from "../child-mode.js";
 import { handOffJoinLink } from "../join-link-handoff.js";
 import { boardResources, fakeClient, submitted } from "../test-client.js";
 import {
@@ -61,7 +62,13 @@ function open(
     string,
     Response | Error | ((call: never) => Response | Error | Promise<Response | Error>)
   > = {},
-  options: { client?: typeof fakeClient | null; pushKey?: string; sourceUrl?: string } = {},
+  options: {
+    client?: typeof fakeClient | null;
+    pushKey?: string;
+    sourceUrl?: string;
+    /** A child profile's session (07 §1 Child mode), with its adult's name. */
+    child?: string;
+  } = {},
 ) {
   const fake = fakeApi({
     "GET /api/v1/catalog": json(CATALOG),
@@ -72,15 +79,17 @@ function open(
   const lost = vi.fn();
   const client = options.client === undefined ? fakeClient : options.client;
   render(
-    <Game
-      api={fake.api}
-      appName="Family Games"
-      pushKey={options.pushKey}
-      id="g1"
-      sourceUrl={options.sourceUrl}
-      onSessionLost={lost}
-      loadClient={() => Promise.resolve(client)}
-    />,
+    <ChildModeProvider value={options.child === undefined ? null : { adultName: options.child }}>
+      <Game
+        api={fake.api}
+        appName="Family Games"
+        pushKey={options.pushKey}
+        id="g1"
+        sourceUrl={options.sourceUrl}
+        onSessionLost={lost}
+        loadClient={() => Promise.resolve(client)}
+      />
+    </ChildModeProvider>,
   );
   return { ...fake, lost };
 }
@@ -1872,5 +1881,67 @@ describe("the word list for the board (02 §3)", () => {
     await settle(() => storage.open.mock.calls.length, 1);
     expect(screen.getByText(NONE)).toBeDefined();
     expect(boardResources.every((seen) => seen === undefined)).toBe(true);
+  });
+});
+
+describe("child mode (07 §1, 06 §9.8; alpha A34)", () => {
+  const NOTICE_LINE = /^Sam set this up for you\./u;
+  afterEach(removeFakePush);
+
+  it("carries the notice in the menu, without Report a problem or New game", async () => {
+    open({}, { child: "Sam" });
+    await screen.findByRole("region", { name: "Fake board" });
+    click("Menu");
+    const menu = screen.getByRole("dialog", { name: "Menu" });
+    expect(within(menu).getByText(NOTICE_LINE)).toBeDefined();
+    expect(within(menu).queryByRole("button", { name: "Report a problem" })).toBeNull();
+    expect(within(menu).queryByRole("link", { name: "New game" })).toBeNull();
+    expect(within(menu).getByRole("link", { name: "Your games" })).toBeDefined();
+  });
+
+  it("carries the notice on the finished screen, with no rematch yet", async () => {
+    open(
+      {
+        "GET /api/v1/games/g1": withView(
+          envelope({
+            status: "finished",
+            endReason: "out",
+            yourTurn: false,
+            toAct: [],
+            players: [player({ rank: 1 }), alex({ rank: 2 })],
+            rematch: null,
+          }),
+          null,
+        ),
+      },
+      { child: "Sam" },
+    );
+    const card = await screen.findByRole("region", { name: "Final result" });
+    expect(within(card).getByText(NOTICE_LINE)).toBeDefined();
+    expect(within(card).queryByRole("button", { name: "Rematch" })).toBeNull();
+    expect(within(card).getByRole("link", { name: "Back to games" }).className).toBe("button");
+  });
+
+  it("offers no notifications after accepting an invitation", async () => {
+    window.localStorage.clear();
+    fakePush();
+    const invitation = lobby({
+      yourInvitation: "normal",
+      players: [
+        player({ seat: null, state: "joined", isYou: false, displayName: "Robin" }),
+        player({ seat: null, state: "invited", isCreator: false }),
+      ],
+    });
+    open(
+      {
+        "GET /api/v1/games/g1": json({ game: invitation, view: null }),
+        "POST /api/v1/games/g1/accept": withView(envelope({ version: 4 })),
+      },
+      { pushKey: PUSH_KEY, child: "Sam" },
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Accept" }));
+    await screen.findByRole("region", { name: "Fake board" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(window.localStorage.getItem("ym.push-offered")).toBeNull();
   });
 });

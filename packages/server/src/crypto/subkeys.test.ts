@@ -24,6 +24,7 @@ describe("HKDF subkeys (09 §1.1)", () => {
       "unsub/v1",
       "email-id/v1",
       "token/v1",
+      "pair/v1",
     ]);
   });
 
@@ -35,6 +36,7 @@ describe("HKDF subkeys (09 §1.1)", () => {
     ["unsub/v1", "db323d30dd1c839907761b86db180d77a111c1dd0172638096c1e026113b64d3"],
     ["email-id/v1", "81dbc08d6966b3c07a7ca951620b384505c3c6cdba860bb5e03140956889812c"],
     ["token/v1", "8d00e8e9c88b509b881421a7258b4d38806a639a4264fcc3628350e348a6e91e"],
+    ["pair/v1", "f00feda00d562501f6157814292dbc0e890a77ec739bd97a8dd44c616a784587"],
   ])("derives %s deterministically", async (label, expected) => {
     expect(hex(await deriveSubkeyBytes(SECRET, label))).toBe(expected);
   });

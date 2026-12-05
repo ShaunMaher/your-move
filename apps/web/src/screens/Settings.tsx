@@ -2,9 +2,10 @@
  * The parts of `/settings` (07 §1) built so far: who is signed in, notifications on this device
  * (07 §4, alpha A8), the email nudges toggle (03 §7, alpha A6), the theme choice (07 §5, alpha A9),
  * the blocked players (alpha A23), the way to send feedback (alpha A28), the way to Household
- * (alpha A33), sign out, and sign out
- * everywhere with the choice to revoke API tokens too (06 §4). The rest of the screen arrives with
- * its features.
+ * (alpha A33), sign out, and sign out everywhere with the choice to revoke API tokens too (06 §4)
+ * and, for an adult who manages child profiles, to sign the children's devices out (06 §9.9,
+ * alpha A34). A child's Settings is its own, smaller screen (07 §1 Child mode). The rest of the
+ * screen arrives with its features.
  */
 import type { ApiClient } from "@your-move/api-client";
 import { useEffect, useRef, useState } from "react";
@@ -16,6 +17,7 @@ import {
   saveTheme,
   signOutEverywhere,
 } from "../auth-api.js";
+import { adultCalled, type ChildMode, useChildMode } from "../child-mode.js";
 import { FEEDBACK_PATH, feedbackState, SCREEN } from "../feedback-entry.js";
 import { type PushChange, pushState, type PushState, turnOffPush, turnOnPush } from "../push.js";
 import { Link } from "../router.js";
@@ -291,7 +293,97 @@ function PushNotifications({
   );
 }
 
-export function Settings({
+/**
+ * A child's Settings (07 §1 Child mode): Appearance, Notifications only when its adult allows
+ * them, Blocked players without Unblock, Privacy, and Sign out with its warning (06 §9.4). No
+ * account details, no email settings, no feedback and no sign-out everywhere.
+ */
+function ChildSettings({
+  api,
+  appName,
+  me,
+  pushKey,
+  onMeChanged,
+  onSessionLost,
+  onSignedOut,
+  child,
+}: SettingsProps & { readonly child: ChildMode }) {
+  const [confirming, setConfirming] = useState(false);
+  const leaving = useSignOut(api, onSignedOut);
+  return (
+    <Page appName={appName} nav={<Link to="/">Home</Link>}>
+      <h1 tabIndex={-1}>Settings</h1>
+      <Appearance api={api} me={me} onMeChanged={onMeChanged} onSessionLost={onSessionLost} />
+      {me.settings.notifications === true ? (
+        <PushNotifications
+          api={api}
+          appName={appName}
+          pushKey={pushKey}
+          onSessionLost={onSessionLost}
+        />
+      ) : null}
+      <BlockedPlayers
+        api={api}
+        onSessionLost={onSessionLost}
+        unblockBy={adultCalled(child.adultName)}
+      />
+      <section className="card stack" aria-labelledby="privacy-heading">
+        <h2 id="privacy-heading">Privacy</h2>
+        <p>
+          <Link to="/privacy">What {appName} keeps and who sees it</Link>
+        </p>
+      </section>
+      <section className="card stack" aria-labelledby="signout-heading">
+        <h2 id="signout-heading">Sign out</h2>
+        {confirming ? (
+          <div className="stack" role="group" aria-labelledby="signout-warning">
+            <p id="signout-warning">
+              You&apos;ll need {adultCalled(child.adultName)} to sign you in again.
+            </p>
+            <Problem id="signout-problem" message={leaving.error} />
+            <div className="row">
+              <button
+                type="button"
+                className="button danger"
+                disabled={leaving.pending}
+                onClick={leaving.signOut}
+              >
+                {leaving.pending ? "Signing out…" : "Sign out"}
+              </button>
+              <button
+                type="button"
+                className="button secondary"
+                disabled={leaving.pending}
+                onClick={() => {
+                  setConfirming(false);
+                }}
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            className="button secondary"
+            onClick={() => {
+              setConfirming(true);
+            }}
+          >
+            Sign out…
+          </button>
+        )}
+      </section>
+    </Page>
+  );
+}
+
+export function Settings(props: SettingsProps) {
+  const child = useChildMode();
+  return child === null ? <AdultSettings {...props} /> : <ChildSettings {...props} child={child} />;
+}
+
+function AdultSettings({
   api,
   appName,
   me,
@@ -304,6 +396,9 @@ export function Settings({
 }: SettingsProps) {
   const [confirming, setConfirming] = useState(false);
   const [revokeTokens, setRevokeTokens] = useState(true);
+  // Checked by default for an adult who manages child profiles (06 §9.9).
+  const managesChildren = me.managesChildren === true;
+  const [signOutChildren, setSignOutChildren] = useState(true);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const leaving = useSignOut(api, onSignedOut);
@@ -312,7 +407,7 @@ export function Settings({
     if (pending) return;
     setPending(true);
     setError(null);
-    const outcome = await signOutEverywhere(api, revokeTokens);
+    const outcome = await signOutEverywhere(api, revokeTokens, managesChildren && signOutChildren);
     // A 401 means the session was already gone, which is the outcome asked for.
     if (outcome.ok || outcome.failure === "unauthenticated") {
       onSignedOut();
@@ -408,6 +503,18 @@ export function Settings({
               />
               Also revoke all my API tokens
             </label>
+            {managesChildren ? (
+              <label className="check">
+                <input
+                  type="checkbox"
+                  checked={signOutChildren}
+                  onChange={(event) => {
+                    setSignOutChildren(event.target.checked);
+                  }}
+                />
+                Also sign out your children&apos;s devices
+              </label>
+            ) : null}
             <Problem id="everywhere-problem" message={error} />
             <div className="row">
               <button

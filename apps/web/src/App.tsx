@@ -1,7 +1,8 @@
 import type { ApiClient } from "@your-move/api-client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { type ClientConfig, type Me, loadConfig, loadSession } from "./auth-api.js";
+import { ChildModeProvider, childModeOf } from "./child-mode.js";
 import { applyAppName } from "./document-meta.js";
 import { FEEDBACK_PATH } from "./feedback-entry.js";
 import { InstallBanner } from "./InstallBanner.js";
@@ -23,6 +24,7 @@ import { Install } from "./screens/Install.js";
 import { Join } from "./screens/Join.js";
 import { Landing } from "./screens/Landing.js";
 import { NewGame } from "./screens/NewGame.js";
+import { Pair } from "./screens/Pair.js";
 import { Privacy } from "./screens/Privacy.js";
 import { Settings } from "./screens/Settings.js";
 import { SignIn } from "./screens/SignIn.js";
@@ -61,9 +63,11 @@ interface AppProps {
  * Where the person belongs given who they are (06 §2): sign-in, onboarding, or the app (the page
  * a signed-out visit was headed for, when there is one, else home).
  */
-function placeFor(me: Me | null, path: string, returnTo: string | null): string {
+function placeFor(me: Me | null, path: string, returnTo: string | null, pairing: boolean): string {
   // Anyone may read the privacy page, before giving an address or while onboarding (07 §1).
   if (path === PRIVACY_PATH) return path;
+  // Pairing signs this device in as a child, whoever is signed in now (07 §1, 06 §9.4).
+  if (path === PAIR_PATH && pairing) return path;
   // The landing page is what a signed-out visit to `/` shows; any other path goes to sign-in.
   if (me === null) return path === "/" ? path : "/signin";
   if (me.needsOnboarding) return "/welcome";
@@ -71,6 +75,9 @@ function placeFor(me: Me | null, path: string, returnTo: string | null): string 
 }
 
 const PRIVACY_PATH = "/privacy";
+
+/** Sign in with a pairing code (07 §1; only while the instance offers child profiles). */
+const PAIR_PATH = "/pair";
 
 /** Settings › Household (07 §1). */
 const HOUSEHOLD_PATH = "/settings/household";
@@ -148,7 +155,11 @@ export function App({ api }: AppProps) {
   useEffect(() => {
     if (theme !== undefined) applyTheme(theme);
   }, [theme]);
-  const place = boot.status === "ready" ? placeFor(me, path, boot.returnTo) : path;
+  const place =
+    boot.status === "ready"
+      ? placeFor(me, path, boot.returnTo, boot.config.childProfiles !== undefined)
+      : path;
+  const childMode = useMemo(() => childModeOf(me), [me]);
   // Arrived at a real destination: the remembered path has been used, so state forgets it too
   // (adjusting state during render, from state and props only, never from storage).
   if (boot.status === "ready" && me !== null && boot.returnTo !== null) {
@@ -163,8 +174,9 @@ export function App({ api }: AppProps) {
       // is remembered, so signing in lands back there.
       clearGameState();
       dropPushSubscription();
-      // The landing page has nothing to return to: signing in lands on home anyway.
-      if (path !== "/signin" && path !== "/") rememberReturnPath(path);
+      // The landing page has nothing to return to: signing in lands on home anyway. Pairing
+      // remembers nothing (07 §1).
+      if (path !== "/signin" && path !== "/" && path !== PAIR_PATH) rememberReturnPath(path);
     } else if (place === path && isDestination(path)) {
       // Arrived at a real destination (not a sign-in screen on the way): the memory is spent.
       clearReturnPath();
@@ -173,7 +185,9 @@ export function App({ api }: AppProps) {
       // say (06 §6.8), is where onboarding lands.
       rememberReturnPath(path);
     }
-    if (place !== path) navigate(place, { replace: true });
+    // Only while the address is still the one this render saw: a click since then (its render
+    // not yet run) is newer, and its own render decides where it belongs.
+    if (place !== path && window.location.pathname === path) navigate(place, { replace: true });
   }, [boot.status, me, place, path]);
 
   // The session ended here or in another tab or device: clear what the app keeps about the
@@ -217,6 +231,16 @@ export function App({ api }: AppProps) {
     };
   }, [meId, api, endSession, retry]);
 
+  // A pairing on this device (06 §9.4) is announced to the other tabs only once this tab's own
+  // listener follows the child's account: it hears the announcement too, and would otherwise take
+  // it for someone else signing in and start over.
+  const announcePairing = useRef(false);
+  useEffect(() => {
+    if (meId === null || !announcePairing.current) return;
+    announcePairing.current = false;
+    announceSignedIn();
+  }, [meId]);
+
   // At each launch with a session, this device's push subscription is saved again: Safari has no
   // `pushsubscriptionchange`, and the session may be a new one (07 §4).
   const pushKey = config?.vapidPublicKey;
@@ -228,7 +252,7 @@ export function App({ api }: AppProps) {
   // there. A field the new screen has focused itself (its effects run first) keeps focus.
   const screenKey =
     boot.status === "ready"
-      ? me === null && place !== PRIVACY_PATH
+      ? me === null && place !== PRIVACY_PATH && place !== PAIR_PATH
         ? place === "/"
           ? "landing"
           : "signin"
@@ -280,6 +304,30 @@ export function App({ api }: AppProps) {
   const dismissUnderAge = () => {
     setBoot((current) => (current.status === "ready" ? { ...current, underAge: false } : current));
   };
+  // A pairing code signed this device in to a child profile (06 §9.4): the client state is already
+  // cleared; the child's account replaces whoever was here, and the pairing screen stays to show
+  // the child notice. Without the account read back, the app starts over once the child has read
+  // the notice (A34 review P-11).
+  const paired = (next: Me | null) => {
+    if (next === null) {
+      navigate("/", { replace: true });
+      retry();
+      announceSignedIn();
+      return;
+    }
+    announcePairing.current = true;
+    setWelcomeName("");
+    setBoot((current) =>
+      current.status === "ready"
+        ? { ...current, me: next, returnTo: null, underAge: false }
+        : current,
+    );
+  };
+  // Household's Use this device (06 §9.4): the same, from the adult's own screen, to the game list.
+  const handedOver = (next: Me | null) => {
+    navigate("/", { replace: true });
+    paired(next);
+  };
   // A game call answered 401: the session ended elsewhere, so end it here too.
   const sessionLost = useCallback(() => {
     endSession(false);
@@ -302,6 +350,9 @@ export function App({ api }: AppProps) {
           ? "/welcome"
           : "/";
     screen = <Privacy config={boot.config} back={back} />;
+  } else if (place === PAIR_PATH) {
+    // The same element signed in or out, so the child notice survives the change of person.
+    screen = <Pair api={api} appName={boot.config.appName} me={me} onPaired={paired} />;
   } else if (me === null) {
     screen =
       boot.underAge === true ? (
@@ -313,7 +364,12 @@ export function App({ api }: AppProps) {
       ) : place === "/" ? (
         <Landing config={boot.config} />
       ) : (
-        <SignIn api={api} appName={boot.config.appName} onSignedIn={signedInHere} />
+        <SignIn
+          api={api}
+          appName={boot.config.appName}
+          childProfiles={boot.config.childProfiles !== undefined}
+          onSignedIn={signedInHere}
+        />
       );
   } else if (place === "/welcome" && me.kind === "child") {
     // A child is never asked its age or offered the under-age exit (06 §9.5).
@@ -382,6 +438,7 @@ export function App({ api }: AppProps) {
         me={me}
         onMeChanged={updateMe}
         onSessionLost={sessionLost}
+        onHandedOver={handedOver}
       />
     );
   } else if (place === "/settings") {
@@ -406,10 +463,10 @@ export function App({ api }: AppProps) {
     me !== null &&
     (place === "/" || place === "/new" || place === "/settings");
   return (
-    <>
+    <ChildModeProvider value={childMode}>
       {banner && <InstallBanner appName={boot.config.appName} />}
       {screen}
       <UpdateToast />
-    </>
+    </ChildModeProvider>
   );
 }

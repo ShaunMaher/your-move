@@ -151,9 +151,27 @@ export async function signOut(api: ApiClient): Promise<Outcome<undefined>> {
   return settle(api.POST("/api/v1/auth/logout", { body: {} }));
 }
 
+/**
+ * Signs out every device, and with `signOutChildren` the devices of the children the account
+ * manages too, with their live pairing codes (06 §9.9).
+ */
 export async function signOutEverywhere(
   api: ApiClient,
   revokeTokens: boolean,
+  signOutChildren = false,
 ): Promise<Outcome<undefined>> {
-  return settle(api.POST("/api/v1/auth/logout-all", { body: { revokeTokens } }));
+  return settle(
+    api.POST("/api/v1/auth/logout-all", {
+      body: { revokeTokens, ...(signOutChildren ? { signOutChildren } : {}) },
+    }),
+  );
+}
+
+/**
+ * Signs this device in to a child profile with a pairing code (06 §9.4), ending any session it
+ * had. Every refused code is the same `invalid-code`.
+ */
+export async function pairDevice(api: ApiClient, code: string): Promise<Outcome<undefined>> {
+  const outcome = await settle(api.POST("/api/v1/auth/pair", { body: { code } }));
+  return outcome.ok ? { ok: true, data: undefined } : outcome;
 }

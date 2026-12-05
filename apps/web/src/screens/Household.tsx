@@ -1,10 +1,11 @@
 /**
- * Settings › Household (07 §1, 06 §9.2, §9.3, §9.9; alpha A33): an adult's child profiles. With
- * child profiles offered: the adult-age confirmation when it isn't current, the consent screen
+ * Settings › Household (07 §1, 06 §9.2–§9.4, §9.9; alpha A33, A34): an adult's child profiles.
+ * With child profiles offered: the adult-age confirmation when it isn't current, the consent screen
  * first for any child whose consent was given to older wording, **Add a child** (the name with its
- * warning, the consent, then the emailed code), and per child its name, **Notifications on
- * <name>'s devices**, Rename and **Delete <name>'s profile**. With them turned off, the reduced
- * Household of an adult who still manages child profiles (06 §9.1): the list and the delete.
+ * warning, the consent, then the emailed code), and per child its name, **Sign in a device**,
+ * **Notifications on <name>'s devices**, its devices, Rename and **Delete <name>'s profile**. With
+ * them turned off, the reduced Household of an adult who still manages child profiles (06 §9.1):
+ * the list, the devices with their sign-out, and the delete.
  *
  * An **adult** action answered `403 STEP_UP_REQUIRED` asks for the emailed code of its purpose and
  * sends the action again with it; inside the 10-minute window the server asks for nothing.
@@ -16,15 +17,12 @@ import { type SyntheticEvent, useCallback, useEffect, useId, useRef, useState } 
 
 import type { Me } from "../auth-api.js";
 import { Dialog } from "../Dialog.js";
-import type { Call } from "../game-api.js";
 import {
   type Child,
   confirmAdult,
   createChild,
   deleteChild,
   listChildren,
-  requestStepUpCode,
-  type StepUpPurpose,
   updateChild,
 } from "../household-api.js";
 import {
@@ -33,7 +31,8 @@ import {
   consentParts,
 } from "../household-consent.js";
 import { Link } from "../router.js";
-import { cleanCode, CODE_LENGTH } from "../text.js";
+import { CodeField, OFFLINE, problemOf, useAdultAction } from "./adult-action.js";
+import { ChildDevices, SignInDevice } from "./ChildDevices.js";
 import { Page } from "./Page.js";
 import { Problem } from "./Problem.js";
 
@@ -47,100 +46,17 @@ interface HouseholdProps {
   readonly onMeChanged: (me: Me) => void;
   /** A call answered 401: the session ended elsewhere. */
   readonly onSessionLost: () => void;
+  /** **Use this device** signed this device in as a child (06 §9.4). */
+  readonly onHandedOver: (me: Me | null) => void;
 }
-
-const OFFLINE = "You seem to be offline. Check your connection and try again.";
-const SOMETHING_WRONG = "Something went wrong. Please try again.";
 
 /** The warning under a child's name field (06 §9.3). */
 const NAME_WARNING =
   "Other people in your household and in households you let your child play with will see this name. Don't use your child's full name.";
 
-/** The code field's warning (06 §9.2, 07 §1). */
-const CODE_WARNING =
-  "This code also lets this device make other changes to your household for 10 minutes. Never read it out or send it to anyone.";
-
 /** What a refused name says (06 §9.3: the display-name rules). */
 const BAD_NAME =
   'That name can\'t be used. Pick another: no links, long numbers or words like "admin".';
-
-/**
- * What a failed household call says, for the codes every action can meet. A `400 BAD_REQUEST`
- * means a refused name only for a call that sends one (`badRequest`); for any other it is just a
- * failure.
- */
-function problemOf(
-  result: Extract<Call<unknown>, { ok: false }>,
-  badRequest: string = SOMETHING_WRONG,
-): string {
-  if (result.status === 0) return OFFLINE;
-  switch (result.code) {
-    case "BAD_REQUEST":
-      return badRequest;
-    case "INVALID_CODE":
-      return "That code is wrong or has expired. Check the newest email, or send a new code.";
-    case "RATE_LIMITED":
-      return "That's a lot of changes for now. Please try again later.";
-    case "TOO_MANY_CHILDREN":
-      return "You already have as many child profiles as you can add.";
-    case "ONBOARDING_REQUIRED":
-    case "ADULT_CONFIRMATION_REQUIRED":
-      return "Confirm your age first, then try again.";
-    case "NOT_FOUND":
-      return "That profile isn't in your household any more.";
-    default:
-      return SOMETHING_WRONG;
-  }
-}
-
-/** The emailed code, typed: the field, its warning and a way to send a new one. */
-function CodeField({
-  email,
-  code,
-  onCode,
-  onResend,
-  pending,
-  problemId,
-}: {
-  readonly email: string | null;
-  readonly code: string;
-  readonly onCode: (code: string) => void;
-  readonly onResend: () => void;
-  readonly pending: boolean;
-  /** The form's problem line, which also describes the field. */
-  readonly problemId: string;
-}) {
-  // Ids of this instance: two forms with a code field may be on the page at once.
-  const id = useId();
-  return (
-    <div className="field">
-      <label htmlFor={`${id}-code`}>Code from your email</label>
-      <p id={`${id}-hint`} className="hint">
-        {email === null ? "We've emailed you a code." : `We've emailed a code to ${email}.`}{" "}
-        {CODE_WARNING}
-      </p>
-      <input
-        id={`${id}-code`}
-        name="code"
-        className="code-input"
-        type="text"
-        inputMode="numeric"
-        pattern="[0-9]*"
-        autoComplete="one-time-code"
-        maxLength={CODE_LENGTH + 2}
-        required
-        value={code}
-        onChange={(event) => {
-          onCode(cleanCode(event.target.value));
-        }}
-        aria-describedby={`${id}-hint ${problemId}`}
-      />
-      <button type="button" className="button secondary" disabled={pending} onClick={onResend}>
-        Send a new code
-      </button>
-    </div>
-  );
-}
 
 /** The consent screen's text (06 §9.2) and its confirmation, never pre-ticked. */
 function ConsentText({
@@ -175,86 +91,6 @@ function ConsentText({
       </label>
     </div>
   );
-}
-
-/**
- * Runs an **adult** action: once without a code, and when the server asks for one, emails a code
- * of `purpose` and waits for it (`step` becomes "code"); `submit(code)` sends it again with it.
- */
-function useAdultAction<T>(
-  api: ApiClient,
-  purpose: StepUpPurpose,
-  attempt: (code: string | undefined) => Promise<Call<T>>,
-  onDone: (data: T) => void,
-  onSessionLost: () => void,
-  /** What a `400 BAD_REQUEST` of the action itself says (a refused name, for one that sends it). */
-  badRequest: string = SOMETHING_WRONG,
-) {
-  const [step, setStep] = useState<"start" | "code">("start");
-  const [code, setCode] = useState("");
-  const [pending, setPending] = useState(false);
-  const [problem, setProblem] = useState<string | null>(null);
-  /** The error code of the last refusal, for a flow that goes back a step on one. */
-  const [refused, setRefused] = useState<string | null>(null);
-
-  async function sendCode(): Promise<void> {
-    const sent = await requestStepUpCode(api, purpose);
-    if (sent.ok) {
-      setStep("code");
-      setCode("");
-      return;
-    }
-    if (sent.status === 401) onSessionLost();
-    else setProblem(problemOf(sent));
-  }
-
-  async function submit(): Promise<void> {
-    if (pending) return;
-    setPending(true);
-    setProblem(null);
-    setRefused(null);
-    const result = await attempt(step === "code" ? code : undefined);
-    if (result.ok) {
-      setPending(false);
-      setStep("start");
-      setCode("");
-      onDone(result.data);
-      return;
-    }
-    if (result.status === 401) {
-      onSessionLost();
-      return;
-    }
-    if (result.code === "STEP_UP_REQUIRED") await sendCode();
-    else {
-      setRefused(result.code);
-      setProblem(problemOf(result, badRequest));
-    }
-    setPending(false);
-  }
-
-  async function resend(): Promise<void> {
-    if (pending) return;
-    setPending(true);
-    setProblem(null);
-    await sendCode();
-    setPending(false);
-  }
-
-  return {
-    step,
-    code,
-    setCode,
-    pending,
-    problem,
-    setProblem,
-    refused,
-    clearRefused: () => {
-      setRefused(null);
-    },
-    submit,
-    resend,
-  };
 }
 
 /** Add a child (06 §9.3): the name, then the consent, then the emailed code if asked for. */
@@ -692,6 +528,8 @@ function ChildNotifications({
 
 type Sheet =
   | { readonly kind: "add" }
+  | { readonly kind: "pair"; readonly child: Child }
+  | { readonly kind: "devices"; readonly child: Child }
   | { readonly kind: "rename"; readonly child: Child }
   | { readonly kind: "delete"; readonly child: Child };
 
@@ -703,6 +541,7 @@ export function Household({
   me,
   onMeChanged,
   onSessionLost,
+  onHandedOver,
 }: HouseholdProps) {
   const reduced = adultAge === null;
   const [children, setChildren] = useState<readonly Child[] | null>(null);
@@ -799,6 +638,19 @@ export function Household({
             {children.map((child) => (
               <li key={child.id} className="stack">
                 <h3>{child.displayName}</h3>
+                {/* A child whose consent needs renewing gets the consent screen first (07 §1). */}
+                {adultConfirmed && !child.consentRequired ? (
+                  <button
+                    type="button"
+                    className="button"
+                    onClick={() => {
+                      setDone(null);
+                      setSheet({ kind: "pair", child });
+                    }}
+                  >
+                    Sign in a device
+                  </button>
+                ) : null}
                 {reduced ? null : (
                   <ChildNotifications
                     api={api}
@@ -808,6 +660,16 @@ export function Household({
                   />
                 )}
                 <div className="row">
+                  <button
+                    type="button"
+                    className="button secondary"
+                    onClick={() => {
+                      setDone(null);
+                      setSheet({ kind: "devices", child });
+                    }}
+                  >
+                    Devices ({String(child.deviceCount)})
+                  </button>
                   {reduced ? null : (
                     <button
                       type="button"
@@ -856,6 +718,33 @@ export function Household({
           email={me.email ?? null}
           onAdded={(name) => {
             announce(`Added ${name}.`);
+          }}
+          onClose={() => {
+            setSheet(null);
+          }}
+          onSessionLost={onSessionLost}
+        />
+      ) : null}
+      {sheet?.kind === "pair" ? (
+        <SignInDevice
+          api={api}
+          appName={appName}
+          email={me.email ?? null}
+          child={sheet.child}
+          onHandedOver={onHandedOver}
+          onClose={() => {
+            setSheet(null);
+            void listChildren(api).then(show);
+          }}
+          onSessionLost={onSessionLost}
+        />
+      ) : null}
+      {sheet?.kind === "devices" ? (
+        <ChildDevices
+          api={api}
+          child={sheet.child}
+          onChanged={() => {
+            void listChildren(api).then(show);
           }}
           onClose={() => {
             setSheet(null);

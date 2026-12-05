@@ -155,6 +155,38 @@ export function childDeletedEmail(to: NormalisedEmail, context: TemplateContext)
   ]);
 }
 
+/**
+ * The notice to a managing adult that a device was signed in to a profile in their household with
+ * a pairing code (06 §9.4, 08 T33): it names no child (08 §5).
+ */
+export function childPairedEmail(to: NormalisedEmail, context: TemplateContext): EmailMessage {
+  return message(to, `A device was signed in to your ${context.appName} household`, [
+    "A device was signed in to a profile in your household. If this wasn't you, open Settings › Household and sign it out.",
+    { text: `Sign in to ${context.appName}:`, href: context.publicUrl },
+    `Signed in at about ${context.requestedAt}.`,
+  ]);
+}
+
+/**
+ * The notice to the managing adult of a child profile whose device was signed in to another
+ * profile with a pairing code (06 §9.4, 08 T39): it names no child (08 §5). `"away"` when the other
+ * profile is someone else's; `"within"` when it is the same adult's, the one notice that adult gets
+ * for the redemption, so it says both.
+ */
+export function childDeviceMovedEmail(
+  to: NormalisedEmail,
+  context: TemplateContext,
+  destination: "away" | "within",
+): EmailMessage {
+  return message(to, `A device in your ${context.appName} household moved to another profile`, [
+    destination === "within"
+      ? "A device that was signed in to a profile in your household has been signed in to another profile in your household. If this wasn't you, open Settings › Household and sign it out."
+      : "A device that was signed in to a profile in your household has been signed in to another profile.",
+    { text: `Sign in to ${context.appName}:`, href: context.publicUrl },
+    `Signed in at about ${context.requestedAt}.`,
+  ]);
+}
+
 /** "Ann", "Ann and Bo", "Ann, Bo and Cy". */
 function namesList(names: readonly string[]): string {
   if (names.length <= 1) return names[0] ?? "";
