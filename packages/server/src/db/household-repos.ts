@@ -377,12 +377,13 @@ export function householdRepo(db: Database): HouseholdRepo {
           ? null
           : and(eq(sessions.tokenHash, redemption.presentedTokenHash), created);
       // Read before it ends: whose session the device carried, and who manages them (08 T39).
+      // No two selected columns share a name: D1's batch maps rows by column name.
       const managing = alias(users, "managing");
       const endedOwner = db
         .select({
           userId: users.id,
           kind: users.kind,
-          adultId: managing.id,
+          adultId: users.ownerUserId,
           adultEmail: managing.email,
         })
         .from(sessions)
@@ -440,7 +441,7 @@ export function householdRepo(db: Database): HouseholdRepo {
           .select({
             childId: users.id,
             displayName: users.displayName,
-            adultId: managing.id,
+            adultId: users.ownerUserId,
             adultEmail: managing.email,
           })
           .from(users)
@@ -451,11 +452,11 @@ export function householdRepo(db: Database): HouseholdRepo {
         results.at(-1) as {
           childId: string;
           displayName: string | null;
-          adultId: string;
+          adultId: string | null;
           adultEmail: string | null;
         }[]
       )[0];
-      if (paired === undefined) return null;
+      if (paired === undefined || paired.adultId === null) return null;
       const ended =
         presented === null
           ? undefined
