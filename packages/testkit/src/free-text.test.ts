@@ -155,4 +155,78 @@ describe("the freeText: false check (02 §7.2)", () => {
       "action .tags has values under keys it doesn't name",
     ]);
   });
+
+  it("reads unions, nullable and recursive schemas, tuples and arrays of objects", () => {
+    const toy = toyGame();
+    interface Node {
+      readonly label: string;
+      readonly next?: Node;
+    }
+    const node: z.ZodType<Node> = z.lazy(() =>
+      z.object({ label: z.enum(["x", "y"]), next: node.optional() }).strict(),
+    ) as unknown as z.ZodType<Node>;
+    const shapes: Toy = {
+      ...toy,
+      actionSchema: z
+        .object({
+          card: z.number().int(),
+          kind: z.union([z.literal("a"), z.literal("b")]).optional(),
+          size: z.union([z.literal("auto"), z.number()]).optional(),
+          maybe: z.string().nullable().optional(),
+          chain: node.optional(),
+          pair: z.tuple([z.number(), z.number()]).optional(),
+          notes: z.array(z.object({ text: z.string() }).strict()).optional(),
+          byColour: z.record(z.enum(["red", "blue"]), z.number()).optional(),
+        })
+        .strict(),
+      validate: () => OK,
+    };
+    expect(freeTextFailures(asEngines(shapes))).toEqual([
+      "action .maybe is a string with no enum, const or closed-set mark",
+      "action .pair is a tuple: list its strings as an object's properties",
+      "action .notes[].text is a string with no enum, const or closed-set mark",
+      "action .byColour has values under keys it doesn't name",
+    ]);
+  });
+
+  it("probes a marked array of marked strings with random strings, through arrays", () => {
+    const toy = toyGame();
+    const tagged = (refuse: boolean): Toy => ({
+      ...toy,
+      actionSchema: z
+        .object({
+          card: z.number().int(),
+          rows: z
+            .array(z.object({ tags: closedSet(z.array(closedSet(z.string()))) }).strict())
+            .nullable(),
+          grid: z.array(closedSet(z.array(closedSet(z.string())))),
+        })
+        .strict(),
+      validate: (state, seat, action) => {
+        const { rows, grid } = action as unknown as {
+          rows: { tags: string[] }[] | null;
+          grid: string[][];
+        };
+        const strange = [...(rows ?? []).map((row) => row.tags), ...grid].flat();
+        if (refuse && strange.some((tag) => tag !== "ok")) {
+          return { code: "NOT_IN_HAND" } satisfies GameError;
+        }
+        return toy.validate(state, seat, action, {});
+      },
+      test: {
+        ...toy.test,
+        randomAction: (state, seat, rng) => ({
+          ...toy.test.randomAction(state, seat, rng, {}),
+          // Sometimes no rows at all: the probe skips what isn't there.
+          rows: rng.nextInt(2) === 0 ? null : [{ tags: ["ok"] }, { tags: [] }],
+          grid: [["ok"], ["ok", "ok"]],
+        }),
+      },
+    });
+    expect(freeTextFailures(asEngines(tagged(true)))).toEqual([]);
+    expect(freeTextFailures(asEngines(tagged(false)))).toEqual([
+      "action .rows[].tags is marked as a closed set, but a random value there was accepted",
+      "action .grid[] is marked as a closed set, but a random value there was accepted",
+    ]);
+  });
 });
