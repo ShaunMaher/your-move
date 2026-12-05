@@ -7,7 +7,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { App } from "../App.js";
-import { CONFIG, fakeApi, json, ME, problem } from "../test-support.js";
+import { forgetCatalog } from "../catalog.js";
+import { CATALOG, CONFIG, fakeApi, json, ME, problem } from "../test-support.js";
 
 const ON = { ...CONFIG, childProfiles: { adultAge: 18 } };
 const ADULT = { ...ME, adultAttested: true };
@@ -15,7 +16,10 @@ const ADULT = { ...ME, adultAttested: true };
 beforeEach(() => {
   window.history.replaceState(null, "", "/settings/household");
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  forgetCatalog();
+});
 
 function child(over: Record<string, unknown> = {}) {
   return {
@@ -270,6 +274,92 @@ describe("Settings › Household", () => {
       expect(screen.queryByRole("button", { name })).toBeNull();
     }
     expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+
+  const GAME = {
+    id: "g1",
+    gameType: "words",
+    status: "active",
+    endReason: null,
+    players: [
+      { userId: "c1", displayName: "Leo", seat: 0, state: "playing" },
+      { userId: "u1", displayName: "Sam", seat: 1, state: "playing" },
+    ],
+    summary: { headline: [{ seat: 0 }, " leads"] },
+    createdAt: 0,
+    lastActionAt: 0,
+  };
+  const ENDED = {
+    ...GAME,
+    id: "g2",
+    status: "finished",
+    endReason: "out",
+    summary: { headline: [{ seat: 1 }, " won"] },
+  };
+
+  // A lobby another created: the child's own row an invitation, with no name for the others'.
+  const INVITED = {
+    ...GAME,
+    id: "g3",
+    status: "lobby",
+    players: [
+      { userId: "c1", displayName: "Leo", seat: null, state: "invited" },
+      { displayName: null, seat: null, state: "invited" },
+    ],
+    summary: { headline: ["Waiting for 1 player"] },
+  };
+
+  it("lists a child's games with the public summary and takes the child out after confirming (alpha A36)", async () => {
+    let out = false;
+    const { calls } = app({
+      "GET /api/v1/household/children": json({ children: [child()] }),
+      "GET /api/v1/catalog": json(CATALOG),
+      "GET /api/v1/household/children/c1/games": () =>
+        json({ games: out ? [ENDED] : [GAME, ENDED, INVITED], nextCursor: null }),
+      "POST /api/v1/household/children/c1/games/g1/leave": () => {
+        out = true;
+        return new Response(null, { status: 204 });
+      },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Games" }));
+    const sheet = await screen.findByRole("dialog", { name: "Leo's games" });
+    expect(await within(sheet).findByText("Leo leads")).toBeTruthy();
+    expect(within(sheet).getAllByText("Words with Sam")).toHaveLength(2);
+    expect(within(sheet).getByText("Words with Invited player")).toBeTruthy();
+    // Only a game Leo is still in can be left: the active game and the invitation, not the finished.
+    const [first, ...rest] = within(sheet).getAllByRole("button", {
+      name: "Take Leo out of this game",
+    });
+    expect(rest).toHaveLength(1);
+    if (first === undefined) throw new Error("no Take out");
+    fireEvent.click(first);
+    expect(
+      within(sheet).getByText(/Take Leo out of this game\? Before Leo's first move, Leo declines/u),
+    ).toBeTruthy();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Take Leo out" }));
+    await within(sheet).findByText("Took Leo out of the game.");
+    await waitFor(() => {
+      expect(within(sheet).queryByText("Leo leads")).toBeNull();
+    });
+    expect(calls.some((call) => call.path.endsWith("/games/g1/leave"))).toBe(true);
+  });
+
+  it("keeps the games and Take out in the reduced Household (06 §9.1)", async () => {
+    app(
+      {
+        "GET /api/v1/household/children": json({ children: [child()] }),
+        "GET /api/v1/household/children/c1/games": json({ games: [GAME], nextCursor: null }),
+      },
+      CONFIG,
+      { ...ME, managesChildren: true },
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Games" }));
+    const sheet = await screen.findByRole("dialog", { name: "Leo's games" });
+    expect(
+      await within(sheet).findByRole("button", { name: "Take Leo out of this game" }),
+    ).toBeTruthy();
+    // Without the catalog, the type's id stands in for its name.
+    expect(within(sheet).getByText("words with Sam")).toBeTruthy();
   });
 
   it("isn't there for an adult with no children while child profiles are off", async () => {

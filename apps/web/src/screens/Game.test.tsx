@@ -68,6 +68,8 @@ function open(
     sourceUrl?: string;
     /** A child profile's session (07 §1 Child mode), with its adult's name. */
     child?: string;
+    /** `childProfiles` on in the config. */
+    childProfiles?: boolean;
   } = {},
 ) {
   const fake = fakeApi({
@@ -86,6 +88,7 @@ function open(
         pushKey={options.pushKey}
         id="g1"
         sourceUrl={options.sourceUrl}
+        childProfiles={options.childProfiles}
         onSessionLost={lost}
         loadClient={() => Promise.resolve(client)}
       />
@@ -407,6 +410,22 @@ describe("the lobby", () => {
       expect(window.location.pathname).toBe("/");
     });
     expect(posts(calls, "decline")).toHaveLength(1);
+  });
+
+  it("offers no Block of someone in your household, which the server refuses until A35 (A36-P-4)", async () => {
+    open(
+      {
+        "GET /api/v1/games/g1": json({ game: invited(), view: null }),
+        "GET /api/v1/players/household": json({
+          players: [{ userId: "u1", displayName: "Robin" }],
+        }),
+      },
+      { childProfiles: true },
+    );
+    await screen.findByRole("button", { name: "Decline" });
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Block Robin" })).toBeNull();
+    });
   });
 
   it("lets an invitee block the creator, after saying what a block does, and goes home (A23)", async () => {
@@ -1888,18 +1907,18 @@ describe("child mode (07 §1, 06 §9.8; alpha A34)", () => {
   const NOTICE_LINE = /^Sam set this up for you\./u;
   afterEach(removeFakePush);
 
-  it("carries the notice in the menu, without Report a problem or New game", async () => {
+  it("carries the notice in the menu, with New game (alpha A36) and without Report a problem", async () => {
     open({}, { child: "Sam" });
     await screen.findByRole("region", { name: "Fake board" });
     click("Menu");
     const menu = screen.getByRole("dialog", { name: "Menu" });
     expect(within(menu).getByText(NOTICE_LINE)).toBeDefined();
     expect(within(menu).queryByRole("button", { name: "Report a problem" })).toBeNull();
-    expect(within(menu).queryByRole("link", { name: "New game" })).toBeNull();
+    expect(within(menu).getByRole("link", { name: "New game" })).toBeDefined();
     expect(within(menu).getByRole("link", { name: "Your games" })).toBeDefined();
   });
 
-  it("carries the notice on the finished screen, with no rematch yet", async () => {
+  it("carries the notice on the finished screen, with Rematch (alpha A36)", async () => {
     open(
       {
         "GET /api/v1/games/g1": withView(
@@ -1918,8 +1937,10 @@ describe("child mode (07 §1, 06 §9.8; alpha A34)", () => {
     );
     const card = await screen.findByRole("region", { name: "Final result" });
     expect(within(card).getByText(NOTICE_LINE)).toBeDefined();
-    expect(within(card).queryByRole("button", { name: "Rematch" })).toBeNull();
-    expect(within(card).getByRole("link", { name: "Back to games" }).className).toBe("button");
+    expect(within(card).getByRole("button", { name: "Rematch" })).toBeDefined();
+    expect(within(card).getByRole("link", { name: "Back to games" }).className).toBe(
+      "button secondary",
+    );
   });
 
   it("offers no notifications after accepting an invitation", async () => {

@@ -145,3 +145,14 @@ export const THUMB_LAYOUT_TEST_TIMEOUT_MS = 120_000;
  * pinned image (2026-11-29): 14.7 s WebKit, 10.4 s Chromium.
  */
 export const EIGHT_PLAYERS_TEST_TIMEOUT_MS = 240_000;
+
+/**
+ * The child-game test (child-games.spec.ts, alpha A36): one sign-in, a child added with an emailed
+ * code, a device paired, a paths game of two by household pick and accepted on the child's device,
+ * two markers and a few tiles each checked on both pages, a resignation, a rematch from the
+ * child's finished screen, and the adult taking the child out of it from Household. The paths
+ * game's steps with two people instead of four, plus the household steps, so the full words
+ * game's 120 s. PROVISIONAL: a margin over local runs, to be re-measured on the CI runner from the
+ * first pipeline that runs it, and then set from that.
+ */
+export const CHILD_GAME_TEST_TIMEOUT_MS = 120_000;

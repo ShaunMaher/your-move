@@ -19,8 +19,9 @@ import {
 
 import { environmentCpuBudget, readCpuBudget } from "./budget.js";
 import { canonical, isPlainJson, sameJson } from "./canonical.js";
-import { resolveCombos } from "./combos.js";
+import { optionsContext, resolveCombos } from "./combos.js";
 import { checkCpu } from "./cpu.js";
+import { freeTextProblems } from "./free-text.js";
 import { checkManifest } from "./manifest.js";
 import { scriptedRandom, seededRandom } from "./random.js";
 import {
@@ -1013,6 +1014,17 @@ export function runKit(engines: GameEngines, given: KitOptions): KitReport {
   for (const def of Object.values(engines)) {
     kit.claims(def);
     const combos = resolveCombos(kit, def, options);
+    if (options.manifest?.freeText === false) {
+      // The declaration that lets a game type seat a child (02 §7.2): checked in every shard.
+      const ctx = optionsContext(def, options);
+      try {
+        for (const message of freeTextProblems(def, combos, ctx, base)) {
+          kit.fail("freeText", message, { version: def.version });
+        }
+      } catch (error) {
+        kit.fail("freeText", `the check threw ${errorName(error)}`, { version: def.version });
+      }
+    }
     // Fast mode spreads its games over all of the version's combinations, played or not.
     const perCombo =
       options.games ??

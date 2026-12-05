@@ -24,9 +24,18 @@ import type {
   TransitionResult,
   UserRecord,
 } from "../db/repositories.js";
+import { firstDisallowed, sameHousehold } from "../household/allowed.js";
+import { readHousehold } from "../household/read.js";
 import { ApiError } from "../http/api-error.js";
 import type { AppEnv, Platform } from "../platform.js";
-import { blockEffect, type GameContext, LOBBY_LIFETIME_MS, SERVER_ATTEMPTS } from "./lifecycle.js";
+import {
+  blockEffect,
+  disallowedEffect,
+  type GameContext,
+  LOBBY_LIFETIME_MS,
+  rowUserIds,
+  SERVER_ATTEMPTS,
+} from "./lifecycle.js";
 import { memberRow } from "./present.js";
 
 /** `GET /api/v1/blocks` lists this many a page (05 §Conventions: at most 100). */
@@ -108,34 +117,77 @@ export function registerBlockRoutes(app: OpenAPIHono<AppEnv>, deps: BlockRouteDe
     log.warn("block's lobby change kept losing races", { attempts: SERVER_ATTEMPTS });
   };
 
+  /**
+   * A block's effect in one lobby with a child (06 §9.7 rule 5): each pair of its rows no longer
+   * allowed gets a block's lobby effect, with the blocker rule 5 names, each as that person's own
+   * transition, until every pair left is allowed. A lost race reloads and judges again (03 §5.2).
+   */
+  const settleHousehold = async (gameId: string): Promise<void> => {
+    let lost = 0;
+    // Each effect takes one row out of the lobby, so it settles within as many steps as it has
+    // rows, plus the races it may lose.
+    for (let step = 0, steps = 1; step < steps; step++) {
+      const loaded = await repos.games.load(gameId);
+      if (loaded?.game.status !== "lobby") return;
+      steps = loaded.players.length + SERVER_ATTEMPTS;
+      const household = await readHousehold(repos, rowUserIds(loaded.players));
+      const pair = firstDisallowed(household, loaded.players);
+      if (pair === null) return;
+      const writes = disallowedEffect(contextOf(loaded), pair.blocker, pair.other, now());
+      if (writes === null) return;
+      // No push: lobby removals and declines reach the members as realtime only (02 §4).
+      if ((await applyAs(loaded, writes, pair.blocker)) === "stale" && ++lost >= SERVER_ATTEMPTS) {
+        // The lobby's next Start or accept writes the same effect (06 §9.7 rule 4).
+        log.warn("block's household lobby change kept losing races", { attempts: lost });
+        return;
+      }
+    }
+  };
+
+  /** Runs one lobby's change; the block stands whatever happens there. */
+  const safely = async (change: () => Promise<void>): Promise<void> => {
+    try {
+      await change();
+    } catch (error) {
+      // The accept, join and start checks still keep the pair apart there, and a repeat retries.
+      log.warn("block's lobby change failed", {
+        errorClass:
+          error instanceof ApiError
+            ? error.code
+            : error instanceof Error
+              ? error.name
+              : typeof error,
+      });
+    }
+  };
+
   app.openapi(createBlockRoute, async (c) => {
     const user = userOf(c);
     await limit(user, "WRITES_USER_MINUTE");
     const { userId } = c.req.valid("json");
     if (!(await repos.users.canBlock(user.id, userId))) throw ApiError.of("NOT_FOUND");
+    // Until household links bring the household blocks routes and their unblock (A35), a block
+    // within one household couldn't be undone, and would cut a child off from all of it: refused
+    // (A36-P-4, open-questions Q20f). Asked only of someone you share a game with.
+    const pair = await repos.users.findByIds([user.id, userId]);
+    if (sameHousehold(pair)) throw ApiError.of("NOT_ALLOWED");
     const at = now();
     await repos.users.block(user.id, userId, at);
-    const lobbies = await repos.games.blockableLobbies(user.id, userId, {
-      createdAfter: at - LOBBY_LIFETIME_MS,
-      installed: deps.installed,
+    const window = { createdAfter: at - LOBBY_LIFETIME_MS, installed: deps.installed };
+    // First the lobbies with a child where the block makes a pair no longer allowed (06 §9.7
+    // rule 5: a block by or of a managing adult reaches their children), then the rest, within
+    // the one per-call budget (05 §Blocks, 09 §3).
+    const withChild = await repos.games.householdLobbies(user.id, userId, {
+      ...window,
       limit: deps.lobbiesPerCall,
     });
-    for (const gameId of lobbies) {
-      try {
-        await applyIn(gameId, user.id, userId);
-      } catch (error) {
-        // The block stands whatever happened in one lobby: the accept, join and start checks
-        // still keep the pair apart there, and a repeat retries.
-        log.warn("block's lobby change failed", {
-          errorClass:
-            error instanceof ApiError
-              ? error.code
-              : error instanceof Error
-                ? error.name
-                : typeof error,
-        });
-      }
-    }
+    for (const gameId of withChild) await safely(() => settleHousehold(gameId));
+    const left = deps.lobbiesPerCall - withChild.length;
+    const lobbies =
+      left <= 0
+        ? []
+        : await repos.games.blockableLobbies(user.id, userId, { ...window, limit: left });
+    for (const gameId of lobbies) await safely(() => applyIn(gameId, user.id, userId));
     return c.body(null, 204);
   });
 

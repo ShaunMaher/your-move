@@ -49,7 +49,15 @@ import type {
   Repositories,
 } from "./repositories.js";
 import { UNPLAYED } from "./repositories.js";
-import { gameActions, gamePlayers, gameResources, games, invites, joinLinks } from "./schema.js";
+import {
+  gameActions,
+  gamePlayers,
+  gameResources,
+  games,
+  invites,
+  joinLinks,
+  users,
+} from "./schema.js";
 
 /** The `game_actions` columns history may show: never `action` or `rng` (04 invariant 4). */
 const PUBLIC_ACTION_COLUMNS = {
@@ -263,11 +271,15 @@ function gameRepo(db: Database): GameRepo {
             turnTimeoutDays: games.turnTimeoutDays,
             startedAt: games.startedAt,
             lastActionAt: games.lastActionAt,
+            createdAt: games.createdAt,
             version: games.version,
             state: sql<string | null>`CASE WHEN ${games.status} = 'active' THEN ${games.state} END`,
-            finalSummary: sql<
-              string | null
-            >`CASE WHEN ${gamePlayers.seat} IS NOT NULL THEN json_extract(${games.finalViews}, '$.seats[' || ${gamePlayers.seat} || '].summary') END`,
+            finalSummary:
+              query.publicSummary === true
+                ? sql<string | null>`json_extract(${games.finalViews}, '$.public.summary')`
+                : sql<
+                    string | null
+                  >`CASE WHEN ${gamePlayers.seat} IS NOT NULL THEN json_extract(${games.finalViews}, '$.seats[' || ${gamePlayers.seat} || '].summary') END`,
           },
           member: gamePlayers,
         })
@@ -322,6 +334,33 @@ function gameRepo(db: Database): GameRepo {
             IS_MEMBER,
             eq(games.status, "lobby"),
             lte(games.createdAt, createdBefore),
+          ),
+        )
+        .orderBy(asc(games.createdAt), asc(games.id))
+        .limit(limit);
+      return rows.map((row) => row.id);
+    },
+    async householdLobbies(blockerId, blockedId, { createdAfter, installed, limit }) {
+      if (installed.length === 0) return [];
+      // An `invited` or `joined` row in the game of `id` or one of their children; with
+      // `childOnly`, of a child profile only. Over-including a lobby only costs a look at it.
+      const holds = (id: string, childOnly: boolean) =>
+        sql`EXISTS (SELECT 1 FROM ${gamePlayers} JOIN ${users} ON ${users.id} = ${gamePlayers.userId} WHERE ${gamePlayers.gameId} = ${games.id} AND ${gamePlayers.state} IN ('invited', 'joined') AND (${users.id} = ${id} OR (${users.kind} = 'child' AND ${users.ownerUserId} = ${id})) AND (${childOnly ? 1 : 0} = 0 OR ${users.kind} = 'child'))`;
+      const rows = await db
+        .select({ id: games.id })
+        .from(games)
+        .where(
+          and(
+            eq(games.status, "lobby"),
+            gt(games.createdAt, createdAfter),
+            or(
+              ...installed.map((pair) =>
+                and(eq(games.gameType, pair.gameType), eq(games.gameVersion, pair.gameVersion)),
+              ),
+            ),
+            holds(blockerId, false),
+            holds(blockedId, false),
+            or(holds(blockerId, true), holds(blockedId, true)),
           ),
         )
         .orderBy(asc(games.createdAt), asc(games.id))

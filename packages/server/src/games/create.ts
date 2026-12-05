@@ -24,15 +24,32 @@
  * whose seats are all filled this way (05 Created), unless a join link was asked for: it is created
  * in the same batch, its token returned once for the response's URL, and the game waits for the
  * creator's Start (06 §6.8, alpha A18).
+ *
+ * A request with a child, as creator or pick, is a game with a child (06 §9.7, alpha A36), judged
+ * in rule 1's three steps so a refusal answers nothing about the invitees' ties with each other:
+ * step 1, each pick is one the creator may pick (`allowed()` with the creator where either is a
+ * child; an adult pick a past opponent or the managing adult of a child in the request) or the
+ * request is `400 INVALID_INVITEES`; step 2, the game's own rules (`400 CHILD_RESTRICTED`, details
+ * in 05's order; an uploaded resource `400 INVALID_OPTIONS`); step 3, after every other check,
+ * `allowed()` among the invitees themselves, `400 INVALID_INVITEES` with no details. Every pick is
+ * an invitation, never an add, and the invitation email names no one (06 §9.8).
  */
 import type { z } from "@hono/zod-openapi";
-import { isGameError, type GameError, type OptionsContext } from "@your-move/sdk";
+import {
+  isGameError,
+  type GameError,
+  type OptionsContext,
+  type ResourceKind,
+} from "@your-move/sdk";
 import type { CreateGameBodySchema } from "@your-move/shared";
 
 import { normaliseAddress, type NormalisedEmail } from "../accounts/email.js";
 import { checkLimits, type LimitCheck, limitOf } from "../auth/limits.js";
 import { emailId, type Subkeys } from "../crypto/subkeys.js";
 import type { NewGamePlayer, UserRecord } from "../db/repositories.js";
+import type { Household } from "../household/allowed.js";
+import { picksAllowedTogether, picksAllowedWithCreator } from "../household/picks.js";
+import { readHousehold } from "../household/read.js";
 import { ApiError } from "../http/api-error.js";
 import type { Platform } from "../platform.js";
 import { expireOverdueLobbies } from "./expiry.js";
@@ -138,13 +155,55 @@ function invitees(body: CreateGameBody, creator: UserRecord, seats: number): Inv
 }
 
 /**
- * Every picked id must be a past opponent the creator may pick: no block either way, an onboarded
- * human (06 §6.1). Anything else is `INVALID_INVITEES`, the same answer whatever the reason.
+ * Rule 1's steps 1 and 2 of a create request with a child (06 §9.7): each pick against the
+ * creator (`400 INVALID_INVITEES`, the answer for any pick that can't be picked), then the game's
+ * own refusals, `400 CHILD_RESTRICTED` with the first that applies, and an uploaded resource
+ * refused as someone else's upload is (02 §2.1 rule 7). Bearer tokens don't exist yet (M3), so
+ * the token refusal comes with them; AI seats likewise (M8), so `agents` can't apply. Returns the
+ * household read, for step 3.
  */
-async function checkPicked(deps: CreateDeps, creator: UserRecord, picked: readonly string[]) {
-  if (picked.length === 0) return;
-  const pickable = new Set(await deps.platform.repos.users.pickableOpponents(creator.id, picked));
-  if (picked.some((id) => !pickable.has(id))) throw ApiError.of("INVALID_INVITEES");
+function childRequestSteps1And2(
+  deps: CreateDeps,
+  creator: UserRecord,
+  type: GameType,
+  body: CreateGameBody,
+  requested: readonly { readonly kind: ResourceKind; readonly id: string }[],
+  read: { readonly household: Household; readonly pastOpponents: ReadonlySet<string> },
+): Household {
+  const { config } = deps.platform;
+  const { household } = read;
+  const picked = body.invitees.flatMap((invitee) => ("userId" in invitee ? [invitee.userId] : []));
+  const picks = picked.map((id) => household.users.get(id));
+  // Children have no past opponents (rule 6), and a child is never one: only an adult creator's
+  // adult picks count.
+  const pastOpponents = new Set(
+    creator.kind === "human"
+      ? picks.flatMap((user) =>
+          user?.kind === "human" && read.pastOpponents.has(user.id) ? [user.id] : [],
+        )
+      : [],
+  );
+  if (!picksAllowedWithCreator(household, { creator, picks, pastOpponents }, config)) {
+    throw ApiError.of("INVALID_INVITEES");
+  }
+  // TODO(M3): a bearer-token request that picks a child is `403 NOT_ALLOWED` here (06 §9.7 rule 2).
+  // TODO(M8): AI seats in a game with a child are `CHILD_RESTRICTED` with `agents`, after `gameType`.
+  const restriction = !type.seatsChild
+    ? "gameType"
+    : body.invitees.some((invitee) => "email" in invitee)
+      ? "emailInvitees"
+      : body.joinLink === true
+        ? "joinLink"
+        : (body.aiAssistance ?? "off") !== "off"
+          ? "aiAssistance"
+          : null;
+  if (restriction !== null) throw ApiError.of("CHILD_RESTRICTED", restriction);
+  for (const resource of requested) {
+    if (deps.resources.describe(resource.kind, resource.id)?.source === "upload") {
+      throw ApiError.of("INVALID_OPTIONS", { code: deps.resources.unknownCode(resource.kind) });
+    }
+  }
+  return household;
 }
 
 /**
@@ -309,8 +368,33 @@ export async function createGame(
     });
   }
 
-  await checkPicked(deps, creator, picked);
-  const pickedUsers = new Map((await repos.users.findByIds(picked)).map((user) => [user.id, user]));
+  const pickedUsers = new Map(
+    (picked.length === 0 ? [] : await repos.users.findByIds(picked)).map((user) => [user.id, user]),
+  );
+  // The same reads for every request with picks, whether or not one is a child's, so the work
+  // never tells anyone holding a user id whether it is a child's (06 §9.7 rule 2, A36-P-8): the
+  // household read and the creator's past opponents among the picks.
+  const read =
+    picked.length === 0 && creator.kind !== "child"
+      ? null
+      : {
+          household: await readHousehold(repos, [creator.id, ...picked]),
+          pastOpponents: new Set(
+            picked.length === 0 ? [] : await repos.users.pickableOpponents(creator.id, picked),
+          ),
+        };
+  // A game with a child (06 §9.7): the creator or a pick is a child profile. Judged by rule 1's
+  // three steps; a request without a child, exactly as before.
+  const withChild =
+    creator.kind === "child" || [...pickedUsers.values()].some((user) => user.kind === "child");
+  const household =
+    withChild && read !== null
+      ? childRequestSteps1And2(deps, creator, type, body, requested, read)
+      : null;
+  if (!withChild && picked.some((id) => read?.pastOpponents.has(id) !== true)) {
+    // Every pick a past opponent the creator may pick (06 §6.1): the same answer whatever the reason.
+    throw ApiError.of("INVALID_INVITEES");
+  }
 
   const emailIds = await Promise.all(emails.map((email) => emailId(keys, email)));
   // The live-game caps are read before the insert, so concurrent creates can pass them together
@@ -354,6 +438,12 @@ export async function createGame(
   ];
   const limits = await checkLimits(repos, config, now, checks);
   if (limits.some((limit) => limit.exceeded)) throw ApiError.of("RATE_LIMITED");
+  // Rule 1's step 3, last of every check: allowed() among the invitees themselves (06 §9.7), so
+  // the answer about two invitees comes only with a request that is otherwise valid.
+  if (household !== null) {
+    const picks = picked.flatMap((id) => pickedUsers.get(id) ?? []);
+    if (!picksAllowedTogether(household, picks)) throw ApiError.of("INVALID_INVITEES");
+  }
 
   // The same lookup and the same row for every address, whatever it resolves to (Q3).
   const found = await Promise.all(emails.map((email) => repos.users.findByEmail(email)));
@@ -380,7 +470,8 @@ export async function createGame(
     seated.push(userId);
     const base = { id: crypto.randomUUID(), userId, lastSeenVersion: NEVER_SEEN };
     if (inert) return { ...base, state: "invited", delivery: "inert" };
-    if (!addsAtOnce(aiAssistance, pickedUsers.get(userId), picked.length)) {
+    // Every pick in a game with a child is an invitation (06 §9.7 rule 3).
+    if (withChild || !addsAtOnce(aiAssistance, pickedUsers.get(userId), picked.length)) {
       return { ...base, state: "invited", delivery: "normal" };
     }
     // Unread until they open it, like an invitation (04 `last_seen_version`).
@@ -438,7 +529,7 @@ export async function createGame(
   });
   const mail = await planInviteMail(
     { platform, keys },
-    { creator, gameName: type.manifest.name, addresses, picked: picks },
+    { creator, gameName: type.manifest.name, addresses, picked: picks, withChild },
     now,
   );
   // Who gets the generic invitation push: every `normal` invitation with a user (06 §6.2).
@@ -520,7 +611,13 @@ export async function createGame(
     added: pickedRows.flatMap((row) =>
       row.state === "joined" && row.userId != null ? [row.userId] : [],
     ),
-    invitations: emails.length === 0 && picks.length === 0 ? null : { mail, invited },
+    // Every pick counts, a child's too: it has no address to mail, but gets the push (06 §9.10).
+    // Any pick seated as an invitation (`inert` too, so the work doesn't depend on which), a
+    // child without an address included (06 §9.7 rule 2).
+    invitations:
+      emails.length === 0 && !pickedRows.some((row) => row.state === "invited")
+        ? null
+        : { mail, invited },
     joinToken,
   };
 }

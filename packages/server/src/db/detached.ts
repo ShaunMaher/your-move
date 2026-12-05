@@ -124,6 +124,7 @@ const METHODS = {
     createRematch: true,
     rematchRead: true,
     blockableLobbies: true,
+    householdLobbies: true,
     departures: true,
     get: true,
     load: true,

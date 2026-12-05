@@ -406,6 +406,7 @@ export function App({ api }: AppProps) {
         appName={boot.config.appName}
         pushKey={pushKey}
         ownEmail={me.email ?? ""}
+        childProfiles={boot.config.childProfiles !== undefined}
         onSessionLost={sessionLost}
       />
     );
@@ -418,6 +419,7 @@ export function App({ api }: AppProps) {
         pushKey={pushKey}
         id={gameId}
         sourceUrl={httpsUrl(boot.config.sourceUrl)}
+        childProfiles={boot.config.childProfiles !== undefined}
         onSessionLost={sessionLost}
       />
     );

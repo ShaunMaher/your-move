@@ -268,7 +268,7 @@ function Results({
   const asked = needed.filter((person) => !hidden.has(person.userId));
   const creator = game.players.find((player) => player.isCreator);
   const youCreated = creator?.isYou === true;
-  // A child's rematch comes with its game creation in A36 (07 §1 Child mode).
+  // Who a child plays with comes from its household, never from adding players (06 §9.7 rule 6).
   const child = useChildMode() !== null;
   async function add(person: Addable): Promise<string | null> {
     const failure = await onAddPlayer(person.userId);
@@ -278,7 +278,7 @@ function Results({
   async function rematchOrAsk(): Promise<string | null> {
     const failure = await onRematch();
     if (failure === null) return null;
-    if (failure.code !== "INVALID_INVITEES") return failure.message;
+    if (failure.code !== "INVALID_INVITEES" || child) return failure.message;
     if (!youCreated) {
       // Perhaps they joined by link and weren't added: only the creator can add them (06 §6.11).
       // A creator whose account was deleted has no name to ask by (A19-P2-1).
@@ -341,7 +341,7 @@ function Results({
           ))}
         </div>
       ) : null}
-      {game.status === "finished" && game.rematch !== undefined && !child ? (
+      {game.status === "finished" && game.rematch !== undefined ? (
         <RematchButton
           label={rematch}
           onRematch={rematchOrAsk}
@@ -352,7 +352,7 @@ function Results({
           }
         />
       ) : null}
-      <Link to="/" className={rematch === null || child ? "button" : "button secondary"}>
+      <Link to="/" className={rematch === null ? "button" : "button secondary"}>
         Back to games
       </Link>
     </section>
@@ -369,7 +369,7 @@ export function Frame(props: FrameProps) {
   const over = game.status !== "active";
   const canResign = game.status === "active" && game.yourSeat !== null && game.available;
   const seated = game.players.filter((player) => player.seat !== null);
-  // A child has no Report a problem (07 §1 Child mode) and starts no games until A36.
+  // A child has no Report a problem (07 §1 Child mode).
   const child = useChildMode() !== null;
 
   function close() {
@@ -485,11 +485,9 @@ export function Frame(props: FrameProps) {
             <Link to="/" className="button secondary">
               Your games
             </Link>
-            {child ? null : (
-              <Link to="/new" className="button secondary">
-                New game
-              </Link>
-            )}
+            <Link to="/new" className="button secondary">
+              New game
+            </Link>
           </nav>
           <ChildNotice />
           <dl className="details">

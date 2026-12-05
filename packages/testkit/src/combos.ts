@@ -194,3 +194,21 @@ function context(
   }
   return { config: config.data, resources: [] };
 }
+
+/**
+ * What `resolveOptions` sees, as {@link resolveCombos} works it out, for checks that run after it;
+ * null when it can't be had (`resolveCombos` has reported why).
+ */
+export function optionsContext(
+  def: AnyGameDefinition,
+  kitOptions: KitOptions,
+): OptionsContext | null {
+  if (kitOptions.context !== undefined) return kitOptions.context;
+  try {
+    if (def.test.context !== undefined) return def.test.context();
+  } catch {
+    return null;
+  }
+  const config = def.configSchema.safeParse({});
+  return config.success ? { config: config.data, resources: [] } : null;
+}

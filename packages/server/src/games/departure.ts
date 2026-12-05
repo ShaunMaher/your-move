@@ -80,26 +80,45 @@ export async function leaveGames(
 
 /** One game's step from a fresh read, retried on a lost race (03 §5.2); true once nothing is left. */
 async function leaveOne(deps: DepartureDeps, gameId: string, userId: string): Promise<boolean> {
-  const { platform } = deps;
-  const { repos } = platform;
-  for (let attempt = 0; attempt < SERVER_ATTEMPTS; attempt++) {
-    const now = platform.now().getTime();
-    // An overdue lobby is expired first, which takes it out of the step (03 §8).
-    const loaded = await loadCurrent(repos, gameId, userId, now);
-    const row = loaded?.players.find((player) => player.userId === userId);
-    if (loaded === null || row === undefined) return true;
-    const outcome = departure(gameContext(loaded, deps.registry, deps.random), row, now);
-    if (outcome === null) return true;
-    const writes = isModuleOutcome(outcome) ? outcome.writes : outcome;
-    if ((await repos.games.applyTransition(gameId, loaded.game.version, writes)) === "ok") {
-      notify(deps, loaded, writes, userId, isModuleOutcome(outcome) ? outcome.describe : null);
-      return true;
-    }
-  }
-  platform.log.warn("account deletion's game step kept losing races", {
+  const outcome = await depart(deps, gameId, userId, "system");
+  if (outcome !== "stale") return true;
+  deps.platform.log.warn("account deletion's game step kept losing races", {
     attempts: SERVER_ATTEMPTS,
   });
   return false;
+}
+
+/**
+ * Takes `userId` out of one game as their own transition (02 §4): a resign or the decline rule in
+ * a game under way, Cancel, Leave or Decline in a lobby, whichever applies, from a fresh read and
+ * retried on a lost race (03 §5.2). `via` is how the transition is recorded (04
+ * `game_actions.via`): `system` for account deletion, `app` when the managing adult takes a child
+ * out (06 §9.9). `left` when it was written, `nothing` when nothing applies (no seat that could
+ * hold the game up), `missing` when the user holds no row in the game, `stale` when every attempt
+ * lost.
+ */
+export async function depart(
+  deps: DepartureDeps,
+  gameId: string,
+  userId: string,
+  via: "app" | "system",
+): Promise<"left" | "nothing" | "missing" | "stale"> {
+  const { repos } = deps.platform;
+  for (let attempt = 0; attempt < SERVER_ATTEMPTS; attempt++) {
+    const now = deps.platform.now().getTime();
+    // An overdue lobby is expired first, which takes it out of the step (03 §8).
+    const loaded = await loadCurrent(repos, gameId, userId, now);
+    const row = loaded?.players.find((player) => player.userId === userId);
+    if (loaded === null || row === undefined) return "missing";
+    const outcome = departure(gameContext(loaded, deps.registry, deps.random), row, now, via);
+    if (outcome === null) return "nothing";
+    const writes = isModuleOutcome(outcome) ? outcome.writes : outcome;
+    if ((await repos.games.applyTransition(gameId, loaded.game.version, writes)) === "ok") {
+      notify(deps, loaded, writes, userId, isModuleOutcome(outcome) ? outcome.describe : null);
+      return "left";
+    }
+  }
+  return "stale";
 }
 
 /**

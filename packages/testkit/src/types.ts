@@ -13,12 +13,21 @@ import type { GameManifest, OptionsContext, Resources } from "@your-move/sdk";
 export type KitMode = "fast" | "full";
 
 /**
- * The kit's checks (02 §6), plus the manifest check of 02 §7.2.
+ * The kit's checks (02 §6), plus the manifest check of 02 §7.2 and, for a manifest that declares
+ * `freeText: false`, that declaration's check (02 §7.2).
  *
  * @public
  */
 export type KitProperty =
-  "schema" | "replay" | "secrecy" | "termination" | "turns" | "cpu" | "isolation" | "manifest";
+  | "schema"
+  | "replay"
+  | "secrecy"
+  | "termination"
+  | "turns"
+  | "cpu"
+  | "isolation"
+  | "manifest"
+  | "freeText";
 
 /**
  * One failed check.
@@ -43,7 +52,10 @@ export interface KitFailure {
  */
 export interface KitOptions {
   readonly mode: KitMode;
-  /** The package's manifest: when given, it must agree with every engine (02 §7.2). */
+  /**
+   * The package's manifest: when given, it must agree with every engine (02 §7.2), and a
+   * `freeText: false` declaration is checked against the option and action schemas.
+   */
   readonly manifest?: GameManifest;
   /** Option inputs to play, overriding the module's `test.optionInputs`. */
   readonly optionInputs?: readonly unknown[];

@@ -76,6 +76,8 @@ export interface InviteMailInput {
   readonly addresses: readonly MailTarget[];
   /** The picked past opponents seated as invitations (not added): none counts toward those. */
   readonly picked: readonly MailTarget[];
+  /** A game with a child: its invitation emails name no player (06 §9.10). */
+  readonly withChild?: boolean;
 }
 
 /** One email to send, and the `invites` row whose `sent_at` records it (none for a pick). */
@@ -206,7 +208,7 @@ async function messageFor(
     return invitationNudgeEmail(target.email, {
       appName: config.appName,
       publicUrl: config.publicUrl,
-      inviterName,
+      inviterName: input.withChild === true ? null : inviterName,
       gameName: input.gameName,
       settingsUrl: new URL("/settings", config.publicUrl).toString(),
       unsubscribeUrl: unsubscribe,

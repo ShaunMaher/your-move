@@ -26,7 +26,6 @@ import {
   stepUpOtpRoute,
   updateChildRoute,
 } from "@your-move/shared";
-import type { Context, MiddlewareHandler } from "hono";
 import type { z } from "zod";
 
 import { adultConfirmed } from "../accounts/children.js";
@@ -35,8 +34,7 @@ import { readSettings } from "../accounts/settings.js";
 import { checkLimits, liveLimitOf, windowBudget } from "../auth/limits.js";
 import { issueStepUpCode } from "../auth/otp.js";
 import { requireSession } from "../auth/require-session.js";
-import { liveSessionCutoffs, loadSession, readSessionCookie } from "../auth/session.js";
-import { isLocalDev } from "../config/local-dev.js";
+import { liveSessionCutoffs } from "../auth/session.js";
 import type { Subkeys } from "../crypto/subkeys.js";
 import type { ChildRecord } from "../db/repositories.js";
 import {
@@ -47,13 +45,13 @@ import {
 } from "../email/templates.js";
 import { ApiError } from "../http/api-error.js";
 import { background } from "../http/background.js";
-import { errorBody } from "../http/error-log.js";
 import { honoPath } from "../http/hono-path.js";
 import type { AppEnv, Platform } from "../platform.js";
 import type { AccountDeletion } from "./deletion.js";
 import { type Gate, passGate, strictest } from "./gates.js";
 import { takeHouseholdNoticeRoom } from "./notices.js";
 import { generatePairingCode, hashPairingCode, PAIRING_CODE_TTL_MS } from "./pairing-code.js";
+import { childProfilesGuard } from "./setting-guard.js";
 
 export interface HouseholdRouteOptions {
   readonly platform: Platform;
@@ -99,7 +97,6 @@ export function registerHouseholdRoutes(
 ): void {
   const { platform } = options;
   const { config, repos } = platform;
-  const localDev = isLocalDev(config);
   const now = (): number => platform.now().getTime();
   const gateDeps = { platform, keys: options.keys };
   const { deletion } = options;
@@ -109,27 +106,15 @@ export function registerHouseholdRoutes(
     requestedAt: approximateTime(platform.now()),
   });
 
-  const unregistered = (c: Context<AppEnv>) => c.json(errorBody(c, "NOT_FOUND", "Not found."), 404);
-
   /**
-   * With `CHILD_PROFILES` off (06 §9.1): the `404` of an unregistered path, signed in or not,
-   * except the reading and restricting routes kept for a session of an adult who manages child
-   * profiles (the list, the delete, the devices and their sign-out: every `GET` and `DELETE` here),
-   * which go on to the session gate and answer as with the setting on.
+   * With `CHILD_PROFILES` off (06 §9.1): the `404` of an unregistered path, except the reading and
+   * restricting routes kept for a session of an adult who manages child profiles (the list, the
+   * delete, the devices and their sign-out: every `GET` and `DELETE` here).
    */
-  const settingOff: MiddlewareHandler<AppEnv> = async (c, next) => {
-    if (config.childProfiles !== null) return next();
-    const kept = c.req.method === "GET" || c.req.method === "DELETE";
-    if (!kept || c.req.header("Authorization") !== undefined) return unregistered(c);
-    const token = readSessionCookie(c.req.header("Cookie"), localDev);
-    // Not refreshed here: requireSession does that once the request passes (an expired session
-    // is deleted, as anywhere a session is read).
-    const loaded = token === null ? null : await loadSession(repos, token, now());
-    const active = loaded?.active ?? null;
-    if (active?.user.kind !== "human") return unregistered(c);
-    if (!(await repos.users.managesChildren(active.user.id))) return unregistered(c);
-    return next();
-  };
+  const settingOff = childProfilesGuard(
+    platform,
+    (c) => c.req.method === "GET" || c.req.method === "DELETE",
+  );
 
   const session = requireSession(platform);
   for (const path of [CHILDREN_PATH, CHILD_PATH, PAIRING_CODE_PATH, DEVICES_PATH, DEVICE_PATH]) {

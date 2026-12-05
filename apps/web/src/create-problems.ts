@@ -22,6 +22,9 @@ const CREATE_PROBLEMS: Readonly<Record<string, string>> = {
   INVALID_INVITEES:
     "Check the players: each address must be valid and different, and each person you picked must still be in your list.",
   CANNOT_PLAY_SELF: "You can't invite yourself. Enter the other person's address.",
+  // 06 §9.7 rule 2: the flow hides what a game with a child can't have, so this is a race or a
+  // game type that stopped qualifying.
+  CHILD_RESTRICTED: "Games with a child profile use picked players only. Go back and check them.",
 };
 
 /**
@@ -35,6 +38,8 @@ const REMATCH_PROBLEMS: Readonly<Record<string, string>> = {
   INVALID_INVITEES:
     "Someone from this game can't be added any more. Start a new game with the people you can play.",
   UNKNOWN_GAME: "This game isn't available any more.",
+  CHILD_RESTRICTED:
+    "This game can't be played again with a child profile. Start a new game instead.",
   REMATCH_UNAVAILABLE: "Too few players from this game are left to play it again.",
   NOT_FOUND: "You're no longer in this rematch.",
   WRONG_STATUS: "The rematch has already ended.",

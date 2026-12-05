@@ -21,6 +21,7 @@ import {
   type GameEnvelope,
   type GameWithView,
   getGame,
+  listHouseholdPlayers,
   markSeen,
   previewAction,
   rematchGame,
@@ -71,6 +72,7 @@ const REMOVE_PROBLEMS: Readonly<Record<string, string>> = {
 const BLOCK_PROBLEMS: Readonly<Record<string, string>> = {
   RATE_LIMITED: "That's a lot at once. Wait a minute, then try again.",
   NOT_FOUND: "You can't block this player.",
+  NOT_ALLOWED: "You can't block someone in your own household.",
 };
 
 const LINK_PROBLEMS: Readonly<Record<string, string>> = {
@@ -112,6 +114,8 @@ interface GameProps {
   readonly id: string;
   /** `SOURCE_URL`, when set (alpha A31). */
   readonly sourceUrl?: string | undefined;
+  /** Whether the instance offers child profiles (`GET /api/v1/config`'s `childProfiles`). */
+  readonly childProfiles?: boolean | undefined;
   /** The session is gone (401). */
   readonly onSessionLost: () => void;
   /** How a game type's client module is loaded; the generated import map unless a test says otherwise. */
@@ -124,6 +128,7 @@ export function Game({
   pushKey,
   id,
   sourceUrl,
+  childProfiles = false,
   onSessionLost,
   loadClient = loadGameClient,
 }: GameProps) {
@@ -394,6 +399,25 @@ export function Game({
    * Blocks the invitation's creator (05 §Blocks, 07): the invitation is declined with it, so the
    * game is gone from here and the list is shown again.
    */
+  /**
+   * Your household's people, whom the lobby offers no Block: until household links (A35), a
+   * block within one household can't be undone, so the server refuses it (A36-P-4).
+   */
+  const [household, setHousehold] = useState<ReadonlySet<string>>(new Set());
+  const inLobby = load.status === "ready" && load.game.status === "lobby";
+  useEffect(() => {
+    if (!childProfiles || !inLobby) return;
+    let cancelled = false;
+    void listHouseholdPlayers(api).then((result) => {
+      if (!cancelled && result.ok) {
+        setHousehold(new Set(result.data.players.map((player) => player.userId)));
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, childProfiles, inLobby]);
+
   const block = useCallback(
     async (userId: string): Promise<string | null> => {
       const result = await blockPlayer(api, userId);
@@ -513,6 +537,7 @@ export function Game({
           onAction={act}
           onRemove={remove}
           onBlock={block}
+          household={household}
           onCreateLink={makeLink}
           onRevokeLink={revokeLink}
           freshLink={freshLink}

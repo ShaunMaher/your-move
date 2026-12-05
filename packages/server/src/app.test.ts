@@ -172,6 +172,8 @@ describe("GET /api/v1/openapi.json", () => {
       "/api/v1/household/children/{id}",
       "/api/v1/household/children/{id}/devices",
       "/api/v1/household/children/{id}/devices/{sessionId}",
+      "/api/v1/household/children/{id}/games",
+      "/api/v1/household/children/{id}/games/{gameId}/leave",
       "/api/v1/household/children/{id}/pairing-code",
       "/api/v1/join",
       "/api/v1/join/lookup",
@@ -179,6 +181,7 @@ describe("GET /api/v1/openapi.json", () => {
       "/api/v1/me/delete/otp",
       "/api/v1/me/step-up/otp",
       "/api/v1/me/under-age",
+      "/api/v1/players/household",
       "/api/v1/players/recent",
       "/api/v1/push/subscriptions",
     ]);

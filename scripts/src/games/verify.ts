@@ -2,7 +2,8 @@
  * `pnpm games:verify` (docs/spec/02-game-framework.md §7.3, §7.5): the build-time checks every
  * installed game package must pass: type ids, the SDK peer range, licences, the dependency rules
  * of 02 §7.1.1, the import ruleset and the engine ESLint rules on built output, the generic test
- * kit (fast or full), and the manifest-versus-engine and icon checks.
+ * kit (fast or full), and the manifest-versus-engine and icon checks, and the `childProfiles`
+ * mark against the manifest's `freeText: false` declaration, which the kit checks (02 §7.2).
  * The package contract itself (02 §7.1.1) is checked when the package is read (./packages.ts) and,
  * for the files inside it, here.
  */
@@ -356,6 +357,18 @@ async function checkEngineLint(
   return problems;
 }
 
+/**
+ * The operator's `childProfiles: true` (02 §7.3) needs the package's `freeText: false`
+ * declaration (02 §7.2), which the kit then checks: so a newer version of the package that drops
+ * the declaration fails the build until the operator removes the mark.
+ */
+export function checkChildProfiles(game: LoadedGame): string[] {
+  if (!game.childProfiles || game.manifest.freeText === false) return [];
+  return [
+    `${game.packageName}: instance.config.ts marks it childProfiles: true, but its manifest doesn't declare freeText: false (02 §7.2, §7.3)`,
+  ];
+}
+
 /** The generic test kit (02 §6) and the manifest-versus-engine check (02 §7.2), icon included. */
 function checkKit(game: LoadedGame, mode: KitMode, options: VerifyOptions): string[] {
   const { cpuBudgetMs, shard } = options;
@@ -444,6 +457,7 @@ async function runChecks(options: VerifyOptions): Promise<string[]> {
       ...checkSdk(game, options.sdkVersion, workspace),
       ...checkLicence(game),
       ...checkDependencies(game),
+      ...checkChildProfiles(game),
       ...imports.problems,
       ...(await checkEngineLint(game, options.rootDir, imports.engineFiles)),
       ...(options.kit === undefined ? [] : checkKit(game, options.kit, options)),

@@ -15,7 +15,7 @@ async function fixtureGames(): Promise<readonly LoadedGame[]> {
   const result = await loadGames(
     {
       games: [
-        { package: "@fixture/game-good" },
+        { package: "@fixture/game-good", childProfiles: true },
         { package: "@fixture/game-clientdep", enabled: false },
       ],
     },
@@ -45,7 +45,11 @@ describe("games:generate output", () => {
       'import { manifest as manifest1 } from "@fixture/game-clientdep/manifest";',
     );
     expect(files["server-registry.ts"]).toContain(
-      "{ manifest: manifest1, engines: engines1, enabledByDefault: false },",
+      "{ manifest: manifest1, engines: engines1, enabledByDefault: false, childProfiles: false },",
+    );
+    // The operator's mark reaches the server, which seats a child only with the declaration too.
+    expect(files["server-registry.ts"]).toContain(
+      "{ manifest: manifest0, engines: engines0, enabledByDefault: true, childProfiles: true },",
     );
     expect(files["client-games.ts"]).toContain(
       '"good": () => import("@fixture/game-good/client"),',

@@ -93,6 +93,10 @@ export const CatalogSchema = z
           catalog: z
             .unknown()
             .openapi({ description: "The module's catalog: its own schema (02 §2)." }),
+          childProfiles: z.literal(true).optional().openapi({
+            description:
+              "Present only with `CHILD_PROFILES` on, for a type that can seat a child profile: its manifest declares `freeText: false` and the instance marks it `childProfiles: true` (02 §7.2, 06 §9.7).",
+          }),
         })
         .strict(),
     ),
@@ -229,14 +233,14 @@ export const createGameRoute = createRoute({
   tags: ["Games"],
   summary: "Create a game",
   description:
-    "Every valid address gets a seat and the same response, whatever it turns out to be (Q3). A past opponent picked by `userId` is added at once. The game starts at once (`active`) only if every seat is filled by past opponents added that way and no join link was asked for; otherwise it waits in the lobby.",
+    "Every valid address gets a seat and the same response, whatever it turns out to be (Q3). A past opponent picked by `userId` is added at once. The game starts at once (`active`) only if every seat is filled by past opponents added that way and no join link was asked for; otherwise it waits in the lobby. A game with a child profile (the creator or a pick is one, 06 §9.7) has picks only, every one an invitation, with the people 06 §9.6 allows, in a game type that can seat a child; its checks run in three steps: each pick against the creator (`INVALID_INVITEES`), then `CHILD_RESTRICTED`, then the invitees among themselves (`INVALID_INVITEES`).",
   request: { body: jsonBody(CreateGameBodySchema) },
   responses: {
     201: { description: "The game.", content: json(CreatedGameSchema) },
     ...errors({
       ...COMMON_ERRORS,
-      400: "`UNKNOWN_GAME`, `INVALID_OPTIONS` (`detail: { code, detail? }` with the module's code), `INVALID_SEAT_COUNT`, `INVALID_TIMEOUT`, `INVALID_INVITEES`, `CANNOT_PLAY_SELF` or `BAD_REQUEST`.",
-      403: "`BAD_ORIGIN`, `ONBOARDING_REQUIRED` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
+      400: '`UNKNOWN_GAME`, `INVALID_OPTIONS` (`detail: { code, detail? }` with the module\'s code), `INVALID_SEAT_COUNT`, `INVALID_TIMEOUT`, `INVALID_INVITEES`, `CHILD_RESTRICTED` (a game with a child given something it can\'t have, `detail: "gameType" | "emailInvitees" | "joinLink" | "agents" | "aiAssistance"`, the first that applies, 06 §9.7), `CANNOT_PLAY_SELF` or `BAD_REQUEST`.',
+      403: "`BAD_ORIGIN`, `ONBOARDING_REQUIRED` or `SUSPENDED`.",
       409: "`INVALID_SEATS` (the module's `validateStart`, `detail: { code, detail? }`) or `TOO_MANY_GAMES`.",
       429: "Too many games, email invitees or join links (`RATE_LIMITED`); nothing is created.",
     }),
@@ -254,7 +258,7 @@ export const rematchRoute = createRoute({
   tags: ["Games"],
   summary: "Rematch a finished game",
   description:
-    "A player of a `finished` game asks for its rematch: the same game type, options (resolved again), turn timeout, seat order and AI setting, with every other player who acted in it and whose account still exists picked by `userId`, one seat each (`409 REMATCH_UNAVAILABLE` if that is fewer than the game's minimum), created exactly as `POST /api/v1/games` would (`201`, you are the creator). A finished game has one rematch at a time: while it is live or was played, every player's call answers `200` with it, accepting your invitation in it if you hold one; one that ended unplayed (any declined ending, or cancelled or expired before any action, never an operator's cancel) is replaced by the next call. Anyone who wasn't a player of the game, or isn't a member of its rematch any more, gets `404`. Takes no input: an empty body or `{}`.",
+    "A player of a `finished` game asks for its rematch: the same game type, options (resolved again), turn timeout, seat order and AI setting, with every other player who acted in it and whose account still exists picked by `userId`, one seat each (`409 REMATCH_UNAVAILABLE` if that is fewer than the game's minimum), created exactly as `POST /api/v1/games` would (`201`, you are the creator). A finished game has one rematch at a time: while it is live or was played, every player's call answers `200` with it, accepting your invitation in it if you hold one (a rematch with a child profile, of two players too, is never an auto-join: everyone carried over is invited, 06 §9.7); one that ended unplayed (any declined ending, or cancelled or expired before any action, never an operator's cancel) is replaced by the next call. Anyone who wasn't a player of the game, or isn't a member of its rematch any more, gets `404`. Takes no input: an empty body or `{}`.",
   request: { params: GameId, body: { required: false, content: json(EmptyObjectSchema) } },
   responses: {
     200: {
@@ -264,8 +268,8 @@ export const rematchRoute = createRoute({
     201: { description: "The rematch, created now.", content: json(CreatedGameSchema) },
     ...errors({
       ...COMMON_ERRORS,
-      400: "As `POST /api/v1/games`: `UNKNOWN_GAME`, `INVALID_OPTIONS` (the stored options no longer resolve; `detail: { code, detail? }` with the module's code), `INVALID_SEAT_COUNT`, `INVALID_INVITEES` (another player can't be picked) or `BAD_REQUEST`.",
-      403: "`BAD_ORIGIN`, `ONBOARDING_REQUIRED` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
+      400: "As `POST /api/v1/games`: `UNKNOWN_GAME`, `INVALID_OPTIONS` (the stored options no longer resolve; `detail: { code, detail? }` with the module's code), `INVALID_SEAT_COUNT`, `INVALID_INVITEES` (another player can't be picked), `CHILD_RESTRICTED` (06 §9.7) or `BAD_REQUEST`.",
+      403: "`BAD_ORIGIN`, `ONBOARDING_REQUIRED` or `SUSPENDED`.",
       404: "No such game, you weren't a player of it, or you're no longer a member of its rematch (`NOT_FOUND`).",
       409: "`WRONG_STATUS` (the game isn't `finished`, or the rematch's lobby ended meanwhile), `REMATCH_UNAVAILABLE` (too few players left for the game), `STALE_GAME` (accepting or creating it kept losing races; try again), `INVALID_SEATS` (`detail: { code, detail? }`), `TOO_MANY_GAMES` or `GAME_UNAVAILABLE`.",
       429: "Too many games or game writes (`RATE_LIMITED`); nothing is created.",
@@ -665,7 +669,7 @@ export const recentPlayersRoute = createRoute({
   tags: ["Games"],
   summary: "Your past opponents, to pick for a new game",
   description:
-    "People you've finished a game with, both having acted (04 `past_opponents`), newest first, at most 50, across all game types; never anyone with a block between you either way (06 §6.9).",
+    "People you've finished a game with, both having acted (04 `past_opponents`), newest first, at most 50, across all game types; never anyone with a block between you either way (06 §6.9). Never a child profile, and empty for one (06 §9.7 rule 6).",
   responses: {
     200: { description: "Your past opponents.", content: json(RecentPlayersSchema) },
     ...errors({
@@ -739,7 +743,7 @@ export const createJoinLinkRoute = createRoute({
     200: { description: "The new link.", content: json(JoinLinkSchema) },
     ...errors({
       ...MEMBER_ERRORS,
-      403: "`NOT_ALLOWED` (not the creator), `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5), `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
+      403: "`NOT_ALLOWED` (not the creator, or a game with a child profile, which never has a join link, 06 §9.7), `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5), `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
       409: "`WRONG_STATUS` (the lobby has ended).",
       429: "Too many join links today (`RATE_LIMITED`).",
     }),

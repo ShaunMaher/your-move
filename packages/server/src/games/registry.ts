@@ -19,6 +19,8 @@ export interface InstalledGame {
   readonly manifest: GameManifest;
   readonly engines: GameEngines;
   readonly enabledByDefault: boolean;
+  /** The instance config's `childProfiles: true` (02 §7.3); absent counts as not marked. */
+  readonly childProfiles?: boolean;
 }
 
 export interface GameType {
@@ -30,6 +32,11 @@ export interface GameType {
   readonly config: ModuleConfig;
   /** Offered for new games (`ENABLED_GAMES`); a disabled type keeps serving its games. */
   readonly enabled: boolean;
+  /**
+   * Whether a new game of this type may seat a child profile (02 §7.2, 06 §9.7 rule 2): the
+   * manifest declares `freeText: false` and the instance config marks it `childProfiles: true`.
+   */
+  readonly seatsChild: boolean;
   /** Every rules version this build exports, ascending. */
   readonly versions: readonly number[];
   /** The definition of one rules version, if this build still exports it. */
@@ -138,6 +145,9 @@ export function createGameRegistry(
       latest: byVersion.get(latest.version) ?? latest,
       config,
       enabled: options.enabledGames.includes(type),
+      // Both, so a package that dropped its declaration seats no child even if a stale build's
+      // config still marks it (games:verify fails that build anyway).
+      seatsChild: game.childProfiles === true && game.manifest.freeText === false,
       versions: [...byVersion.keys()],
       engine: (version) => byVersion.get(version),
     });

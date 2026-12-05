@@ -6,7 +6,9 @@
  * adult who manages child profiles (06 §9.1).
  */
 import { createRoute, z } from "@hono/zod-openapi";
+import { gameEnvelopeSchema, textSchema } from "@your-move/sdk";
 
+import { EmptyObjectSchema } from "./auth.js";
 import { errors } from "./error-responses.js";
 import { API_V1 } from "./routes.js";
 
@@ -377,6 +379,144 @@ export const signOutChildDevicesRoute = createRoute({
       403: "`BAD_ORIGIN`, `CHILD_NOT_ALLOWED` or `SUSPENDED`.",
       404: NOT_FOUND,
       429: "Too many writes (`RATE_LIMITED`).",
+    }),
+  },
+});
+
+// A child's games (06 §9.9, alpha A36) ---------------------------------------------------------
+
+const ChildGameParams = z.object({ id: ChildId, gameId: z.string().min(1).max(64) }).strict();
+
+/** One player of a child's game, exactly as the child's own envelope shows them (05). */
+const ChildGamePlayerSchema = z
+  .object({
+    userId: z.string().optional().openapi({
+      description: "Present wherever the child's own envelope has the player's user id.",
+    }),
+    displayName: z.string().nullable().openapi({
+      description: "As the child's envelope shows it: null where the child sees no name.",
+    }),
+    seat: z.number().int().nullable().openapi({
+      description: "The seat, once the game has started: what the summary's player names refer to.",
+    }),
+    state: gameEnvelopeSchema.shape.players.element.shape.state,
+  })
+  .strict();
+
+/** One of a child's games as the managing adult sees it: never more than the public summary. */
+export const ChildGameSchema = z
+  .object({
+    id: z.string(),
+    gameType: z.string(),
+    status: gameEnvelopeSchema.shape.status,
+    endReason: z.string().nullable(),
+    players: z.array(ChildGamePlayerSchema),
+    summary: z.object({ headline: textSchema }).strict().openapi({
+      description:
+        "The public summary (`summary(state, null)`, or the stored public final summary), never the child's seat view or summary (04 invariant 4); the framework's line for a lobby.",
+    }),
+    createdAt: z.number().int(),
+    lastActionAt: z.number().int(),
+  })
+  .strict()
+  .openapi("ChildGame");
+
+export const ChildGameListSchema = z
+  .object({ games: z.array(ChildGameSchema), nextCursor: z.string().nullable() })
+  .strict()
+  .openapi("ChildGameList");
+
+export const listChildGamesRoute = createRoute({
+  operationId: "listChildGames",
+  "x-scope": "session",
+  security: SESSION,
+  method: "get",
+  path: `${API_V1}/household/children/{id}/games`,
+  tags: ["Household"],
+  summary: "A child profile's games",
+  description: `Session only, the managing adult's, no gate (06 §9.9): the child's games as \`GET /api/v1/games\` selects them for the child (lobby, active, finished from the last 90 days, ended from the last 7), newest activity first, 50 a page. The players are exactly as the child's own envelope shows them; the summary is the public one. Nothing new is recorded to build it. ${KEPT_OFF}`,
+  request: {
+    params: ChildParams,
+    query: z.object({ cursor: z.string().max(200).optional() }).strict(),
+  },
+  responses: {
+    200: {
+      description: "The child's games.",
+      content: { "application/json": { schema: ChildGameListSchema } },
+    },
+    ...errors({
+      ...COMMON_ERRORS,
+      403: "`CHILD_NOT_ALLOWED` (a child profile's session) or `SUSPENDED`.",
+      404: NOT_FOUND,
+    }),
+  },
+});
+
+export const leaveChildGameRoute = createRoute({
+  operationId: "leaveChildGame",
+  "x-scope": "session",
+  security: SESSION,
+  method: "post",
+  path: `${API_V1}/household/children/{id}/games/{gameId}/leave`,
+  tags: ["Household"],
+  summary: "Take a child profile out of a game",
+  description: `Session only, the managing adult's, no gate: restricting is always allowed (06 §9.2, §9.9). The child's own transition: a lobby decline or leave, Cancel for a lobby the child created, a decline before its first action, or a resign, whichever 02 §4 allows. The server reads the game's current version and retries a lost race up to 3 times. ${KEPT_OFF}`,
+  request: {
+    params: ChildGameParams,
+    body: { required: true, content: { "application/json": { schema: EmptyObjectSchema } } },
+  },
+  responses: {
+    204: { description: "Taken out (the adult isn't a member, so nothing is shown)." },
+    ...errors({
+      ...COMMON_ERRORS,
+      ...BODY_ERRORS,
+      403: "`BAD_ORIGIN`, `CHILD_NOT_ALLOWED` or `SUSPENDED`.",
+      404: "Not one of your child profiles, or the child holds no row in that game (`NOT_FOUND`); with `CHILD_PROFILES` off, also the `404` of an unregistered path (06 §9.1).",
+      409: "`WRONG_STATUS` (nothing to take the child out of, e.g. a finished game), `STALE_GAME` (every retry lost a race) or `GAME_UNAVAILABLE`.",
+      429: "Too many writes (`RATE_LIMITED`).",
+    }),
+  },
+});
+
+// Who a viewer may pick in a game with a child (06 §9.6) ---------------------------------------
+
+export const HouseholdPlayersSchema = z
+  .object({
+    players: z.array(
+      z
+        .object({
+          userId: z.string(),
+          displayName: z.string(),
+          adultName: z.string().optional().openapi({
+            description:
+              "Present exactly for a child profile: its managing adult's display name, so two children of the same name can be told apart.",
+          }),
+        })
+        .strict(),
+    ),
+  })
+  .strict()
+  .openapi("HouseholdPlayers");
+
+export const householdPlayersRoute = createRoute({
+  operationId: "listHouseholdPlayers",
+  "x-scope": "session",
+  security: SESSION,
+  method: "get",
+  path: `${API_V1}/players/household`,
+  tags: ["Household"],
+  summary: "Who you may pick in a game with a child",
+  description:
+    "Session only; a child profile may call it (06 §9.5). The people the viewer may pick by 06 §9.6 that past opponents don't already cover, each one who can be picked (an adult onboarded, not suspended or being deleted; a child not suspended, being deleted or paused): for an adult, their own child profiles; for a child, its managing adult and the adult's other children. Household links (alpha A35) add the linked households' entries. `404` with `CHILD_PROFILES` off, like an unregistered path (06 §9.1).",
+  responses: {
+    200: {
+      description: "The people you may pick.",
+      content: { "application/json": { schema: HouseholdPlayersSchema } },
+    },
+    ...errors({
+      ...COMMON_ERRORS,
+      403: "`ONBOARDING_REQUIRED` (onboarding incomplete or re-prompted; a paused child) or `SUSPENDED`.",
+      404: "`CHILD_PROFILES` is off: the `404` of an unregistered path (06 §9.1).",
     }),
   },
 });

@@ -24,6 +24,7 @@ import { cryptoRandom, type RandomFactory } from "./games/random.js";
 import type { InstalledGame } from "./games/registry.js";
 import { registerGameRoutes } from "./games/routes.js";
 import { accountDeletion } from "./household/deletion.js";
+import { registerChildGameRoutes } from "./household/game-routes.js";
 import { registerPairRoute } from "./household/pair-route.js";
 import { registerHouseholdRoutes } from "./household/routes.js";
 import { ApiError } from "./http/api-error.js";
@@ -292,6 +293,7 @@ export function createApp(options: AppOptions): App {
     deletion,
     deletionSteps: options.deletionSteps,
   });
+  registerChildGameRoutes(app, { platform, registry, random });
   registerUnsubscribeRoutes(app, { platform, keys });
   registerPushRoutes(app, platform);
   registerFeedbackRoutes(app, platform);

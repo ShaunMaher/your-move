@@ -365,12 +365,18 @@ const LOBBY_ENDINGS: Readonly<Record<string, string>> = {
   expired: "Expired",
 };
 
-/** The list line (05 `GameSummary.summary`) of one listed game. */
+/**
+ * The list line (05 `GameSummary.summary`) of one listed game: the viewer's seat's, or with
+ * `public` the public one (`summary(state, null)`, 02 §2; a game listed with `publicSummary`
+ * carries the public final summary), which is all the managing adult sees of a child's game
+ * (06 §9.9, 04 invariant 4).
+ */
 export function summaryOf(input: {
   readonly game: ListedGame;
   readonly players: readonly GamePlayerRecord[];
   readonly viewer: GamePlayerRecord;
   readonly type: GameType | undefined;
+  readonly public?: boolean;
 }): ListSummary {
   const { game, viewer, players } = input;
   if (game.status === "lobby") {
@@ -387,7 +393,10 @@ export function summaryOf(input: {
     if (definition === undefined || game.state === null || viewer.seat === null) {
       return { headline: ["This game is no longer available"] };
     }
-    return definition.summary(JSON.parse(game.state) as unknown, viewer.seat);
+    return definition.summary(
+      JSON.parse(game.state) as unknown,
+      input.public === true ? null : viewer.seat,
+    );
   }
   if (game.finalSummary !== null) return JSON.parse(game.finalSummary) as ListSummary;
   return { headline: [LOBBY_ENDINGS[game.status] ?? "Ended"] };

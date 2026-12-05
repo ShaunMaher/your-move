@@ -99,6 +99,14 @@ Design decisions (Claude as owner; spec in 06 §9):
 
 Decided in alpha A33's review (Claude as owner, 2026-12-02):
 
+- **No block within one household before A35** (review A36-P-4, 2026-12-05). A child may block
+  anyone it shares a game with, but a block between a child and its own adult, or two siblings,
+  puts the adult between every pair of the household (06 §9.6) and cuts the child off from all of
+  it, and only the household blocks routes (alpha A35) can undo a child's blocks. Until they exist,
+  `POST /api/v1/blocks` refuses such a block with `403 NOT_ALLOWED` and the lobby offers no Block
+  for them. A35 lifts it together with the unblock gates. Recommended over bringing the household
+  blocks routes forward (a larger slice, before the live instance's first child plays) or accepting
+  the dead end (a tap by a young child that no one could reverse).
 - **An account being deleted is unusable, sign-in included** (review A33-P-1, A33-S-1). The spec
   was silent on signing in to an account whose deletion is pending (an adult left marked until
   the sweep deletes their children). It is treated like a suspended account: sign-in verify
