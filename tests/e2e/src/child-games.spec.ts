@@ -124,7 +124,11 @@ test("an adult and their child play a paths game to the end, and the adult takes
   await sam.goto("/settings/household");
   await sam.getByRole("button", { name: "Games" }).click();
   const games = sam.getByRole("dialog", { name: "Leo's games" });
-  await expect(games.getByText("Paths with Sam")).toHaveCount(2);
+  // The finished game with its public summary; the rematch, where Sam is only invited, has no
+  // name for the invitation (05 §Who sees what).
+  await expect(games.getByText("Paths with Sam")).toBeVisible();
+  await expect(games.getByText("Leo won")).toBeVisible();
+  await expect(games.getByText("Paths with Invited player")).toBeVisible();
   await expectAccessible(sam);
   await games.getByRole("button", { name: "Take Leo out of this game" }).click();
   await games.getByRole("button", { name: "Take Leo out", exact: true }).click();

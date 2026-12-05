@@ -35,14 +35,20 @@ function stillIn(game: ChildGame, childId: string): boolean {
   return row !== undefined && ["invited", "joined", "playing"].includes(row.state);
 }
 
-/** Who else plays, by name, as the child sees them. */
+/**
+ * Who else plays, by name, as the child sees them: a row never joined has no name for anyone (05
+ * §Who sees what), so an invitation reads "Invited player", as in the game list.
+ */
 function othersOf(game: ChildGame, childId: string): string {
   const names = game.players
     .filter(
       (player) =>
         player.userId !== childId && player.state !== "declined" && player.state !== "removed",
     )
-    .map((player) => player.displayName ?? "A player");
+    .map(
+      (player) =>
+        player.displayName ?? (player.state === "invited" ? "Invited player" : "A player"),
+    );
   if (names.length === 0) return "No one yet";
   if (names.length === 1) return names[0] ?? "";
   return `${names.slice(0, -1).join(", ")} and ${names.at(-1) ?? ""}`;

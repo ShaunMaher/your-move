@@ -297,13 +297,25 @@ describe("Settings › Household", () => {
     summary: { headline: [{ seat: 1 }, " won"] },
   };
 
+  // A lobby another created: the child's own row an invitation, with no name for the others'.
+  const INVITED = {
+    ...GAME,
+    id: "g3",
+    status: "lobby",
+    players: [
+      { userId: "c1", displayName: "Leo", seat: null, state: "invited" },
+      { displayName: null, seat: null, state: "invited" },
+    ],
+    summary: { headline: ["Waiting for 1 player"] },
+  };
+
   it("lists a child's games with the public summary and takes the child out after confirming (alpha A36)", async () => {
     let out = false;
     const { calls } = app({
       "GET /api/v1/household/children": json({ children: [child()] }),
       "GET /api/v1/catalog": json(CATALOG),
       "GET /api/v1/household/children/c1/games": () =>
-        json({ games: out ? [ENDED] : [GAME, ENDED], nextCursor: null }),
+        json({ games: out ? [ENDED] : [GAME, ENDED, INVITED], nextCursor: null }),
       "POST /api/v1/household/children/c1/games/g1/leave": () => {
         out = true;
         return new Response(null, { status: 204 });
@@ -313,9 +325,14 @@ describe("Settings › Household", () => {
     const sheet = await screen.findByRole("dialog", { name: "Leo's games" });
     expect(await within(sheet).findByText("Leo leads")).toBeTruthy();
     expect(within(sheet).getAllByText("Words with Sam")).toHaveLength(2);
-    // Only a game Leo is still in can be left.
-    // getByRole finds exactly one, or throws.
-    fireEvent.click(within(sheet).getByRole("button", { name: "Take Leo out of this game" }));
+    expect(within(sheet).getByText("Words with Invited player")).toBeTruthy();
+    // Only a game Leo is still in can be left: the active game and the invitation, not the finished.
+    const [first, ...rest] = within(sheet).getAllByRole("button", {
+      name: "Take Leo out of this game",
+    });
+    expect(rest).toHaveLength(1);
+    if (first === undefined) throw new Error("no Take out");
+    fireEvent.click(first);
     expect(within(sheet).getByText(/Take Leo out of this game\? If it's under way/u)).toBeTruthy();
     fireEvent.click(within(sheet).getByRole("button", { name: "Take Leo out" }));
     await within(sheet).findByText("Took Leo out of the game.");
