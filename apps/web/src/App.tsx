@@ -406,6 +406,7 @@ export function App({ api }: AppProps) {
         appName={boot.config.appName}
         pushKey={pushKey}
         ownEmail={me.email ?? ""}
+        childProfiles={boot.config.childProfiles !== undefined}
         onSessionLost={sessionLost}
       />
     );

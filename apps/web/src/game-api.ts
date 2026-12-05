@@ -16,6 +16,7 @@ export type Player = GameEnvelope["players"][number];
 export type HistoryItem = Schema<"HistoryItem">;
 export type CreateGameRequest = Schema<"CreateGameRequest">;
 export type RecentPlayer = Schema<"RecentPlayers">["players"][number];
+export type HouseholdPlayer = Schema<"HouseholdPlayers">["players"][number];
 export type JoinPreview = Schema<"JoinPreview">["game"];
 export type BlockedPlayer = Schema<"BlockList">["blocks"][number];
 
@@ -142,6 +143,10 @@ export const joinGame = (api: ApiClient, token: string) =>
 
 /** Your past opponents, to pick for a new game (05 `GET /api/v1/players/recent`). */
 export const listRecentPlayers = (api: ApiClient) => settle(api.GET("/api/v1/players/recent"));
+
+/** Who you may pick in a game with a child: your household (06 §9.6, 05). */
+export const listHouseholdPlayers = (api: ApiClient) =>
+  settle(api.GET("/api/v1/players/household"));
 
 /** One page of the people you've blocked, newest first (05 `GET /api/v1/blocks`). */
 export const listBlocks = (api: ApiClient, cursor?: string) =>

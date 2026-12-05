@@ -3,6 +3,7 @@ import type { GameClientModule } from "@your-move/sdk/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { forgetCatalog } from "../catalog.js";
+import { ChildModeProvider } from "../child-mode.js";
 import { loadGameClient } from "../games.js";
 import { forgetJoinLink, peekJoinLink } from "../join-link-handoff.js";
 import { fakeClient } from "../test-client.js";
@@ -508,5 +509,122 @@ describe("a join link for the open seats (alpha A18, 07 §1.1)", () => {
     });
     expect(calls.find((call) => call.method === "POST")?.body).not.toHaveProperty("joinLink");
     expect(peekJoinLink("g9")).toBeNull();
+  });
+});
+
+describe("games with a child profile (07 §1, 06 §9.7, alpha A36)", () => {
+  const PATHS = {
+    ...CATALOG_GAME,
+    type: "paths",
+    name: "Paths",
+    players: { min: 2, max: 3 },
+    childProfiles: true as const,
+  };
+  const HOUSEHOLD = {
+    players: [
+      { userId: "leo", displayName: "Leo", adultName: "Sam" },
+      { userId: "mia", displayName: "Mia", adultName: "Sam" },
+    ],
+  };
+  const RECENT = { players: [{ userId: "kim", displayName: "Kim", lastPlayedAt: 0 }] };
+
+  function childView(options: { child?: boolean; household?: unknown } = {}) {
+    const fake = fakeApi({
+      "GET /api/v1/catalog": json({ games: [CATALOG_GAME, PATHS] }),
+      "GET /api/v1/players/household": json(options.household ?? HOUSEHOLD),
+      "GET /api/v1/players/recent": json(options.child === true ? { players: [] } : RECENT),
+      "POST /api/v1/games": json(created, 201),
+    });
+    const ui = (
+      <NewGame
+        api={fake.api}
+        appName="Family Games"
+        pushKey={undefined}
+        ownEmail="sam@example.org"
+        childProfiles
+        onSessionLost={vi.fn()}
+      />
+    );
+    render(
+      options.child === true ? (
+        <ChildModeProvider value={{ adultName: "Sam" }}>{ui}</ChildModeProvider>
+      ) : (
+        ui
+      ),
+    );
+    return fake;
+  }
+
+  async function toPlayersOf(name: RegExp) {
+    fireEvent.click(await screen.findByRole("button", { name }));
+    await screen.findByText(/Options form/u);
+    click("Next");
+  }
+
+  it("adds the household to the picks; a picked child takes away addresses and the link", async () => {
+    const { calls } = childView();
+    await toPlayersOf(/Paths/u);
+    const household = await screen.findByRole("group", { name: "Your household" });
+    expect(within(household).getByLabelText("Leo (Sam's)")).toBeDefined();
+    expect(screen.getByRole("group", { name: "People you've played" })).toBeDefined();
+    expect(screen.getByLabelText("Their email address")).toBeDefined();
+    fireEvent.change(screen.getByLabelText("Number of players"), { target: { value: "3" } });
+    fireEvent.click(within(household).getByLabelText("Leo (Sam's)"));
+    expect(screen.getByText("Games with a child profile use picked players only.")).toBeDefined();
+    expect(screen.queryByLabelText(/email address/u)).toBeNull();
+    expect(screen.queryByLabelText("Add a join link for the open seats")).toBeNull();
+    expect(screen.getByText("Everyone you pick gets an invitation.")).toBeDefined();
+    click("Review");
+    expect(
+      await screen.findByText(/It starts once everyone you picked has accepted\./u),
+    ).toBeDefined();
+    expect(screen.getByText("Leo (Sam's)")).toBeDefined();
+    click("Create game");
+    await waitFor(() => {
+      expect(calls.some((call) => call.method === "POST")).toBe(true);
+    });
+    const posted = calls.find((call) => call.method === "POST");
+    expect(posted?.body).toMatchObject({
+      gameType: "paths",
+      seats: 3,
+      invitees: [{ userId: "leo" }],
+    });
+    expect(posted?.body).not.toHaveProperty("joinLink");
+  });
+
+  it("shows no household in a game type that can't seat a child", async () => {
+    childView();
+    await toPlayersOf(/Words/u);
+    await screen.findByRole("group", { name: "People you've played" });
+    expect(screen.queryByRole("group", { name: "Your household" })).toBeNull();
+  });
+
+  it("offers a child only the types that can seat a child, and only its household", async () => {
+    const { calls } = childView({
+      child: true,
+      household: {
+        players: [
+          { userId: "sam", displayName: "Sam" },
+          { userId: "mia", displayName: "Mia", adultName: "Sam" },
+        ],
+      },
+    });
+    await screen.findByRole("button", { name: /Paths/u });
+    expect(screen.queryByRole("button", { name: /Words/u })).toBeNull();
+    await toPlayersOf(/Paths/u);
+    const household = await screen.findByRole("group", { name: "Your household" });
+    expect(screen.queryByRole("group", { name: "People you've played" })).toBeNull();
+    expect(screen.queryByLabelText(/email address/u)).toBeNull();
+    expect(screen.getByText("Games with a child profile use picked players only.")).toBeDefined();
+    click("Review");
+    expect(screen.getByText("Pick who you're playing.")).toBeDefined();
+    fireEvent.click(within(household).getByLabelText("Sam"));
+    click("Review");
+    click("Create game");
+    await waitFor(() => {
+      expect(calls.find((call) => call.method === "POST")?.body).toMatchObject({
+        invitees: [{ userId: "sam" }],
+      });
+    });
   });
 });

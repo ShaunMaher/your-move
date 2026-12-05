@@ -5,14 +5,28 @@
  * turn timeout (10, Alpha), so the creator's choices are the game, the options, the seat count,
  * the players and the link. A game whose seats are all people you've played starts at once and
  * opens on the board; otherwise the lobby, which shows a link made with the game once (alpha A18).
+ *
+ * Games with a child profile (07 §1, 06 §9.7, alpha A36): in a type that can seat a child, the
+ * players step adds "Your household" from `GET /api/v1/players/household`; once a child is picked,
+ * or when a child creates, the game has picked players only, every one an invitation, so the
+ * address fields and the join link go, with the one-line reason. A child is offered only the
+ * types that can seat a child, and its players step shows only the household list.
  */
 import type { ApiClient } from "@your-move/api-client";
 import type { GameClientModule } from "@your-move/sdk/client";
 import { type SyntheticEvent, useEffect, useRef, useState } from "react";
 
 import { loadCatalog } from "../catalog.js";
+import { useChildMode } from "../child-mode.js";
 import { createProblem } from "../create-problems.js";
-import { type CatalogGame, createGame, listRecentPlayers, type RecentPlayer } from "../game-api.js";
+import {
+  type CatalogGame,
+  createGame,
+  type HouseholdPlayer,
+  listHouseholdPlayers,
+  listRecentPlayers,
+  type RecentPlayer,
+} from "../game-api.js";
 import { GameIcon } from "../GameIcon.js";
 import { loadGameClient } from "../games.js";
 import { handOffJoinLink } from "../join-link-handoff.js";
@@ -29,6 +43,8 @@ interface NewGameProps {
   /** The instance's VAPID public key, for the notifications offer after creating (03 §7). */
   readonly pushKey: string | undefined;
   readonly ownEmail: string;
+  /** Whether the instance offers child profiles (`GET /api/v1/config`'s `childProfiles`). */
+  readonly childProfiles?: boolean;
   /** The session is gone (401). */
   readonly onSessionLost: () => void;
 }
@@ -40,7 +56,22 @@ function playerRange(game: CatalogGame): string {
   return min === max ? `${String(min)} players` : `${String(min)} to ${String(max)} players`;
 }
 
-export function NewGame({ api, appName, pushKey, ownEmail, onSessionLost }: NewGameProps) {
+/** How a household entry reads: a child as "<name> (<adultName>'s)" (07 §1). */
+function householdName(player: HouseholdPlayer): string {
+  return player.adultName === undefined
+    ? player.displayName
+    : `${player.displayName} (${player.adultName}'s)`;
+}
+
+export function NewGame({
+  api,
+  appName,
+  pushKey,
+  ownEmail,
+  childProfiles = false,
+  onSessionLost,
+}: NewGameProps) {
+  const child = useChildMode() !== null;
   const [games, setGames] = useState<readonly CatalogGame[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -52,6 +83,8 @@ export function NewGame({ api, appName, pushKey, ownEmail, onSessionLost }: NewG
   const [emails, setEmails] = useState<readonly string[]>([""]);
   /** People you've played (05 `/players/recent`); null until loaded, or if they couldn't be. */
   const [recent, setRecent] = useState<readonly RecentPlayer[] | null>(null);
+  /** Your household (05 `/players/household`), with child profiles on; null until loaded. */
+  const [household, setHousehold] = useState<readonly HouseholdPlayer[] | null>(null);
   /** The past opponents picked, by user id, in the order picked: each fills a seat. */
   const [picked, setPicked] = useState<readonly string[]>([]);
   /** A join link for the seats left open (07 §1.1 step 3); address fields may then stay empty. */
@@ -104,6 +137,20 @@ export function NewGame({ api, appName, pushKey, ownEmail, onSessionLost }: NewG
     };
   }, [api, onSessionLost]);
 
+  // The household's pickable people, for a game type that can seat a child.
+  useEffect(() => {
+    if (!childProfiles) return;
+    let cancelled = false;
+    void listHouseholdPlayers(api).then((result) => {
+      if (cancelled) return;
+      if (result.ok) setHousehold(result.data.players);
+      else if (result.status === 401) onSessionLost();
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [api, childProfiles, onSessionLost]);
+
   // A step is a new screen for a screen reader: start reading at its heading.
   useEffect(() => {
     heading.current?.focus({ preventScroll: true });
@@ -147,16 +194,36 @@ export function NewGame({ api, appName, pushKey, ownEmail, onSessionLost }: NewG
     setProblem(null);
   }
 
-  const nameOf = (userId: string): string =>
-    recent?.find((player) => player.userId === userId)?.displayName ?? "";
+  /** The household list, in a game type that can seat a child (02 §7.2). */
+  const householdHere = chosen?.childProfiles === true ? (household ?? []) : [];
+  const householdEntry = (userId: string) =>
+    householdHere.find((player) => player.userId === userId);
+  /** A game with a child: a child creates it, or a child is picked (06 §9.7). */
+  const withChild = child || picked.some((id) => householdEntry(id)?.adultName !== undefined);
+
+  const nameOf = (userId: string): string => {
+    const own = householdEntry(userId);
+    if (own !== undefined) return householdName(own);
+    return recent?.find((player) => player.userId === userId)?.displayName ?? "";
+  };
 
   /** A link is asked for only while a seat is left for it (picks may fill every seat). */
-  const asksLink = withLink && seats - 1 - picked.length > 0;
-  /** The addresses to invite: every field, or with a link only the ones filled in. */
-  const invitedEmails = asksLink ? emails.filter((email) => email !== "") : emails;
+  const asksLink = !withChild && withLink && seats - 1 - picked.length > 0;
+  /** The addresses to invite: every field, or with a link only the ones filled in; none with a child. */
+  const invitedEmails = withChild ? [] : asksLink ? emails.filter((email) => email !== "") : emails;
 
   function checkPlayers(event: SyntheticEvent) {
     event.preventDefault();
+    if (withChild) {
+      // Picked players only (06 §9.7 rule 2).
+      if (picked.length === 0) {
+        setProblem("Pick who you're playing.");
+        return;
+      }
+      setProblem(null);
+      setStep("review");
+      return;
+    }
     const typed = emails.map((email) => email.trim().toLowerCase());
     const filled = asksLink ? typed.filter((email) => email !== "") : typed;
     if (filled.some((email) => !looksLikeEmail(email))) {
@@ -211,6 +278,44 @@ export function NewGame({ api, appName, pushKey, ownEmail, onSessionLost }: NewG
     else setProblem(createProblem(result.status, result.code));
   }
 
+  /** The game types offered: for a child, only those that can seat a child (07 §1). */
+  const offered = (all: readonly CatalogGame[]) =>
+    child ? all.filter((game) => game.childProfiles === true) : all;
+
+  /** One pickable person: a checkbox that fills a seat. */
+  const pickBox = (userId: string, label: string, secondary: string | null) => {
+    const isPicked = picked.includes(userId);
+    return (
+      <label key={userId} className="check">
+        <input
+          type="checkbox"
+          checked={isPicked}
+          disabled={!isPicked && picked.length >= seats - 1}
+          aria-describedby="picked-note"
+          onChange={() => {
+            togglePicked(userId);
+          }}
+        />
+        <span className="check-text">
+          {label}
+          {secondary === null ? null : (
+            <>
+              <span className="visually-hidden">,</span> <span className="hint">{secondary}</span>
+            </>
+          )}
+        </span>
+      </label>
+    );
+  };
+  const pickedNote =
+    picked.length >= seats - 1
+      ? "Every seat is filled; unpick someone to choose another."
+      : withChild
+        ? "Everyone you pick gets an invitation."
+        : "Someone you pick joins the game at once, unless they've asked to be invited instead.";
+  // A child picks from its household only (07 §1).
+  const recentHere = child ? [] : (recent ?? []);
+
   const back = (to: Step) => () => {
     setProblem(null);
     setStep(to);
@@ -241,11 +346,11 @@ export function NewGame({ api, appName, pushKey, ownEmail, onSessionLost }: NewG
                 </button>
               )}
             </div>
-          ) : games.length === 0 ? (
+          ) : offered(games).length === 0 ? (
             <p>No games are installed on this server.</p>
           ) : (
             <ul className="plain">
-              {games.map((game) => (
+              {offered(games).map((game) => (
                 <li key={game.type}>
                   <button
                     type="button"
@@ -327,40 +432,33 @@ export function NewGame({ api, appName, pushKey, ownEmail, onSessionLost }: NewG
               </select>
             </div>
           ) : null}
-          {recent !== null && recent.length > 0 ? (
+          {householdHere.length > 0 ? (
+            <fieldset className="card stack">
+              <legend>
+                <h3>Your household</h3>
+              </legend>
+              {householdHere.map((player) => pickBox(player.userId, householdName(player), null))}
+            </fieldset>
+          ) : null}
+          {recentHere.length > 0 ? (
             <fieldset className="card stack">
               <legend>
                 <h3>People you&apos;ve played</h3>
               </legend>
-              {recent.map((player) => {
-                const isPicked = picked.includes(player.userId);
-                return (
-                  <label key={player.userId} className="check">
-                    <input
-                      type="checkbox"
-                      checked={isPicked}
-                      disabled={!isPicked && picked.length >= seats - 1}
-                      aria-describedby="picked-note"
-                      onChange={() => {
-                        togglePicked(player.userId);
-                      }}
-                    />
-                    <span className="check-text">
-                      {player.displayName}
-                      <span className="visually-hidden">,</span>{" "}
-                      <span className="hint">{lastPlayed(player.lastPlayedAt)}</span>
-                    </span>
-                  </label>
-                );
-              })}
-              <p id="picked-note" className="hint">
-                {picked.length >= seats - 1
-                  ? "Every seat is filled; unpick someone to choose another."
-                  : "Someone you pick joins the game at once, unless they've asked to be invited instead."}
-              </p>
+              {recentHere.map((player) =>
+                pickBox(player.userId, player.displayName, lastPlayed(player.lastPlayedAt)),
+              )}
             </fieldset>
           ) : null}
-          {emails.map((email, index) => (
+          {householdHere.length > 0 || recentHere.length > 0 ? (
+            <p id="picked-note" className="hint">
+              {pickedNote}
+            </p>
+          ) : null}
+          {withChild ? (
+            <p className="hint">Games with a child profile use picked players only.</p>
+          ) : null}
+          {(withChild ? [] : emails).map((email, index) => (
             <div className="field" key={index}>
               <label htmlFor={`player-${String(index)}`}>
                 {seats === 2
@@ -384,15 +482,15 @@ export function NewGame({ api, appName, pushKey, ownEmail, onSessionLost }: NewG
               />
             </div>
           ))}
-          {emails.length > 0 ? (
+          {!withChild && emails.length > 0 ? (
             <p id="players-note" className="hint">
-              {recent !== null && recent.length > 0 ? "Or type an address. " : ""}
+              {recentHere.length > 0 ? "Or type an address. " : ""}
               We&apos;ll email them an invitation from you, showing your name and email address. If
               they already play on {appName}, it waits in their list of games instead. Either way,
               you&apos;ll see them as invited until they accept.
             </p>
           ) : null}
-          {seats - 1 - picked.length > 0 ? (
+          {!withChild && seats - 1 - picked.length > 0 ? (
             <div className="stack">
               <label className="check">
                 <input
@@ -433,7 +531,9 @@ export function NewGame({ api, appName, pushKey, ownEmail, onSessionLost }: NewG
             {invitedEmails.length === 0
               ? asksLink
                 ? ""
-                : " It starts as soon as you create it, unless someone you picked has asked to be invited instead."
+                : withChild
+                  ? " It starts once everyone you picked has accepted."
+                  : " It starts as soon as you create it, unless someone you picked has asked to be invited instead."
               : ` Check the ${invitedEmails.length === 1 ? "address" : "addresses"}: we never say whether an address has an account, so a typo would send your invitation to someone else.`}
             {asksLink
               ? " You'll get a join link for the open seats to share; the game waits for you to press Start."

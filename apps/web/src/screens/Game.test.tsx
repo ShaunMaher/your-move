@@ -1888,18 +1888,18 @@ describe("child mode (07 §1, 06 §9.8; alpha A34)", () => {
   const NOTICE_LINE = /^Sam set this up for you\./u;
   afterEach(removeFakePush);
 
-  it("carries the notice in the menu, without Report a problem or New game", async () => {
+  it("carries the notice in the menu, with New game (alpha A36) and without Report a problem", async () => {
     open({}, { child: "Sam" });
     await screen.findByRole("region", { name: "Fake board" });
     click("Menu");
     const menu = screen.getByRole("dialog", { name: "Menu" });
     expect(within(menu).getByText(NOTICE_LINE)).toBeDefined();
     expect(within(menu).queryByRole("button", { name: "Report a problem" })).toBeNull();
-    expect(within(menu).queryByRole("link", { name: "New game" })).toBeNull();
+    expect(within(menu).getByRole("link", { name: "New game" })).toBeDefined();
     expect(within(menu).getByRole("link", { name: "Your games" })).toBeDefined();
   });
 
-  it("carries the notice on the finished screen, with no rematch yet", async () => {
+  it("carries the notice on the finished screen, with Rematch (alpha A36)", async () => {
     open(
       {
         "GET /api/v1/games/g1": withView(
@@ -1918,8 +1918,10 @@ describe("child mode (07 §1, 06 §9.8; alpha A34)", () => {
     );
     const card = await screen.findByRole("region", { name: "Final result" });
     expect(within(card).getByText(NOTICE_LINE)).toBeDefined();
-    expect(within(card).queryByRole("button", { name: "Rematch" })).toBeNull();
-    expect(within(card).getByRole("link", { name: "Back to games" }).className).toBe("button");
+    expect(within(card).getByRole("button", { name: "Rematch" })).toBeDefined();
+    expect(within(card).getByRole("link", { name: "Back to games" }).className).toBe(
+      "button secondary",
+    );
   });
 
   it("offers no notifications after accepting an invitation", async () => {

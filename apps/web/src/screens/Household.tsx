@@ -1,11 +1,12 @@
 /**
- * Settings › Household (07 §1, 06 §9.2–§9.4, §9.9; alpha A33, A34): an adult's child profiles.
+ * Settings › Household (07 §1, 06 §9.2–§9.4, §9.9; alpha A33, A34, A36): an adult's child profiles.
  * With child profiles offered: the adult-age confirmation when it isn't current, the consent screen
  * first for any child whose consent was given to older wording, **Add a child** (the name with its
  * warning, the consent, then the emailed code), and per child its name, **Sign in a device**,
- * **Notifications on <name>'s devices**, its devices, Rename and **Delete <name>'s profile**. With
- * them turned off, the reduced Household of an adult who still manages child profiles (06 §9.1):
- * the list, the devices with their sign-out, and the delete.
+ * **Notifications on <name>'s devices**, its devices, its games with **Take <name> out of this
+ * game**, Rename and **Delete <name>'s profile**. With them turned off, the reduced Household of an
+ * adult who still manages child profiles (06 §9.1): the list, the devices with their sign-out, the
+ * games with Take out, and the delete.
  *
  * An **adult** action answered `403 STEP_UP_REQUIRED` asks for the emailed code of its purpose and
  * sends the action again with it; inside the 10-minute window the server asks for nothing.
@@ -33,6 +34,7 @@ import {
 import { Link } from "../router.js";
 import { CodeField, OFFLINE, problemOf, useAdultAction } from "./adult-action.js";
 import { ChildDevices, SignInDevice } from "./ChildDevices.js";
+import { ChildGames } from "./ChildGames.js";
 import { Page } from "./Page.js";
 import { Problem } from "./Problem.js";
 
@@ -530,6 +532,7 @@ type Sheet =
   | { readonly kind: "add" }
   | { readonly kind: "pair"; readonly child: Child }
   | { readonly kind: "devices"; readonly child: Child }
+  | { readonly kind: "games"; readonly child: Child }
   | { readonly kind: "rename"; readonly child: Child }
   | { readonly kind: "delete"; readonly child: Child };
 
@@ -670,6 +673,16 @@ export function Household({
                   >
                     Devices ({String(child.deviceCount)})
                   </button>
+                  <button
+                    type="button"
+                    className="button secondary"
+                    onClick={() => {
+                      setDone(null);
+                      setSheet({ kind: "games", child });
+                    }}
+                  >
+                    Games
+                  </button>
                   {reduced ? null : (
                     <button
                       type="button"
@@ -746,6 +759,16 @@ export function Household({
           onChanged={() => {
             void listChildren(api).then(show);
           }}
+          onClose={() => {
+            setSheet(null);
+          }}
+          onSessionLost={onSessionLost}
+        />
+      ) : null}
+      {sheet?.kind === "games" ? (
+        <ChildGames
+          api={api}
+          child={sheet.child}
           onClose={() => {
             setSheet(null);
           }}

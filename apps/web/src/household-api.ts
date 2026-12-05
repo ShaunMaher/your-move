@@ -12,6 +12,7 @@ export type ChildChange = Schema<"UpdateChild">;
 export type StepUpPurpose = Schema<"StepUpOtp">["purpose"];
 export type PairingCode = Schema<"PairingCode">;
 export type ChildDevice = Schema<"ChildDevice">;
+export type ChildGame = Schema<"ChildGame">;
 
 export const listChildren = (api: ApiClient) => settle(api.GET("/api/v1/household/children"));
 
@@ -63,3 +64,16 @@ export const signOutChildDevice = (api: ApiClient, id: string, sessionId: string
 
 export const signOutChildDevices = (api: ApiClient, id: string) =>
   settle(api.DELETE("/api/v1/household/children/{id}/devices", { params: { path: { id } } }));
+
+/** The child's games, as the child sees who plays, with the public summary (06 §9.9). */
+export const listChildGames = (api: ApiClient, id: string) =>
+  settle(api.GET("/api/v1/household/children/{id}/games", { params: { path: { id } } }));
+
+/** Takes the child out of one game: its Decline, Leave, Resign or Cancel (06 §9.9). */
+export const takeChildOut = (api: ApiClient, id: string, gameId: string) =>
+  settle(
+    api.POST("/api/v1/household/children/{id}/games/{gameId}/leave", {
+      params: { path: { id, gameId } },
+      body: {},
+    }),
+  );

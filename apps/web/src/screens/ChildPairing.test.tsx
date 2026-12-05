@@ -140,7 +140,7 @@ describe("signing in with a pairing code (07 §1, 06 §9.4)", () => {
     expect(window.location.href).not.toMatch(/k7q2m|K7Q2M/u);
     fireEvent.click(screen.getByRole("button", { name: "Start playing" }));
     await screen.findByRole("heading", { name: "Hi, Leo" });
-    expect(screen.getByText("No games yet.")).toBeTruthy();
+    expect(screen.getByText("No games yet. Start one with a friend.")).toBeTruthy();
   });
 
   it("still shows the notice when the account can't be read back, then starts over", async () => {
@@ -430,12 +430,12 @@ describe("sign out everywhere for an adult who manages children (06 §9.9)", () 
 });
 
 describe("child mode (07 §1, 06 §9.8)", () => {
-  it("shows the notice line on the game list, and no new game, feedback or reminder", async () => {
+  it("shows the notice line on the game list and New game (alpha A36), but no feedback or reminder", async () => {
     window.history.replaceState(null, "", "/");
     app({ "GET /api/v1/me": json(LEO) });
     await screen.findByRole("heading", { name: "Hi, Leo" });
     expect(screen.getByText(/^Sam set this up for you\./u)).toBeTruthy();
-    expect(screen.queryByRole("link", { name: "New game" })).toBeNull();
+    expect(screen.getByRole("link", { name: "New game" })).toBeTruthy();
     expect(screen.queryByRole("link", { name: "Send feedback" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "About your account" }));
     const about = await screen.findByRole("dialog", { name: "About your account" });

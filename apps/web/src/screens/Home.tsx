@@ -22,7 +22,7 @@ interface HomeProps {
 /**
  * The signed-in home screen: the game list, the way to a new game, and at the bottom the way to
  * send feedback (07 §1). A child (07 §1 Child mode) gets the child notice instead, and no
- * feedback link or turn reminder; it starts no games until A36 lets it.
+ * feedback link or turn reminder; it starts games with its household like anyone (alpha A36).
  */
 export function Home({ api, appName, me, pushKey, onMeChanged, onSessionLost }: HomeProps) {
   const child = useChildMode() !== null;
@@ -30,11 +30,9 @@ export function Home({ api, appName, me, pushKey, onMeChanged, onSessionLost }: 
     <Page appName={appName} nav={<Link to="/settings">Settings</Link>}>
       <h1 tabIndex={-1}>Hi, {me.displayName}</h1>
       <ChildNotice />
-      {child ? null : (
-        <Link to="/new" className="button">
-          New game
-        </Link>
-      )}
+      <Link to="/new" className="button">
+        New game
+      </Link>
       <GameList
         api={api}
         {...(child ? {} : { reminder: { me, pushKey, onMeChanged } })}
