@@ -12,11 +12,16 @@
  *    the bag or deck order are rewritten in the stored state, and every read must answer the viewer
  *    byte for byte as before — so even a partial leak (one tile, a count derived from the order)
  *    fails;
- * 3. **coverage**: every `/api/v1/games*`, `/api/v1/players*`, `/api/v1/join*` and
- *    `/api/v1/catalog` route the app registers must have been exercised, so a new route can't
- *    escape the test.
+ * 3. **coverage**: every `/api/v1/games*`, `/api/v1/players*`, `/api/v1/join*`,
+ *    `/api/v1/catalog` and household children's games route the app registers must have been
+ *    exercised, so a new route can't escape the test.
+ *
+ * 04 invariant 4's clause for a managing adult (alpha A36): an adult who plays their own child
+ * sees, through the household games route, only the public summary of the child's games, however
+ * the hidden state is arranged, their own hand included.
  */
 import type { InstalledGame } from "@your-move/server";
+import { createSession } from "@your-move/server/testing";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { installedGames } from "../../../generated/server-registry.js";
@@ -1167,6 +1172,109 @@ describe("route-wide secrecy (04 invariant 4)", () => {
     },
   );
 
+  it(
+    "a managing adult's view of their child's games: the public summary only (04 invariant 4)",
+    { timeout: FULL_GAME_TIMEOUT_MS },
+    async () => {
+      h.close();
+      // The example game marked childProfiles: true by this instance (it declares freeText: false).
+      h = gameHarness(
+        { CHILD_PROFILES: "true" },
+        {
+          games: installedGames.map((game) =>
+            game.manifest.type === "example" ? { ...game, childProfiles: true } : game,
+          ),
+        },
+      );
+      const sam = await signUp(h, "Sam");
+      h.exec(
+        "UPDATE users SET adult_attested_at = 0, adult_attested_age = 18 WHERE id = ?",
+        sam.id,
+      );
+      const leoId = crypto.randomUUID();
+      await h.platform.repos.users.create({
+        id: leoId,
+        kind: "child",
+        ownerUserId: sam.id,
+        displayName: "Leo",
+        childConsentAt: 0,
+        childConsentVersion: "1",
+        onboardedAt: 0,
+        createdAt: 0,
+        updatedAt: 0,
+      });
+      const token = await createSession(
+        h.platform.repos,
+        leoId,
+        h.platform.now().getTime(),
+        undefined,
+      );
+      const leo: Player = { id: leoId, email: "", name: "Leo", cookie: `__Host-sid=${token}` };
+      const stranger = await signUp(h, "Stranger");
+      for (const viewer of [sam, leo]) {
+        expect((await hit(viewer, "GET", "/api/v1/players/household")).status).toBe(200);
+      }
+      const game = await created(sam, { gameType: "example", invitees: [{ userId: leo.id }] });
+      expect((await transition(game, leo, "accept")).json.game?.status).toBe("active");
+      const CHILD_GAMES = "/api/v1/household/children/:id/games";
+      /** The household route as Sam, its body checked against everything hidden from the public. */
+      const managed = async (): Promise<string> => {
+        const answer = await hit(sam, "GET", CHILD_GAMES, { id: leo.id });
+        expect(answer.status).toBe(200);
+        for (const secret of secretsOf(game, null)) {
+          expect(answer.text.includes(secret), "the household route shows a secret").toBe(false);
+        }
+        return answer.text;
+      };
+      for (let step = 0; step < 200 && stored(game).status === "active"; step++) {
+        await readEverything(game, [sam, leo], stranger);
+        expect(await unchangedByHiddenState(game, [sam, leo])).toBe(2);
+        // Everything hidden from the public rearranged, Sam's own hand too: the same body.
+        const before = stored(game);
+        const shown = await managed();
+        const everyone = perturbed(before, -1);
+        if (everyone !== null) {
+          h.exec("UPDATE games SET state = ? WHERE id = ?", everyone, game);
+          try {
+            expect(await managed(), "the household route changes with hidden state").toBe(shown);
+          } finally {
+            h.exec("UPDATE games SET state = ? WHERE id = ?", before.state, game);
+          }
+        }
+        const now = (await hit(sam, "GET", "/api/v1/games/:id", { id: game })).json;
+        const seat = now.game?.toAct[0];
+        const player = playerAt(now, seat, [sam, leo]);
+        const { view } = (await hit(player, "GET", "/api/v1/games/:id", { id: game })).json;
+        const card = (view as ExampleView).seats[seat ?? 0]?.hand?.[0];
+        const moved = await hit(
+          player,
+          "POST",
+          "/api/v1/games/:id/actions",
+          { id: game },
+          { expectedVersion: now.game?.version, action: { card } },
+        );
+        expect(moved.status, moved.text).toBe(200);
+      }
+      expect(stored(game).status).toBe("finished");
+      // The final views stay out too: Leo's entry is the child's, never the adult's to read.
+      await managed();
+      await readEverything(game, [sam, leo], stranger);
+      // Taking the child out of a lobby, and a stranger's 404s on both routes.
+      const lobby = await created(sam, {
+        gameType: "example",
+        seats: 3,
+        invitees: [{ userId: leo.id }],
+      });
+      const LEAVE = "/api/v1/household/children/:id/games/:gameId/leave";
+      expect((await hit(stranger, "GET", CHILD_GAMES, { id: leo.id })).status).toBe(404);
+      expect((await hit(stranger, "POST", LEAVE, { id: leo.id, gameId: lobby }, {})).status).toBe(
+        404,
+      );
+      expect((await hit(sam, "POST", LEAVE, { id: leo.id, gameId: lobby }, {})).status).toBe(204);
+      await managed();
+    },
+  );
+
   it("perturbation can fail: a body that showed one hidden tile would differ", async () => {
     const players = [await signUp(h, "Ada"), await signUp(h, "Bo")];
     const [a, b] = players as [Player, Player];
@@ -1197,7 +1305,8 @@ describe("coverage (A2 review S-2)", () => {
             (route.path.startsWith("/api/v1/games") ||
               route.path.startsWith("/api/v1/players") ||
               route.path.startsWith("/api/v1/join") ||
-              route.path === "/api/v1/catalog"),
+              route.path === "/api/v1/catalog" ||
+              /^\/api\/v1\/household\/children\/:id\/games/u.test(route.path)),
         )
         .map((route) => `${route.method} ${route.path}`),
     );
