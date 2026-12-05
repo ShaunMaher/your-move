@@ -2,10 +2,11 @@
  * Pairing a child's device (alpha A34, 06 §9.4, 07 §1), on the server with `CHILD_PROFILES` on: an
  * adult confirms their age, adds a child profile with the emailed code, and makes a pairing code;
  * a second browser context (the child's device) types it on `/pair`, sees the child notice, and
- * lands on the child's empty game list.
+ * lands on the child's empty game list. child-games.spec.ts plays a game with the child.
  */
 import { expect, test } from "./fixtures.js";
 import { emailTo, expectAccessible, freshAddress, signUp } from "./helpers.js";
+import { addChild } from "./household-steps.js";
 import { CHILDREN_URL } from "./ports.js";
 
 test.use({ baseURL: CHILDREN_URL });
@@ -18,20 +19,7 @@ test("an adult makes a pairing code and the child's device signs in with it", as
   await signUp(sam, address, "Sam");
 
   // Settings › Household: the adult's age, then a child with its consent and the emailed code.
-  await sam.goto("/settings/household");
-  await sam.getByLabel("I'm 18 or older").check();
-  await sam.getByRole("button", { name: "Confirm" }).click();
-  await sam.getByRole("button", { name: "Add a child" }).click();
-  const add = sam.getByRole("dialog", { name: "Add a child" });
-  await add.getByLabel("Your child's name").fill("Leo");
-  await add.getByRole("button", { name: "Continue" }).click();
-  await add.getByRole("checkbox").check();
-  await add.getByRole("button", { name: "Add Leo" }).click();
-  const household = await emailTo(sam.request, address, /^Your code to add a child/u);
-  const code = /is: (\d{4} \d{4})/u.exec(household.text)?.[1]?.replace(" ", "") ?? "";
-  await add.getByLabel("Code from your email").fill(code);
-  await add.getByRole("button", { name: "Add Leo" }).click();
-  await expect(sam.getByRole("heading", { name: "Leo", level: 3 })).toBeVisible();
+  await addChild(sam, address, "Leo");
 
   // Sign in a device: inside the window, the code comes at once, in two groups of five.
   await sam.getByRole("button", { name: "Sign in a device" }).click();
@@ -55,9 +43,10 @@ test("an adult makes a pairing code and the child's device signs in with it", as
   expect(device.url()).not.toContain(pairing);
   await device.getByRole("button", { name: "Start playing" }).click();
   await expect(device.getByRole("heading", { level: 1 })).toHaveText("Hi, Leo");
-  await expect(device.getByText("No games yet.")).toBeVisible();
+  await expect(device.getByText("No games yet. Start one with a friend.")).toBeVisible();
   await expect(device.getByText(/^Sam set this up for you\./u)).toBeVisible();
-  await expect(device.getByRole("link", { name: "New game" })).toHaveCount(0);
+  // A child starts games with its household (alpha A36).
+  await expect(device.getByRole("link", { name: "New game" })).toBeVisible();
   await expectAccessible(device);
 
   // The adult is told, and sees the device.
