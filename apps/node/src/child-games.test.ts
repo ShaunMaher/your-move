@@ -8,7 +8,7 @@
  * every scenario. Children are seeded through the repositories, as A33's creation and A34's
  * pairing leave them; the transition races are in the race suite (`race-contract.ts`).
  */
-import { type CapturedEmail, toBase64Url } from "@your-move/server";
+import { type CapturedEmail, type Repositories, toBase64Url } from "@your-move/server";
 import {
   childInvariantViolations,
   createSession,
@@ -66,12 +66,13 @@ afterEach(async () => {
 });
 
 /** The app with child profiles on (unless `env` says otherwise) and push to a recording fetch. */
-function harness(env: Record<string, string> = {}): void {
+function harness(env: Record<string, string> = {}, calls?: string[]): void {
   sent = [];
   h = gameHarness(
     { CHILD_PROFILES: "true", ENABLED_GAMES: "words,example,paths", ...vapid, ...env },
     {
       games: MARKED,
+      ...(calls === undefined ? {} : { wrapRepos: (repos) => recording(repos, calls) }),
       pushFetch: (input, init) => {
         sent.push({
           endpoint: typeof input === "string" ? input : "(not a string)",
@@ -81,6 +82,22 @@ function harness(env: Record<string, string> = {}): void {
       },
     },
   );
+}
+
+/** The users repository, each call's name and the size of its id list recorded. */
+function recording(repos: Repositories, calls: string[]): Repositories {
+  const users = new Proxy(repos.users, {
+    get(target, key, receiver) {
+      const value: unknown = Reflect.get(target, key, receiver);
+      if (typeof value !== "function") return value;
+      return (...args: unknown[]) => {
+        const first = args[0];
+        calls.push(`${String(key)}${Array.isArray(first) ? `(${String(first.length)})` : ""}`);
+        return (value as (...a: unknown[]) => unknown).apply(target, args);
+      };
+    },
+  });
+  return { ...repos, users };
 }
 
 /** As a restart with `CHILD_PROFILES` off would leave the app (06 §9.1): the data stays. */
@@ -371,31 +388,36 @@ describe("a game with a child afterwards (06 §9.7 rules 2–6)", () => {
     expect(rowsOf(game.id)[mia.id]?.state).toBe("declined");
   });
 
-  it("applies a block's lobby effects through the household, the child as the blocker (rule 5)", async () => {
+  it("refuses a block within one household until A35 can undo it, and changes nothing (A36-P-4)", async () => {
     harness();
     const sam = await adult();
-    const [leo, mia, ivy] = [
-      await childOf(sam, "Leo"),
-      await childOf(sam, "Mia"),
-      await childOf(sam, "Ivy"),
-    ];
-    // Sam's own lobby with Leo (Leo has joined, so Sam can block him): Leo's seat is declined.
-    const own = await createGame(h, sam, { gameType: "example", seats: 3, invitees: picks(leo) });
-    expect((await transition(h, leo, own.id, "accept")).status).toBe(200);
-    // Ivy's lobby with Leo and Mia, where Sam has no row: of two children, the creator counts as
-    // the blocker, so Leo's seat is removed and Mia's stays.
-    const ivys = await createGame(h, ivy, {
+    const [leo, mia] = [await childOf(sam, "Leo"), await childOf(sam, "Mia")];
+    // A lobby they all share, so each could otherwise block the others (05 §Blocks).
+    const game = await createGame(h, leo, {
       gameType: "example",
-      seats: 4,
-      invitees: picks(leo, mia),
+      seats: 3,
+      invitees: picks(sam, mia),
     });
-    const blocked = await call(h, sam, "POST", "/api/v1/blocks", { userId: leo.id });
-    expect(blocked.status).toBe(204);
-    expect(rowsOf(own.id)[leo.id]?.state).toBe("declined");
-    expect(rowsOf(ivys.id)).toMatchObject({
-      [leo.id]: { state: "removed" },
-      [mia.id]: { state: "invited" },
-    });
+    expect((await transition(h, sam, game.id, "accept")).status).toBe(200);
+    expect((await transition(h, mia, game.id, "accept")).status).toBe(200);
+    for (const [who, whom] of [
+      [sam, leo],
+      [leo, sam],
+      [leo, mia],
+      [mia, leo],
+    ] as const) {
+      const refused = await call(h, who, "POST", "/api/v1/blocks", { userId: whom.id });
+      expect([refused.status, codeOf(refused.body)]).toEqual([403, "NOT_ALLOWED"]);
+    }
+    expect(
+      h.query("SELECT * FROM blocks WHERE blocker_id IN (?, ?, ?)", sam.id, leo.id, mia.id),
+    ).toEqual([]);
+    // Full, so it started; no one's seat went.
+    expect(Object.values(rowsOf(game.id)).map((row) => row.state)).toEqual([
+      "playing",
+      "playing",
+      "playing",
+    ]);
   });
 });
 
@@ -670,5 +692,28 @@ describe("the catalog's childProfiles flag (05, 02 §7.2)", () => {
     expect(await flags(sam)).toEqual({ words: false, example: true, paths: true });
     settingOff();
     expect(await flags(sam)).toEqual({ words: false, example: false, paths: false });
+  });
+});
+
+describe("the work of a create request with a pick (06 §9.7 rule 2, A36-P-8)", () => {
+  it("does the same reads whether the picked id is a child's, an adult's or no one's", async () => {
+    const calls: string[] = [];
+    harness({}, calls);
+    const ada = await adult();
+    const kim = await adult();
+    const ana = await childOf(kim, "Ana");
+    const seen: string[][] = [];
+    for (const id of [ana.id, kim.id, crypto.randomUUID()]) {
+      calls.length = 0;
+      const refused = await call(h, ada, "POST", "/api/v1/games", {
+        gameType: "example",
+        invitees: [{ userId: id }],
+      });
+      expect([refused.status, codeOf(refused.body)]).toEqual([400, "INVALID_INVITEES"]);
+      seen.push([...calls]);
+      h.advance(60_000);
+    }
+    expect(seen[1]).toEqual(seen[0]);
+    expect(seen[2]).toEqual(seen[0]);
   });
 });

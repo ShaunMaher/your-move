@@ -45,6 +45,21 @@ type JsonSchema = Readonly<Record<string, unknown>>;
 const ACTION_STEPS = 60;
 /** The longest random composition tried for a marked array. */
 const MAX_COMPOSITION = 8;
+/**
+ * Keywords that can admit values the walk doesn't follow: the check fails closed on each, since
+ * what it can't read it can't vouch for.
+ */
+const UNREAD_KEYWORDS = [
+  "patternProperties",
+  "dependentSchemas",
+  "unevaluatedProperties",
+  "unevaluatedItems",
+  "if",
+  "then",
+  "else",
+  "contains",
+  "additionalItems",
+] as const;
 
 const isObject = (value: unknown): value is JsonSchema =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -101,6 +116,10 @@ function walk(root: JsonSchema): { problems: string[]; marks: Mark[] } {
       const ref = node["$ref"];
       if (resolving.has(ref)) return;
       const target = ref === "#" ? root : defs[ref.replace(/^#\/\$defs\//u, "")];
+      if (target === undefined) {
+        problems.push(`${show(path)} refers to ${ref}, which the schema doesn't define`);
+        return;
+      }
       resolving.add(ref);
       visit(target, path);
       resolving.delete(ref);
@@ -111,9 +130,17 @@ function walk(root: JsonSchema): { problems: string[]; marks: Mark[] } {
       return Array.isArray(value) ? (value as unknown[]) : [];
     });
     if (listedValues(node) !== null) return;
+    for (const key of UNREAD_KEYWORDS) {
+      if (node[key] !== undefined) problems.push(`${show(path)} uses ${key}, which isn't checked`);
+    }
+    // `{ not: {} }` accepts nothing (`z.never()`); any other `not` accepts what it doesn't name.
+    const never = isObject(node["not"]) && Object.keys(node["not"]).length === 0;
+    if (node["not"] !== undefined && !never) {
+      problems.push(`${show(path)} uses not, which isn't checked`);
+    }
     for (const option of combined) visit(option, path);
     const types = typesOf(node);
-    if (types.length === 0 && combined.length === 0 && node["not"] === undefined) {
+    if (types.length === 0 && combined.length === 0 && !never && node["not"] === undefined) {
       problems.push(`${show(path)} accepts any value`);
       return;
     }
@@ -153,7 +180,7 @@ function walk(root: JsonSchema): { problems: string[]; marks: Mark[] } {
     if (isObject(node["propertyNames"]) && !closedString(node["propertyNames"])) {
       problems.push(`${show(path)} has keys that are strings with no enum, const or mark`);
     }
-    if (isObject(node["additionalProperties"])) {
+    if (isObject(node["additionalProperties"]) || node["additionalProperties"] === true) {
       problems.push(`${show(path)} has values under keys it doesn't name`);
     }
   };

@@ -6015,7 +6015,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
+      /** @description `BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes), or `NOT_ALLOWED`: someone of your own household (a child and its managing adult, or two of one adult's children), until the household blocks routes can undo such a block (06 §9.6). */
       403: {
         headers: {
           [name: string]: unknown;

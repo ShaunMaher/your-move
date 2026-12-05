@@ -843,61 +843,59 @@ export function gameRaceContract(
     /**
      * The household guard (03 §5.2, 06 §9.7 rule 4): an accept or a Start in a game with a child
      * carries, in its own batch, the requirement that no block lies between the sides of any pair
-     * it judged allowed. The block is written after the accept or Start has read the blocks and
-     * before it writes, and the block's own lobby change is held until the accept or Start has
-     * been tried. So the accept or Start judged the lobby without the block and its version still
-     * matches: only the guard can refuse it, `409 STALE_GAME`, and the block's effect is what the
-     * lobby ends with (rule 5).
+     * among the joined members and the actor. The block is written after the accept or Start has
+     * read the blocks and before it writes, so the accept or Start judged the lobby without it and
+     * its version still matches: only the guard can refuse it, `409 STALE_GAME`, and nothing of it
+     * is written. The block goes straight to the repository: until household links (A35), the
+     * blocks route refuses a block within one household, so these model the blocks that links
+     * will make possible. The retry then sees the pair as refused and applies rule 4 and 5.
      */
     type House = Awaited<ReturnType<typeof household>>;
-    const blockRace = async (
-      lobbyOf: (house: House) => Promise<{ gameId: string; version: number }>,
-      move: (house: House, gameId: string, version: number) => Promise<Answer>,
-      effect: (house: House) => { readonly out: Player; readonly state: string },
-    ) => {
+    const blockRace = async (spec: {
+      readonly lobbyOf: (house: House) => Promise<{ gameId: string; version: number }>;
+      readonly move: (house: House, gameId: string, version: number) => Promise<Answer>;
+      readonly block: (house: House) => readonly [Player, Player];
+      readonly retried: number;
+      readonly effect: (house: House) => { readonly out: Player; readonly state: string };
+    }) => {
       for (let round = 0; round < 3; round++) {
         const house = await household();
-        const { gameId, version } = await lobbyOf(house);
+        const { gameId, version } = await spec.lobbyOf(house);
+        const [blocker, blocked] = spec.block(house);
+        const before = await rows(gameId);
         const { answers, stale } = await races.race(
           [
-            () => move(house, gameId, version),
-            () => send(house.adult, "POST", "/api/v1/blocks", { userId: house.child.id }),
+            () => spec.move(house, gameId, version),
+            async (): Promise<Answer> => {
+              await repos.users.block(blocker.id, blocked.id, clock);
+              return { status: 204, body: null };
+            },
           ],
-          {
-            // Holds whatever carries no household guard: the block's change to the lobby.
-            hold: (writes) => (writes.requireNoBlocks ?? []).length === 0,
-            blockBetween: true,
-          },
+          { blockBetween: true },
         );
-        expect(answers[1]?.status).toBe(204);
         expect([answers[0]?.status, answers[0]?.body?.error?.code]).toEqual([409, "STALE_GAME"]);
         expect(stale).toBeGreaterThanOrEqual(1);
+        // Nothing of the refused transition was written.
+        expect((await repos.games.get(gameId))?.status).toBe("lobby");
+        expect((await rows(gameId)).map((row) => row.state)).toEqual(
+          before.map((row) => row.state),
+        );
+        // The retry judges the pair refused, as a block with the child as blocker (rule 5).
+        const retry = await spec.move(house, gameId, version);
+        expect(retry.status, JSON.stringify(retry.body)).toBe(spec.retried);
         const stored = await repos.games.get(gameId);
-        // Still a lobby, or ended by the effect for want of players: never started.
-        expect(["lobby", "declined"]).toContain(stored?.status);
-        const { out, state } = effect(house);
+        expect(stored?.status).not.toBe("active");
+        const { out, state } = spec.effect(house);
         expect(rowOf(await rows(gameId), out).state).toBe(state);
         await consistent(gameId, stored?.version ?? -1);
         clock += 1;
       }
     };
 
-    it("a child's accept against its adult's block of its sibling, who invited it: the guard refuses it (A36)", async () => {
-      // The block isn't between the accepter and anyone joined, so the block guard (A23-S-4)
-      // can't see it: the adult is on both children's sides, so it ends their pair (06 §9.6).
-      await blockRace(
-        async ({ adult, child, sibling }) => {
-          // A game the adult and the child share, so the adult can block the child (05 §Blocks).
-          const shared = await send(adult, "POST", "/api/v1/games", {
-            gameType: game.type,
-            seats: 3,
-            invitees: [{ userId: child.id }],
-          });
-          const sharedId = shared.body?.game?.id ?? "";
-          const joined = await send(child, "POST", `/api/v1/games/${sharedId}/accept`, {
-            expectedVersion: 0,
-          });
-          expect(joined.status).toBe(200);
+    it("a sibling's accept against a block between its adult and the child who invited it: the guard refuses it (A36)", async () => {
+      // The adult is on both children's sides, so the block ends their pair (06 §9.6).
+      await blockRace({
+        lobbyOf: async ({ child, sibling }) => {
           const created = await send(child, "POST", "/api/v1/games", {
             gameType: game.type,
             seats: 2,
@@ -908,16 +906,18 @@ export function gameRaceContract(
           expect(created.body?.game?.status).toBe("lobby");
           return { gameId: created.body?.game?.id ?? "", version: 0 };
         },
-        ({ sibling }, gameId, version) =>
+        move: ({ sibling }, gameId, version) =>
           send(sibling, "POST", `/api/v1/games/${gameId}/accept`, { expectedVersion: version }),
-        // Of two children, the lobby's creator counts as the blocker: the sibling's seat goes.
-        ({ sibling }) => ({ out: sibling, state: "removed" }),
-      );
+        block: ({ adult, child }) => [adult, child],
+        // Rule 4: the accept that finds the pair refused is the accepter's Decline.
+        retried: 404,
+        effect: ({ sibling }) => ({ out: sibling, state: "declined" }),
+      });
     });
 
-    it("an adult's Start against their block of the child: the guard refuses it (A36)", async () => {
-      await blockRace(
-        async ({ adult, child }) => {
+    it("an adult's Start against a block between them and the child: the guard refuses it (A36)", async () => {
+      await blockRace({
+        lobbyOf: async ({ adult, child }) => {
           const created = await send(adult, "POST", "/api/v1/games", {
             gameType: game.type,
             seats: 3,
@@ -931,11 +931,43 @@ export function gameRaceContract(
           expect(accepted.status).toBe(200);
           return { gameId, version: accepted.body?.game?.version ?? -1 };
         },
-        ({ adult }, gameId, version) =>
+        move: ({ adult }, gameId, version) =>
           send(adult, "POST", `/api/v1/games/${gameId}/start`, { expectedVersion: version }),
-        // The child counts as the blocker and didn't create the lobby: its own seat goes.
-        ({ child }) => ({ out: child, state: "declined" }),
-      );
+        block: ({ adult, child }) => [adult, child],
+        // The Start writes the block's effect, then answers stale: the child, the blocker, who
+        // didn't create the lobby, gives up its seat.
+        retried: 409,
+        effect: ({ child }) => ({ out: child, state: "declined" }),
+      });
+    });
+
+    it("a third player's starting accept against a block between two already joined: the guard covers their pair (A36-P-2)", async () => {
+      // The child's lobby of three: the sibling has joined, and the adult's accept fills the last
+      // seat and starts the game. The block is between the two children, not the accepter.
+      await blockRace({
+        lobbyOf: async ({ adult, child, sibling }) => {
+          const created = await send(child, "POST", "/api/v1/games", {
+            gameType: game.type,
+            seats: 3,
+            invitees: [{ userId: adult.id }, { userId: sibling.id }],
+          });
+          expect(created.status, JSON.stringify(created.body)).toBe(201);
+          const gameId = created.body?.game?.id ?? "";
+          const accepted = await send(sibling, "POST", `/api/v1/games/${gameId}/accept`, {
+            expectedVersion: 0,
+          });
+          expect(accepted.status).toBe(200);
+          return { gameId, version: accepted.body?.game?.version ?? -1 };
+        },
+        move: ({ adult }, gameId, version) =>
+          send(adult, "POST", `/api/v1/games/${gameId}/accept`, { expectedVersion: version }),
+        block: ({ child, sibling }) => [child, sibling],
+        // Unwritten before (P-2), the game would have started with the two seated together. The
+        // retry writes the block's effect and answers stale: the blocker is the child who
+        // created the lobby, so the sibling's seat goes (rule 5).
+        retried: 409,
+        effect: ({ sibling }) => ({ out: sibling, state: "removed" }),
+      });
     });
   });
 }

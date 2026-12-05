@@ -14,6 +14,7 @@ import {
   type Household,
   householdGuard,
   pairAllowed,
+  sameHousehold,
 } from "./allowed.js";
 import { canBePicked, picksAllowedTogether, picksAllowedWithCreator } from "./picks.js";
 
@@ -181,20 +182,6 @@ describe("the household guard's pairs (03 §5.2)", () => {
     // No child in the pair: nothing to guard.
     expect(householdGuard(h, ["sam", "bo"])).toEqual([]);
   });
-
-  it("with a focus, only the pairs that include it (an accept: the accepter with each joined)", () => {
-    const h = household();
-    const key = (pairs: readonly BlockPair[]) =>
-      pairs.map((pair) => `${pair.blockerId}>${pair.blockedId}`).sort();
-    // Mia accepts into a lobby where Leo and Bo have joined: the pairs (Mia, Leo) and (Mia, Bo)
-    // are hers to judge, (Leo, Bo) isn't.
-    const focused = key(householdGuard(h, ["leo", "bo", "mia"], "mia"));
-    expect(focused).toEqual(
-      key([...householdGuard(h, ["mia", "leo"]), ...householdGuard(h, ["mia", "bo"])]),
-    );
-    expect(focused).not.toContain("leo>bo");
-    expect(key(householdGuard(h, ["leo", "bo", "mia"]))).toContain("leo>bo");
-  });
 });
 
 describe("who can be picked into a game with a child (06 §9.6, §9.7 rule 1)", () => {
@@ -253,5 +240,24 @@ describe("who can be picked into a game with a child (06 §9.6, §9.7 rule 1)", 
     const h = household();
     expect(picksAllowedTogether(h, [get(h, "leo"), get(h, "mia")])).toBe(true);
     expect(picksAllowedTogether(h, [get(h, "leo"), get(h, "kim")])).toBe(false);
+  });
+});
+
+describe("one household, for the block refusal before A35 (A36-P-4)", () => {
+  it.each<[string, string, string, boolean]>([
+    ["a child and its adult", "leo", "sam", true],
+    ["an adult and their child", "sam", "leo", true],
+    ["two children of one adult", "leo", "mia", true],
+    ["a child and another household's adult", "leo", "kim", false],
+    ["children of two households", "leo", "ana", false],
+    ["two adults", "sam", "kim", false],
+    ["a person and themself", "leo", "leo", false],
+  ])("%s: %s", (_what, a, b, expected) => {
+    const h = household();
+    expect(sameHousehold([get(h, a), get(h, b)])).toBe(expected);
+  });
+
+  it("is false without both users", () => {
+    expect(sameHousehold([user("sam")])).toBe(false);
   });
 });

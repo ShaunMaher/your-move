@@ -317,11 +317,12 @@ export function registerGameRoutes(app: OpenAPIHono<AppEnv>, options: GameRouteO
       row.state === "joined" && row.userId !== null ? [row.userId] : [],
     );
     if (actor.userId === null) return writes;
-    // An accept judged the accepter with each joined member; a Start, every pair of the joined.
-    const focus = actor.state === "invited" ? actor.userId : undefined;
+    // Every pair of the joined members and the actor, for an accept as for a Start: an accept
+    // that fills the last seat starts the game, and the pairs among the joined must still hold
+    // then (03 §5.2, 04 invariant 8, 06 §9.7 rule 4).
     return {
       ...writes,
-      requireNoBlocks: householdGuard(checks.household, [...joined, actor.userId], focus),
+      requireNoBlocks: householdGuard(checks.household, [...joined, actor.userId]),
     };
   };
 

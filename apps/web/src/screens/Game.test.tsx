@@ -68,6 +68,8 @@ function open(
     sourceUrl?: string;
     /** A child profile's session (07 §1 Child mode), with its adult's name. */
     child?: string;
+    /** `childProfiles` on in the config. */
+    childProfiles?: boolean;
   } = {},
 ) {
   const fake = fakeApi({
@@ -86,6 +88,7 @@ function open(
         pushKey={options.pushKey}
         id="g1"
         sourceUrl={options.sourceUrl}
+        childProfiles={options.childProfiles}
         onSessionLost={lost}
         loadClient={() => Promise.resolve(client)}
       />
@@ -407,6 +410,22 @@ describe("the lobby", () => {
       expect(window.location.pathname).toBe("/");
     });
     expect(posts(calls, "decline")).toHaveLength(1);
+  });
+
+  it("offers no Block of someone in your household, which the server refuses until A35 (A36-P-4)", async () => {
+    open(
+      {
+        "GET /api/v1/games/g1": json({ game: invited(), view: null }),
+        "GET /api/v1/players/household": json({
+          players: [{ userId: "u1", displayName: "Robin" }],
+        }),
+      },
+      { childProfiles: true },
+    );
+    await screen.findByRole("button", { name: "Decline" });
+    await waitFor(() => {
+      expect(screen.queryByRole("button", { name: "Block Robin" })).toBeNull();
+    });
   });
 
   it("lets an invitee block the creator, after saying what a block does, and goes home (A23)", async () => {

@@ -24,7 +24,7 @@ import type {
   TransitionResult,
   UserRecord,
 } from "../db/repositories.js";
-import { firstDisallowed } from "../household/allowed.js";
+import { firstDisallowed, sameHousehold } from "../household/allowed.js";
 import { readHousehold } from "../household/read.js";
 import { ApiError } from "../http/api-error.js";
 import type { AppEnv, Platform } from "../platform.js";
@@ -166,6 +166,11 @@ export function registerBlockRoutes(app: OpenAPIHono<AppEnv>, deps: BlockRouteDe
     await limit(user, "WRITES_USER_MINUTE");
     const { userId } = c.req.valid("json");
     if (!(await repos.users.canBlock(user.id, userId))) throw ApiError.of("NOT_FOUND");
+    // Until household links bring the household blocks routes and their unblock (A35), a block
+    // within one household couldn't be undone, and would cut a child off from all of it: refused
+    // (A36-P-4, open-questions Q20f). Asked only of someone you share a game with.
+    const pair = await repos.users.findByIds([user.id, userId]);
+    if (sameHousehold(pair)) throw ApiError.of("NOT_ALLOWED");
     const at = now();
     await repos.users.block(user.id, userId, at);
     const window = { createdAfter: at - LOBBY_LIFETIME_MS, installed: deps.installed };

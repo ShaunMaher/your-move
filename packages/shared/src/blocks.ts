@@ -94,7 +94,7 @@ export const createBlockRoute = createRoute({
     204: { description: "Blocked." },
     ...errors({
       ...COMMON_ERRORS,
-      403: "`BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes).",
+      403: "`BAD_ORIGIN` (cookie request without this instance's `Origin`), or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes), or `NOT_ALLOWED`: someone of your own household (a child and its managing adult, or two of one adult's children), until the household blocks routes can undo such a block (06 §9.6).",
       404: "No one you can block by that id (`NOT_FOUND`): no shared game or past game, yourself, or an AI account.",
       413: "Body over 16 kB (`TOO_LARGE`).",
       415: "A body that isn't `application/json` (`UNSUPPORTED_MEDIA_TYPE`).",

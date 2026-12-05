@@ -528,18 +528,20 @@ describe("games with a child profile (07 §1, 06 §9.7, alpha A36)", () => {
   };
   const RECENT = { players: [{ userId: "kim", displayName: "Kim", lastPlayedAt: 0 }] };
 
-  function childView(options: { child?: boolean; household?: unknown } = {}) {
+  function childView(
+    options: { child?: boolean; household?: unknown; pushKey?: string; create?: Response } = {},
+  ) {
     const fake = fakeApi({
       "GET /api/v1/catalog": json({ games: [CATALOG_GAME, PATHS] }),
       "GET /api/v1/players/household": json(options.household ?? HOUSEHOLD),
       "GET /api/v1/players/recent": json(options.child === true ? { players: [] } : RECENT),
-      "POST /api/v1/games": json(created, 201),
+      "POST /api/v1/games": options.create ?? json(created, 201),
     });
     const ui = (
       <NewGame
         api={fake.api}
         appName="Family Games"
-        pushKey={undefined}
+        pushKey={options.pushKey}
         ownEmail="sam@example.org"
         childProfiles
         onSessionLost={vi.fn()}
@@ -568,17 +570,23 @@ describe("games with a child profile (07 §1, 06 §9.7, alpha A36)", () => {
     expect(within(household).getByLabelText("Leo (Sam's)")).toBeDefined();
     expect(screen.getByRole("group", { name: "People you've played" })).toBeDefined();
     expect(screen.getByLabelText("Their email address")).toBeDefined();
-    fireEvent.change(screen.getByLabelText("Number of players"), { target: { value: "3" } });
     fireEvent.click(within(household).getByLabelText("Leo (Sam's)"));
+    // The seats are the picks and the creator: no seat choice to leave a seat no one can fill.
+    expect(screen.queryByLabelText("Number of players")).toBeNull();
+    expect(screen.getByText("Everyone you pick gets an invitation.")).toBeDefined();
+    fireEvent.click(within(household).getByLabelText("Mia (Sam's)"));
     expect(screen.getByText("Games with a child profile use picked players only.")).toBeDefined();
     expect(screen.queryByLabelText(/email address/u)).toBeNull();
     expect(screen.queryByLabelText("Add a join link for the open seats")).toBeNull();
-    expect(screen.getByText("Everyone you pick gets an invitation.")).toBeDefined();
+    expect(
+      screen.getByText("Every seat is filled; unpick someone to choose another."),
+    ).toBeDefined();
     click("Review");
     expect(
       await screen.findByText(/It starts once everyone you picked has accepted\./u),
     ).toBeDefined();
     expect(screen.getByText("Leo (Sam's)")).toBeDefined();
+    expect(screen.getByText(/A Paths game for 3 players\./u)).toBeDefined();
     click("Create game");
     await waitFor(() => {
       expect(calls.some((call) => call.method === "POST")).toBe(true);
@@ -587,7 +595,7 @@ describe("games with a child profile (07 §1, 06 §9.7, alpha A36)", () => {
     expect(posted?.body).toMatchObject({
       gameType: "paths",
       seats: 3,
-      invitees: [{ userId: "leo" }],
+      invitees: [{ userId: "leo" }, { userId: "mia" }],
     });
     expect(posted?.body).not.toHaveProperty("joinLink");
   });
@@ -626,5 +634,36 @@ describe("games with a child profile (07 §1, 06 §9.7, alpha A36)", () => {
         invitees: [{ userId: "sam" }],
       });
     });
+  });
+
+  it("says why step 3 refused the picks, in words for a game with a child", async () => {
+    childView({ create: problem(400, "INVALID_INVITEES") });
+    await toPlayersOf(/Paths/u);
+    fireEvent.click(await screen.findByLabelText("Leo (Sam's)"));
+    click("Review");
+    click("Create game");
+    expect(
+      await screen.findByText(
+        "Some of the people you picked can't play together in a game with a child profile. Pick from your household.",
+      ),
+    ).toBeDefined();
+  });
+
+  it("never offers a child's device notifications after it creates a game (06 §9.8)", async () => {
+    fakePush();
+    childView({
+      child: true,
+      pushKey: PUSH_KEY,
+      household: { players: [{ userId: "sam", displayName: "Sam" }] },
+    });
+    await toPlayersOf(/Paths/u);
+    fireEvent.click(await screen.findByLabelText("Sam"));
+    click("Review");
+    click("Create game");
+    await waitFor(() => {
+      expect(window.location.pathname).toBe("/g/g9");
+    });
+    expect(screen.queryByRole("button", { name: "Turn on notifications" })).toBeNull();
+    removeFakePush();
   });
 });

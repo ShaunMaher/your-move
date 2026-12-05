@@ -107,6 +107,25 @@ function blockerOf(
 }
 
 /**
+ * Each pair of a lobby's live rows that allowed() refuses, in the order stored, with its blocker's
+ * row (06 §9.7 rule 5) and the other's.
+ */
+function* disallowedPairs(
+  household: Household,
+  players: readonly GamePlayerRecord[],
+): Generator<{ readonly blocker: GamePlayerRecord; readonly other: GamePlayerRecord }> {
+  const rows = liveRows(players);
+  for (const [i, a] of rows.entries()) {
+    for (const b of rows.slice(i + 1)) {
+      if (a.userId === null || b.userId === null || a.userId === b.userId) continue;
+      if (pairAllowed(household, a.userId, b.userId)) continue;
+      const blocker = blockerOf(household, a, b);
+      yield { blocker, other: blocker === a ? b : a };
+    }
+  }
+}
+
+/**
  * The pairs of a lobby's rows that allowed() refuses, each as the block (blocker first) that
  * rule 5 treats it as. Fed to the lifecycle beside the real blocks, so an accept and a Start
  * handle a pair no longer allowed exactly as a block between them (06 §9.7 rule 4).
@@ -115,37 +134,18 @@ export function disallowedAsBlocks(
   household: Household,
   players: readonly GamePlayerRecord[],
 ): BlockPair[] {
-  const rows = liveRows(players);
-  const pairs: BlockPair[] = [];
-  rows.forEach((a, i) => {
-    for (const b of rows.slice(i + 1)) {
-      if (a.userId === null || b.userId === null || a.userId === b.userId) continue;
-      if (pairAllowed(household, a.userId, b.userId)) continue;
-      const blocker = blockerOf(household, a, b);
-      const other = blocker === a ? b : a;
-      pairs.push({ blockerId: blocker.userId ?? "", blockedId: other.userId ?? "" });
-    }
-  });
-  return pairs;
+  return [...disallowedPairs(household, players)].map(({ blocker, other }) => ({
+    blockerId: blocker.userId ?? "",
+    blockedId: other.userId ?? "",
+  }));
 }
 
-/**
- * The first pair of a lobby's live rows that isn't allowed, with its blocker's row and the
- * other's (06 §9.7 rule 5); null when every pair is. Rows are taken in the order stored.
- */
+/** The first pair of a lobby's live rows that isn't allowed; null when every pair is. */
 export function firstDisallowed(
   household: Household,
   players: readonly GamePlayerRecord[],
 ): { readonly blocker: GamePlayerRecord; readonly other: GamePlayerRecord } | null {
-  const rows = liveRows(players);
-  for (const [i, a] of rows.entries()) {
-    for (const b of rows.slice(i + 1)) {
-      if (a.userId === null || b.userId === null || a.userId === b.userId) continue;
-      if (pairAllowed(household, a.userId, b.userId)) continue;
-      const blocker = blockerOf(household, a, b);
-      return { blocker, other: blocker === a ? b : a };
-    }
-  }
+  for (const pair of disallowedPairs(household, players)) return pair;
   return null;
 }
 
@@ -153,14 +153,10 @@ export function firstDisallowed(
  * The household guard's blocks (03 §5.2): for every pair the check judged in which one is a child,
  * each directed pair between the two sides (a child with its adult), so the transition's
  * statement 1 can require that none of them exists as a `blocks` row. The pairs judged are every
- * pair among `userIds` (a Start, among the joined), or with `focus` only those that include it (an
- * accept, the accepter with each joined member: 06 §9.7 rule 4). Empty when no pair has a child.
+ * pair among `userIds`: the joined members and the one accepting or starting. Empty when no pair
+ * has a child.
  */
-export function householdGuard(
-  household: Household,
-  userIds: readonly string[],
-  focus?: string,
-): BlockPair[] {
+export function householdGuard(household: Household, userIds: readonly string[]): BlockPair[] {
   const ids = [...new Set(userIds)];
   const keys = new Set<string>();
   const pairs: BlockPair[] = [];
@@ -172,7 +168,6 @@ export function householdGuard(
   };
   ids.forEach((a, i) => {
     for (const b of ids.slice(i + 1)) {
-      if (focus !== undefined && a !== focus && b !== focus) continue;
       const first = household.users.get(a);
       const second = household.users.get(b);
       if (first === undefined || second === undefined) continue;
@@ -186,4 +181,19 @@ export function householdGuard(
     }
   });
   return pairs;
+}
+
+/**
+ * Whether two users are one household: a child and its managing adult, or two children of one
+ * adult (06 §9.6). `users` holds the two; anything else is not.
+ */
+export function sameHousehold(users: readonly UserRecord[]): boolean {
+  const [a, b] = users;
+  if (a === undefined || b === undefined || a.id === b.id) return false;
+  const adultOfA = a.kind === "child" ? a.ownerUserId : null;
+  const adultOfB = b.kind === "child" ? b.ownerUserId : null;
+  return (
+    (adultOfA !== null && (adultOfA === b.id || adultOfA === adultOfB)) ||
+    (adultOfB !== null && adultOfB === a.id)
+  );
 }

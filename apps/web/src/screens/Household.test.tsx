@@ -333,7 +333,9 @@ describe("Settings › Household", () => {
     expect(rest).toHaveLength(1);
     if (first === undefined) throw new Error("no Take out");
     fireEvent.click(first);
-    expect(within(sheet).getByText(/Take Leo out of this game\? If it's under way/u)).toBeTruthy();
+    expect(
+      within(sheet).getByText(/Take Leo out of this game\? Before Leo's first move, Leo declines/u),
+    ).toBeTruthy();
     fireEvent.click(within(sheet).getByRole("button", { name: "Take Leo out" }));
     await within(sheet).findByText("Took Leo out of the game.");
     await waitFor(() => {

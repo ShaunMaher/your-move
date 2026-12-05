@@ -229,4 +229,25 @@ describe("the freeText: false check (02 §7.2)", () => {
       "action .grid[] is marked as a closed set, but a random value there was accepted",
     ]);
   });
+
+  it("fails closed on what it can't read: regex keys, a not around anything (A36-S-2)", () => {
+    const toy = toyGame();
+    const sneaky: Toy = {
+      ...toy,
+      actionSchema: z
+        .object({
+          card: z.number().int(),
+          notes: z.looseRecord(z.string().regex(/^m/u), z.string()).optional(),
+          wrapped: z
+            .custom<string>((value) => typeof value === "string")
+            .meta({ not: { type: "null" } })
+            .optional(),
+        })
+        .strict(),
+      validate: () => OK,
+    };
+    const failures = freeTextFailures(asEngines(sneaky));
+    expect(failures).toContain("action .notes uses patternProperties, which isn't checked");
+    expect(failures).toContain("action .wrapped uses not, which isn't checked");
+  });
 });

@@ -145,8 +145,9 @@ export function ChildGames({
                 {!stillIn(game, child.id) ? null : confirming === game.id ? (
                   <div className="stack" role="group" aria-labelledby={`take-out-${game.id}`}>
                     <p id={`take-out-${game.id}`}>
-                      Take {name} out of this game? If it&apos;s under way, {name} resigns; if{" "}
-                      {name} created it and it hasn&apos;t started, it&apos;s cancelled.
+                      Take {name} out of this game? Before {name}&apos;s first move, {name}{" "}
+                      declines; once {name} has moved, {name} resigns; if {name} created it and it
+                      hasn&apos;t started, it&apos;s cancelled.
                     </p>
                     <div className="row">
                       <button

@@ -155,16 +155,6 @@ function invitees(body: CreateGameBody, creator: UserRecord, seats: number): Inv
 }
 
 /**
- * Every picked id must be a past opponent the creator may pick: no block either way, an onboarded
- * human (06 §6.1). Anything else is `INVALID_INVITEES`, the same answer whatever the reason.
- */
-async function checkPicked(deps: CreateDeps, creator: UserRecord, picked: readonly string[]) {
-  if (picked.length === 0) return;
-  const pickable = new Set(await deps.platform.repos.users.pickableOpponents(creator.id, picked));
-  if (picked.some((id) => !pickable.has(id))) throw ApiError.of("INVALID_INVITEES");
-}
-
-/**
  * Rule 1's steps 1 and 2 of a create request with a child (06 §9.7): each pick against the
  * creator (`400 INVALID_INVITEES`, the answer for any pick that can't be picked), then the game's
  * own refusals, `400 CHILD_RESTRICTED` with the first that applies, and an uploaded resource
@@ -172,27 +162,32 @@ async function checkPicked(deps: CreateDeps, creator: UserRecord, picked: readon
  * the token refusal comes with them; AI seats likewise (M8), so `agents` can't apply. Returns the
  * household read, for step 3.
  */
-async function childRequestSteps1And2(
+function childRequestSteps1And2(
   deps: CreateDeps,
   creator: UserRecord,
   type: GameType,
   body: CreateGameBody,
   requested: readonly { readonly kind: ResourceKind; readonly id: string }[],
-): Promise<Household> {
-  const { repos, config } = deps.platform;
+  read: { readonly household: Household; readonly pastOpponents: ReadonlySet<string> },
+): Household {
+  const { config } = deps.platform;
+  const { household } = read;
   const picked = body.invitees.flatMap((invitee) => ("userId" in invitee ? [invitee.userId] : []));
-  const household = await readHousehold(repos, [creator.id, ...picked]);
   const picks = picked.map((id) => household.users.get(id));
-  const adults = picks.flatMap((user) => (user?.kind === "human" ? [user.id] : []));
-  // Children have no past opponents (rule 6): only an adult creator's are read.
+  // Children have no past opponents (rule 6), and a child is never one: only an adult creator's
+  // adult picks count.
   const pastOpponents = new Set(
-    creator.kind === "human" && adults.length > 0
-      ? await repos.users.pickableOpponents(creator.id, adults)
+    creator.kind === "human"
+      ? picks.flatMap((user) =>
+          user?.kind === "human" && read.pastOpponents.has(user.id) ? [user.id] : [],
+        )
       : [],
   );
   if (!picksAllowedWithCreator(household, { creator, picks, pastOpponents }, config)) {
     throw ApiError.of("INVALID_INVITEES");
   }
+  // TODO(M3): a bearer-token request that picks a child is `403 NOT_ALLOWED` here (06 §9.7 rule 2).
+  // TODO(M8): AI seats in a game with a child are `CHILD_RESTRICTED` with `agents`, after `gameType`.
   const restriction = !type.seatsChild
     ? "gameType"
     : body.invitees.some((invitee) => "email" in invitee)
@@ -376,14 +371,30 @@ export async function createGame(
   const pickedUsers = new Map(
     (picked.length === 0 ? [] : await repos.users.findByIds(picked)).map((user) => [user.id, user]),
   );
+  // The same reads for every request with picks, whether or not one is a child's, so the work
+  // never tells anyone holding a user id whether it is a child's (06 §9.7 rule 2, A36-P-8): the
+  // household read and the creator's past opponents among the picks.
+  const read =
+    picked.length === 0 && creator.kind !== "child"
+      ? null
+      : {
+          household: await readHousehold(repos, [creator.id, ...picked]),
+          pastOpponents: new Set(
+            picked.length === 0 ? [] : await repos.users.pickableOpponents(creator.id, picked),
+          ),
+        };
   // A game with a child (06 §9.7): the creator or a pick is a child profile. Judged by rule 1's
   // three steps; a request without a child, exactly as before.
   const withChild =
     creator.kind === "child" || [...pickedUsers.values()].some((user) => user.kind === "child");
-  const household = withChild
-    ? await childRequestSteps1And2(deps, creator, type, body, requested)
-    : null;
-  if (!withChild) await checkPicked(deps, creator, picked);
+  const household =
+    withChild && read !== null
+      ? childRequestSteps1And2(deps, creator, type, body, requested, read)
+      : null;
+  if (!withChild && picked.some((id) => read?.pastOpponents.has(id) !== true)) {
+    // Every pick a past opponent the creator may pick (06 §6.1): the same answer whatever the reason.
+    throw ApiError.of("INVALID_INVITEES");
+  }
 
   const emailIds = await Promise.all(emails.map((email) => emailId(keys, email)));
   // The live-game caps are read before the insert, so concurrent creates can pass them together

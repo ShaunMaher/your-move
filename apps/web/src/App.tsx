@@ -419,6 +419,7 @@ export function App({ api }: AppProps) {
         pushKey={pushKey}
         id={gameId}
         sourceUrl={httpsUrl(boot.config.sourceUrl)}
+        childProfiles={boot.config.childProfiles !== undefined}
         onSessionLost={sessionLost}
       />
     );

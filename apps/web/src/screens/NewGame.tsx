@@ -184,22 +184,33 @@ export function NewGame({
     fitEmails(next - 1 - kept.length);
   }
 
-  /** Picking someone fills a seat; unpicking frees it for an address. */
-  function togglePicked(userId: string) {
-    const next = picked.includes(userId)
-      ? picked.filter((id) => id !== userId)
-      : [...picked, userId].slice(0, seats - 1);
-    setPicked(next);
-    fitEmails(seats - 1 - next.length);
-    setProblem(null);
-  }
-
   /** The household list, in a game type that can seat a child (02 §7.2). */
   const householdHere = chosen?.childProfiles === true ? (household ?? []) : [];
   const householdEntry = (userId: string) =>
     householdHere.find((player) => player.userId === userId);
   /** A game with a child: a child creates it, or a child is picked (06 §9.7). */
-  const withChild = child || picked.some((id) => householdEntry(id)?.adultName !== undefined);
+  const childGame = (list: readonly string[]) =>
+    child || list.some((id) => householdEntry(id)?.adultName !== undefined);
+  const withChild = childGame(picked);
+  /**
+   * How many people may be picked. A game with a child has picked players only, so its seats are
+   * the picks and the creator, up to the type's most (06 §9.7 rule 2); otherwise the seat count's.
+   */
+  const pickCap = (list: readonly string[]) =>
+    childGame(list) ? (chosen?.players.max ?? 2) - 1 : seats - 1;
+  /** The seats the game is created with. */
+  const gameSeats = withChild ? picked.length + 1 : seats;
+
+  /** Picking someone fills a seat; unpicking frees it for an address. */
+  function togglePicked(userId: string) {
+    const added = [...picked, userId];
+    const next = picked.includes(userId)
+      ? picked.filter((id) => id !== userId)
+      : added.slice(0, pickCap(added));
+    setPicked(next);
+    fitEmails(seats - 1 - next.length);
+    setProblem(null);
+  }
 
   const nameOf = (userId: string): string => {
     const own = householdEntry(userId);
@@ -216,8 +227,12 @@ export function NewGame({
     event.preventDefault();
     if (withChild) {
       // Picked players only (06 §9.7 rule 2).
-      if (picked.length === 0) {
-        setProblem("Pick who you're playing.");
+      if (picked.length === 0 || gameSeats < (chosen?.players.min ?? 2)) {
+        setProblem(
+          picked.length === 0
+            ? "Pick who you're playing."
+            : `Pick at least ${String((chosen?.players.min ?? 2) - 1)} people for this game.`,
+        );
         return;
       }
       setProblem(null);
@@ -254,7 +269,7 @@ export function NewGame({
     const result = await createGame(api, {
       gameType: chosen.type,
       options,
-      seats,
+      seats: gameSeats,
       invitees: [
         ...picked.map((userId) => ({ userId })),
         ...invitedEmails.map((email) => ({ email })),
@@ -267,7 +282,8 @@ export function NewGame({
       if (result.data.joinLinkUrl !== undefined) {
         handOffJoinLink(result.data.game.id, result.data.joinLinkUrl);
       }
-      if (pushKey !== undefined && (await shouldOfferPush(pushKey))) {
+      // A child's device is never offered notifications (06 §9.8).
+      if (!child && pushKey !== undefined && (await shouldOfferPush(pushKey))) {
         rememberPushOffered();
         setOffering(path);
       } else navigate(path);
@@ -275,7 +291,12 @@ export function NewGame({
     }
     setPending(false);
     if (result.status === 401) onSessionLost();
-    else setProblem(createProblem(result.status, result.code));
+    else if (withChild && result.code === "INVALID_INVITEES") {
+      // Step 3 (06 §9.7): the picks themselves aren't allowed together in a game with a child.
+      setProblem(
+        "Some of the people you picked can't play together in a game with a child profile. Pick from your household.",
+      );
+    } else setProblem(createProblem(result.status, result.code));
   }
 
   /** The game types offered: for a child, only those that can seat a child (07 §1). */
@@ -290,7 +311,7 @@ export function NewGame({
         <input
           type="checkbox"
           checked={isPicked}
-          disabled={!isPicked && picked.length >= seats - 1}
+          disabled={!isPicked && picked.length >= pickCap([...picked, userId])}
           aria-describedby="picked-note"
           onChange={() => {
             togglePicked(userId);
@@ -308,7 +329,7 @@ export function NewGame({
     );
   };
   const pickedNote =
-    picked.length >= seats - 1
+    picked.length >= pickCap(picked)
       ? "Every seat is filled; unpick someone to choose another."
       : withChild
         ? "Everyone you pick gets an invitation."
@@ -411,7 +432,8 @@ export function NewGame({
           aria-labelledby="players-heading"
         >
           <h2 id="players-heading">Who are you playing?</h2>
-          {chosen.players.min < chosen.players.max ? (
+          {/* A game with a child has as many seats as people picked (06 §9.7 rule 2). */}
+          {chosen.players.min < chosen.players.max && !withChild ? (
             <div className="field">
               <label htmlFor="seat-count">Number of players</label>
               <select
@@ -527,7 +549,7 @@ export function NewGame({
         <section className="stack" aria-labelledby="review-heading">
           <h2 id="review-heading">Ready to create?</h2>
           <p>
-            A {chosen.name} game for {String(seats)} players.
+            A {chosen.name} game for {String(gameSeats)} players.
             {invitedEmails.length === 0
               ? asksLink
                 ? ""
