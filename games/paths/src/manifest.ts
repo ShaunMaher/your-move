@@ -67,4 +67,7 @@ export const manifest: GameManifest = {
   hiddenInformation: true,
   players: { min: 2, max: 8 },
   rules: { 1: RULES_V1 },
+  // Every string a player sends is an enum or a literal: nothing typed reaches another player,
+  // so the game can seat a child profile where the instance allows it (02 §7.2, 06 §9.7).
+  freeText: false,
 };

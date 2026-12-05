@@ -45,6 +45,13 @@ export interface GameManifest {
   readonly players: { readonly min: number; readonly max: number };
   /** The rules as Markdown (no HTML), per rules version. */
   readonly rules: Readonly<Record<number, string>>;
+  /**
+   * The author's declaration that no player can put free text in front of another, beyond the
+   * game's own vocabulary (02 §7.2): only such a game type can seat a child profile, once the
+   * instance config also marks it `childProfiles: true` (02 §7.3, 06 §9.7). `pnpm games:verify`
+   * checks the option and action schemas where it can. Absent means the game may carry free text.
+   */
+  readonly freeText?: false;
   /** Source repository or documentation. */
   readonly homepage?: string;
 }

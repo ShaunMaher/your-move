@@ -34,7 +34,8 @@ recommended default and note that you did.
 - Core server code (`packages/server`) uses Web-standard APIs only. Cloudflare-specific code lives in
   `apps/worker`, Node-specific code in `apps/node`.
 - Game data reaches clients only through module `view()`, the viewer's own `final_views` entry,
-  public `record`s and their `describe` text. Never serialise `games.state`, recorded `rng`, or raw `game_actions.action`.
+  public `record`s and their `describe` text, and, to a managed child's managing adult, the public
+  summary of that child's games. Never serialise `games.state`, recorded `rng`, or raw `game_actions.action`.
 - Core code never touches a Drizzle database object directly — go through repository interfaces
   (03 §4). Every game state change goes through the `write_token` transition (03 §5.2).
 - Production randomness: WebCrypto only.

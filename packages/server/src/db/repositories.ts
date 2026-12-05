@@ -126,7 +126,8 @@ export interface UserRepo {
    */
   blocksAmong(userIds: readonly string[]): Promise<BlockPair[]>;
   /**
-   * Whether `viewerId` may block `otherId` (05 §Blocks): another human account that is a past
+   * Whether `viewerId` may block `otherId` (05 §Blocks): another person (a human account or a
+   * child profile, which shows as a person, 06 §9.7 rule 7) that is a past
    * opponent of the viewer (04 `past_opponents`, which covers every pick), already blocked by them
    * (a repeat is the same answer), or that has a `joined` row (`joined_at` set) in a game where
    * the viewer has any row (A23-S-1, S2-1, S2-2). A row never joined never counts: a typed
@@ -438,8 +439,8 @@ export interface GameWriteSet {
   readonly insertActions?: readonly NewGameAction[];
   /**
    * Past-opponent rows written by a transition that finishes a game, each direction given. A pair
-   * with a block in either direction is never written (04 invariant 6), checked in the same
-   * statement.
+   * with a block in either direction is never written (04 invariant 6), nor one with a child
+   * profile or an AI account in it (06 §9.7 rule 6), checked in the same statement.
    */
   readonly pastOpponents?: readonly PastOpponentPair[];
   /**
@@ -466,6 +467,14 @@ export interface GameWriteSet {
    * in lobbies its blocker has already joined, made here for a blocker who joins later.
    */
   readonly inertBlockedBy?: { readonly userId: string };
+  /**
+   * The household guard (03 §5.2, 06 §9.7 rule 4): a precondition of the transition itself, that
+   * none of these directed blocks exists. An accept or a Start in a game with a child lists, for
+   * every pair its allowed() check judged allowed, the pairs between the two sides (each with its
+   * managing adult), so a block committed first makes the transition `stale` and the next try
+   * judges again. Checked in one statement whatever the number of pairs.
+   */
+  readonly requireNoBlocks?: readonly BlockPair[];
 }
 
 /** `stale`: another transition changed the game since `expectedVersion`; nothing was written. */
@@ -529,6 +538,11 @@ export interface GameListQuery {
   /** Continue after this game (newest activity first: `last_action_at`, then id, descending). */
   readonly after?: { readonly lastActionAt: number; readonly id: string };
   readonly limit: number;
+  /**
+   * The public final summary (`final_views.public.summary`) in place of the user's own seat's:
+   * the managing adult's view of a child's games, which never shows more (06 §9.9).
+   */
+  readonly publicSummary?: boolean;
 }
 
 /**
@@ -547,11 +561,15 @@ export type ListedGame = Pick<
   | "turnTimeoutDays"
   | "startedAt"
   | "lastActionAt"
+  | "createdAt"
   | "version"
 > & {
   /** The module state while `active`, for the module's `summary`; otherwise null. */
   readonly state: string | null;
-  /** The viewer's own `final_views` summary (JSON) once a started game ended; otherwise null. */
+  /**
+   * The viewer's own `final_views` summary (JSON) once a started game ended (the public one with
+   * `publicSummary`); otherwise null.
+   */
   readonly finalSummary: string | null;
 };
 
@@ -608,6 +626,21 @@ export interface GameRepo {
    * is a member (04 §Membership: not a declined, left or inert row), oldest first: the lobbies lazy expiry looks at (02 §4).
    */
   overdueLobbies(userId: string, createdBefore: number, limit: number): Promise<string[]>;
+  /**
+   * The lobbies a block of `blockedId` by `blockerId` makes a pair in no longer allowed (06 §9.7
+   * rule 5): `lobby` games of the `installed` pairs created after `createdAfter`, holding an
+   * `invited` or `joined` row of the blocker or one of their children and one of the person
+   * blocked or one of theirs, one of the two a child profile. Oldest first, at most `limit`.
+   */
+  householdLobbies(
+    blockerId: string,
+    blockedId: string,
+    page: {
+      readonly createdAfter: number;
+      readonly installed: readonly InstalledVersion[];
+      readonly limit: number;
+    },
+  ): Promise<string[]>;
   /**
    * Up to `limit` ids of `lobby` games created after `createdAfter` (not yet due to expire),
    * oldest first, where a block by `viewerId` of `otherId` takes effect (06 §6.10, 05 §Blocks):
@@ -869,8 +902,16 @@ export interface PushSubscriptionRepo {
   ): Promise<void>;
   /** Deletes the user's subscription with this endpoint, if it is theirs. */
   remove(userId: string, endpoint: string): Promise<void>;
-  /** Every subscription of these users whose session is live (A8-S-2). */
-  forUsers(userIds: readonly string[], live: SessionCutoffs): Promise<PushSubscriptionRecord[]>;
+  /**
+   * Every subscription of these users whose session is live (A8-S-2). A child profile's only with
+   * `children: true` (`CHILD_PROFILES` on, 06 §9.1) and while its `notifications` setting is on
+   * (§9.10): checked in the same statement, so no push reaches a child otherwise.
+   */
+  forUsers(
+    userIds: readonly string[],
+    live: SessionCutoffs,
+    options?: { readonly children?: boolean },
+  ): Promise<PushSubscriptionRecord[]>;
   /** Deletes subscriptions whose push service answered 404 or 410 (04), in one statement. */
   delete(ids: readonly string[]): Promise<void>;
   /** Records deliveries the push services accepted, in one statement. */

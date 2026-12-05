@@ -27,6 +27,8 @@ interface LobbyProps {
   readonly onRemove: (playerId: string) => Promise<string | null>;
   /** An invitee or joined player blocks the game's creator (05 §Blocks); what went wrong, or null. */
   readonly onBlock: (userId: string) => Promise<string | null>;
+  /** Your household's user ids: no Block for them (A36-P-4). */
+  readonly household?: ReadonlySet<string>;
   readonly onCreateLink: () => Promise<MadeLink>;
   readonly onRevokeLink: () => Promise<string | null>;
   /** A join link made at creation, to show once (06 §6.8). */
@@ -67,6 +69,7 @@ export function Lobby({
   onAction,
   onRemove,
   onBlock,
+  household,
   onCreateLink,
   onRevokeLink,
   freshLink,
@@ -86,9 +89,15 @@ export function Lobby({
   const creator = game.players.find((player) => player.isCreator);
   /**
    * Who Block blocks: the creator, while their account exists, for anyone else in the lobby, an
-   * invitee or someone who joined (a past opponent may have added them, A23-P-1).
+   * invitee or someone who joined (a past opponent may have added them, A23-P-1); never someone
+   * of your own household (A36-P-4).
    */
-  const blockable = (invited || joinedNotCreator) && creator?.userId != null ? creator : undefined;
+  const blockable =
+    (invited || joinedNotCreator) &&
+    creator?.userId != null &&
+    household?.has(creator.userId) !== true
+      ? creator
+      : undefined;
   const blockButton =
     blockable === undefined ? null : (
       <button

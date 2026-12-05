@@ -370,6 +370,8 @@ async function deliver(
     await repos.pushSubscriptions.forUsers(
       recipientIds,
       liveSessionCutoffs(platform.now().getTime()),
+      // No push reaches a child while CHILD_PROFILES is off (06 §9.1).
+      { children: platform.config.childProfiles !== null },
     ),
     recipientIds,
   );

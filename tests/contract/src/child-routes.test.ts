@@ -6,7 +6,8 @@
  * anything but `403 CHILD_NOT_ALLOWED` and every other authenticated route answers it: deny by
  * default, so a route added later fails here until the Child column and `auth/child-routes.ts`
  * list it. With the setting off, the same session is no session (`401`, 06 §9.1), and the
- * household routes are the `404` of an unregistered path (alpha A33). Afterwards,
+ * household routes and `GET /api/v1/players/household` are the `404` of an unregistered path
+ * (alpha A33, A36). Afterwards,
  * nothing the walk did broke 04 invariant 8.
  *
  * Both compositions run in process over one migrated SQLite platform: what is under test is which
@@ -43,14 +44,14 @@ const PUBLIC = new Set([
 ]);
 
 /**
- * The Child column as A32 builds it, written out here rather than read from the code under test.
- * `POST /api/v1/games` and `…/rematch` join it in A36; `GET /api/v1/players/household` and the
- * WebSocket when they exist.
+ * The Child column as A32 builds it, with A36's games, rematches and household picks, written out
+ * here rather than read from the code under test. The WebSocket joins it when it exists.
  */
 const CHILD_ALLOWED = new Set([
   "GET /api/v1/me",
   "PATCH /api/v1/me",
   "GET /api/v1/catalog",
+  "POST /api/v1/games",
   "GET /api/v1/games",
   "GET /api/v1/games/:id",
   "GET /api/v1/games/:id/history",
@@ -63,7 +64,9 @@ const CHILD_ALLOWED = new Set([
   "POST /api/v1/games/:id/start",
   "POST /api/v1/games/:id/cancel",
   "POST /api/v1/games/:id/remove-seat",
+  "POST /api/v1/games/:id/rematch",
   "GET /api/v1/players/recent",
+  "GET /api/v1/players/household",
   "GET /api/v1/blocks",
   "POST /api/v1/blocks",
   "POST /api/v1/push/subscriptions",
@@ -213,7 +216,10 @@ describe.each([
       const answer = `${String(status)} ${code ?? ""}`;
       if (PUBLIC.has(key)) {
         if (status === 401 || code === "CHILD_NOT_ALLOWED") wrong.push(`${key}: ${answer}`);
-      } else if (setting === "off" && key.includes(" /api/v1/household/")) {
+      } else if (
+        setting === "off" &&
+        (key.includes(" /api/v1/household/") || key === "GET /api/v1/players/household")
+      ) {
         // The household routes are the unregistered 404 to anyone but a managing adult (06 §9.1).
         if (status !== 404 || code !== "NOT_FOUND") wrong.push(`${key}: ${answer}`);
       } else if (setting === "off") {

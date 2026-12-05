@@ -43,6 +43,13 @@ import type {
   LoadedGame,
   UserRecord,
 } from "../db/repositories.js";
+import {
+  disallowedAsBlocks,
+  hasChild,
+  type Household,
+  householdGuard,
+} from "../household/allowed.js";
+import { readHousehold } from "../household/read.js";
 import { ApiError } from "../http/api-error.js";
 import { background, logBackgroundFailure } from "../http/background.js";
 import { honoPath } from "../http/hono-path.js";
@@ -135,6 +142,13 @@ function parseSeqCursor(cursor: string | undefined): number {
   if (cursor === undefined) return 0;
   if (!/^[0-9]{1,9}$/u.test(cursor)) throw ApiError.of("BAD_REQUEST");
   return Number(cursor);
+}
+
+/** What an accept or a Start checks in a lobby (see `lobbyChecks`). */
+interface LobbyChecks {
+  readonly pairs: readonly BlockPair[];
+  /** The household read, in a game with a child; null in any other game. */
+  readonly household: Household | null;
 }
 
 /** A refusal from the lifecycle as the API answers it. */
@@ -260,11 +274,57 @@ export function registerGameRoutes(app: OpenAPIHono<AppEnv>, options: GameRouteO
     gameContext(loaded, registry, options.random);
 
   /**
-   * The blocks among a lobby's users, for the transitions that check them: accept and start (02
-   * §4, A23-P-9). None are read for a game past its lobby, where nothing checks them.
+   * What the transitions that check blocks see in a lobby: accept and start (02 §4, A23-P-9).
+   * `pairs` are the blocks among its users and, in a game with a child, each pair allowed()
+   * refuses as the block 06 §9.7 rule 5 treats it as, so the lifecycle handles both alike (rule
+   * 4); `household` is what was read, for the household guard. A real block with a child in it
+   * always makes its pair not allowed, so only the rule-5 form of it is kept: the child counts as
+   * the blocker, whoever wrote the block. Nothing is read for a game past its lobby, where nothing
+   * checks them.
    */
-  const blocksIn = async (loaded: LoadedGame): Promise<BlockPair[]> =>
-    loaded.game.status === "lobby" ? repos.users.blocksAmong(rowUserIds(loaded.players)) : [];
+  const lobbyChecks = async (loaded: LoadedGame): Promise<LobbyChecks> => {
+    if (loaded.game.status !== "lobby") return { pairs: [], household: null };
+    const ids = rowUserIds(loaded.players);
+    const household = await readHousehold(repos, ids);
+    const inGame = new Set(ids);
+    const child = (id: string) => household.users.get(id)?.kind === "child";
+    const real = household.blocks.filter(
+      (pair) =>
+        inGame.has(pair.blockerId) &&
+        inGame.has(pair.blockedId) &&
+        !child(pair.blockerId) &&
+        !child(pair.blockedId),
+    );
+    return {
+      pairs: [...real, ...disallowedAsBlocks(household, loaded.players)],
+      household: hasChild(household, ids) ? household : null,
+    };
+  };
+
+  /**
+   * An accept's or a Start's own write set with the household guard (03 §5.2, 06 §9.7 rule 4) in
+   * a game with a child: no block may have appeared between the sides of any pair the check just
+   * judged allowed, the accepter with each joined member or, at a Start, every pair of the joined.
+   */
+  const withHouseholdGuard = (
+    writes: GameWriteSet,
+    checks: LobbyChecks,
+    loaded: LoadedGame,
+    actor: GamePlayerRecord,
+  ): GameWriteSet => {
+    if (checks.household === null) return writes;
+    const joined = loaded.players.flatMap((row) =>
+      row.state === "joined" && row.userId !== null ? [row.userId] : [],
+    );
+    if (actor.userId === null) return writes;
+    // Every pair of the joined members and the actor, for an accept as for a Start: an accept
+    // that fills the last seat starts the game, and the pairs among the joined must still hold
+    // then (03 §5.2, 04 invariant 8, 06 §9.7 rule 4).
+    return {
+      ...writes,
+      requireNoBlocks: householdGuard(checks.household, [...joined, actor.userId]),
+    };
+  };
 
   /**
    * Applies a write set from the version it was computed at, with the actor's own unread marker
@@ -322,7 +382,7 @@ export function registerGameRoutes(app: OpenAPIHono<AppEnv>, options: GameRouteO
     const loaded = await repos.games.load(gameId);
     const creator = loaded === null ? undefined : memberRow(loaded.players, user.id);
     if (loaded === null || creator === undefined) return;
-    const writes = startAtCreation(contextOf(loaded), now(), await blocksIn(loaded));
+    const writes = startAtCreation(contextOf(loaded), now(), (await lobbyChecks(loaded)).pairs);
     if (writes !== null) await applyAs(loaded, writes, creator);
   };
 
@@ -345,7 +405,9 @@ export function registerGameRoutes(app: OpenAPIHono<AppEnv>, options: GameRouteO
     const { loaded, viewer } = await loadMember(gameId, user);
     const ctx = contextOf(loaded);
     if (loaded.game.version !== expectedVersion) throw ApiError.of("STALE_GAME");
-    const outcome = run(ctx, viewer, now(), options.blocks === true ? await blocksIn(loaded) : []);
+    const checks: LobbyChecks =
+      options.blocks === true ? await lobbyChecks(loaded) : { pairs: [], household: null };
+    const outcome = run(ctx, viewer, now(), checks.pairs);
     if (isRefusal(outcome)) throw refusal(outcome);
     if (isSettled(outcome)) {
       // Written, then refused (05 `/accept`): an accept a block declined answers the `404` of a
@@ -362,7 +424,9 @@ export function registerGameRoutes(app: OpenAPIHono<AppEnv>, options: GameRouteO
     await commit(
       c,
       loaded,
-      isModuleOutcome(outcome) ? outcome.writes : outcome,
+      isModuleOutcome(outcome)
+        ? outcome.writes
+        : withHouseholdGuard(outcome, checks, loaded, viewer),
       viewer,
       isModuleOutcome(outcome) ? outcome.describe : null,
     );
@@ -413,6 +477,10 @@ export function registerGameRoutes(app: OpenAPIHono<AppEnv>, options: GameRouteO
           defaultTurnTimeoutDays: type.latest.defaultTurnTimeoutDays(resolved),
           defaults: useLast ? last : {},
           catalog: type.latest.catalog(ctx),
+          // A type that can seat a child, only while the instance offers child profiles (06 §9.1).
+          ...(config.childProfiles !== null && type.seatsChild
+            ? { childProfiles: true as const }
+            : {}),
         },
       ];
     });
@@ -529,7 +597,8 @@ export function registerGameRoutes(app: OpenAPIHono<AppEnv>, options: GameRouteO
       if (viewer.state === "invited") {
         // TODO(M3): a token accepting an invitation here needs the `join` scope as well as
         // `games:create` (05 §Token scopes, 10 M3 acceptance); only sessions reach this today.
-        const outcome = accept(contextOf(loaded), viewer, now(), await blocksIn(loaded));
+        const checks = await lobbyChecks(loaded);
+        const outcome = accept(contextOf(loaded), viewer, now(), checks.pairs);
         if (isRefusal(outcome)) throw refusal(outcome);
         if (isOutstanding(outcome)) {
           // A block's outstanding effect first, as its own transition (02 §4 step 1); then this
@@ -538,7 +607,9 @@ export function registerGameRoutes(app: OpenAPIHono<AppEnv>, options: GameRouteO
           if (attempt >= REMATCH_ACCEPT_ATTEMPTS) throw ApiError.of("STALE_GAME");
           continue;
         }
-        const writes = isSettled(outcome) ? outcome.settle : outcome;
+        const writes = isSettled(outcome)
+          ? outcome.settle
+          : withHouseholdGuard(outcome, checks, loaded, viewer);
         try {
           await commit(c, loaded, writes, viewer, null);
         } catch (error) {

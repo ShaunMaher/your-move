@@ -14,6 +14,11 @@ const installedGameSchema = z
     enabled: z.boolean().optional(),
     /** The SPDX id of a licence outside the allow-list that the operator accepts (02 §7.3). */
     acceptLicence: z.string().min(1).optional(),
+    /**
+     * The operator's confirmation that this game type may seat a child profile (02 §7.2, §7.3,
+     * 06 §9.7): `games:verify` refuses it unless the manifest declares `freeText: false`.
+     */
+    childProfiles: z.literal(true).optional(),
   })
   .strict();
 

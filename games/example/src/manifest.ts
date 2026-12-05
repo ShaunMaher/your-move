@@ -48,6 +48,9 @@ export const manifest: GameManifest = {
   licence: "BSD-2-Clause",
   resources: [],
   hiddenInformation: true,
+  // No strings in its options or actions at all, so no player can put free text before another
+  // (02 §7.2): the declaration an instance needs before it marks a game childProfiles: true.
+  freeText: false,
   players: { min: 2, max: 4 },
   rules: { 1: RULES_V1 },
 };

@@ -24,7 +24,7 @@ function renderServerRegistry(games: readonly LoadedGame[]): string {
   ]);
   const entries = games.map(
     (game, index) =>
-      `  { manifest: manifest${String(index)}, engines: engines${String(index)}, enabledByDefault: ${String(game.enabledByDefault)} },`,
+      `  { manifest: manifest${String(index)}, engines: engines${String(index)}, enabledByDefault: ${String(game.enabledByDefault)}, childProfiles: ${String(game.childProfiles)} },`,
   );
   return [
     HEADER,
@@ -36,6 +36,7 @@ function renderServerRegistry(games: readonly LoadedGame[]): string {
     "  readonly manifest: GameManifest;",
     "  readonly engines: GameEngines;",
     "  readonly enabledByDefault: boolean;",
+    "  readonly childProfiles: boolean;",
     `}[] = [${entries.length > 0 ? `\n${entries.join("\n")}\n` : ""}];`,
     "",
   ].join("\n");

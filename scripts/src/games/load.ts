@@ -40,6 +40,7 @@ export const manifestSchema = z
       .strict()
       .refine((players) => players.min <= players.max, { error: "min must not exceed max" }),
     rules: z.record(z.string().regex(/^[1-9][0-9]*$/u), z.string()),
+    freeText: z.literal(false).exactOptional(),
     homepage: z.string().exactOptional(),
   })
   .strict() satisfies z.ZodType<GameManifest>;
@@ -55,6 +56,8 @@ export interface LoadedGame {
   readonly rulesVersions: readonly number[];
   readonly enabledByDefault: boolean;
   readonly acceptLicence: string | undefined;
+  /** The instance config's `childProfiles: true`: the operator lets this type seat a child. */
+  readonly childProfiles: boolean;
 }
 
 export type LoadResult =
@@ -128,6 +131,7 @@ export async function loadGames(
         .sort((a, b) => a - b),
       enabledByDefault: entry.enabled ?? true,
       acceptLicence: entry.acceptLicence,
+      childProfiles: entry.childProfiles === true,
     });
   }
   return problems.length > 0 ? { ok: false, problems } : { ok: true, games };

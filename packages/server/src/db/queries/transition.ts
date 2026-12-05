@@ -16,8 +16,16 @@ import { and, eq, getTableColumns, inArray, is, SQL, sql } from "drizzle-orm";
 import type { SQLiteTable } from "drizzle-orm/sqlite-core";
 
 import type { Database, Statement } from "../database.js";
-import type { GameWriteSet } from "../repositories.js";
-import { blocks, gameActions, gamePlayers, games, joinLinks, pastOpponents } from "../schema.js";
+import type { BlockPair, GameWriteSet } from "../repositories.js";
+import {
+  blocks,
+  gameActions,
+  gamePlayers,
+  games,
+  joinLinks,
+  pastOpponents,
+  users,
+} from "../schema.js";
 
 /** True only while `token` is the game's stored write token: this transition won. */
 export function tokenGuard(gameId: string, token: string): SQL {
@@ -62,6 +70,20 @@ function unblockedWithJoined(gameId: string, userId: string): SQL {
   return sql`NOT EXISTS (SELECT 1 FROM ${gamePlayers} JOIN ${blocks} ON (${blocks.blockerId} = ${userId} AND ${blocks.blockedId} = ${gamePlayers.userId}) OR (${blocks.blockerId} = ${gamePlayers.userId} AND ${blocks.blockedId} = ${userId}) WHERE ${gamePlayers.gameId} = ${gameId} AND ${gamePlayers.state} = 'joined' AND ${gamePlayers.userId} <> ${userId})`;
 }
 
+/**
+ * None of these directed blocks exists (03 §5.2's household guard): one statement with one bound
+ * parameter however many pairs, so D1's limit on bound parameters is never reached.
+ */
+function noneOfBlocks(pairs: readonly BlockPair[]): SQL {
+  const json = JSON.stringify(pairs.map((pair) => [pair.blockerId, pair.blockedId]));
+  return sql`NOT EXISTS (SELECT 1 FROM ${blocks} JOIN json_each(${json}) AS wanted ON ${blocks.blockerId} = json_extract(wanted.value, '$[0]') AND ${blocks.blockedId} = json_extract(wanted.value, '$[1]'))`;
+}
+
+/** Both users are people with accounts of their own: never a child profile or an AI account. */
+function bothHuman(a: string, b: string): SQL {
+  return sql`(SELECT COUNT(*) FROM ${users} WHERE ${users.id} IN (${a}, ${b}) AND ${users.kind} = 'human') = 2`;
+}
+
 /** The statements of one transition, statement 1 first. */
 export function transitionStatements(
   db: Database,
@@ -84,6 +106,9 @@ export function transitionStatements(
           ? undefined
           : sql`EXISTS (SELECT 1 FROM ${joinLinks} WHERE ${joinLinks.gameId} = ${gameId} AND ${joinLinks.tokenHash} = ${link.tokenHash} AND ${joinLinks.expiresAt} > ${link.now})`,
         actor === undefined ? undefined : unblockedWithJoined(gameId, actor.userId),
+        writes.requireNoBlocks === undefined || writes.requireNoBlocks.length === 0
+          ? undefined
+          : noneOfBlocks(writes.requireNoBlocks),
       ),
     )
     .returning({ id: games.id });
@@ -105,7 +130,9 @@ export function transitionStatements(
         db,
         pastOpponents,
         pair,
-        and(guard, unblocked(pair.userId, pair.otherId)) ?? guard,
+        // No past opponents with a child (06 §9.7 rule 6), whatever CHILD_PROFILES says (§9.1).
+        and(guard, unblocked(pair.userId, pair.otherId), bothHuman(pair.userId, pair.otherId)) ??
+          guard,
       ).onConflictDoUpdate({
         target: [pastOpponents.userId, pastOpponents.otherId],
         set: { lastFinishedAt: pair.lastFinishedAt },
