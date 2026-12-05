@@ -161,15 +161,18 @@ export function registerJoinRoutes(app: OpenAPIHono<AppEnv>, deps: JoinRouteDeps
     const at = now();
     const loaded = await loadCurrent(repos, link.gameId, user.id, at);
     if (loaded === null) throw ApiError.of("NOT_FOUND");
-    const pairs = await repos.users.blocksAmong([
-      user.id,
-      ...loaded.players.map((row) => row.userId ?? ""),
-    ]);
+    const ids = [user.id, ...loaded.players.map((row) => row.userId ?? "")];
     // A game with a child takes no one through a link (06 §9.7 rule 2): none should have a live
-    // one, and if one did, it would refuse like a block, with the same reads for every link (Q3).
+    // one, and if one did, it would refuse like a block. Both reads run for every link, with one
+    // placeholder per row without a user, so neither verdict costs a statement the other doesn't
+    // (Q3).
+    const [pairs, members] = await Promise.all([
+      repos.users.blocksAmong(ids),
+      repos.users.findByIds(ids),
+    ]);
     const blocked =
       pairs.some((pair) => pair.blockerId === user.id || pair.blockedId === user.id) ||
-      (await withChild(loaded.players));
+      members.some((member) => member.kind === "child");
     const verdict = joinVerdict(loaded.game, loaded.players, link, {
       userId: user.id,
       blocked,
