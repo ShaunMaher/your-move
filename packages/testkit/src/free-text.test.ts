@@ -43,9 +43,7 @@ function withWordAction(word: z.ZodType, vocabulary: readonly string[] | null): 
     Array.isArray(letters) ? letters.join("") : String(letters);
   return {
     ...toy,
-    actionSchema: z
-      .object({ card: z.number().int(), word })
-      .strict(),
+    actionSchema: z.object({ card: z.number().int(), word }).strict(),
     validate: (state, seat, action): ReturnType<Toy["validate"]> => {
       const { word: given } = action as unknown as { word: unknown };
       if (vocabulary !== null && !vocabulary.includes(spell(given))) {

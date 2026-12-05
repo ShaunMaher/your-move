@@ -32,11 +32,6 @@ function sideOf(user: UserRecord): string[] {
   return adult === null ? [user.id] : [user.id, adult];
 }
 
-/** The ids a household read needs for these users: each one and each child's adult. */
-export function householdIds(users: readonly UserRecord[]): string[] {
-  return [...new Set(users.flatMap(sideOf))];
-}
-
 /** Whether a block lies, in either direction, between any of one side and any of the other. */
 function blockedAcross(household: Household, a: readonly string[], b: readonly string[]): boolean {
   return a.some((x) => b.some((y) => x !== y && household.blocked(x, y)));

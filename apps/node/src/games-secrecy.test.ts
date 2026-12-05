@@ -1306,7 +1306,7 @@ describe("coverage (A2 review S-2)", () => {
               route.path.startsWith("/api/v1/players") ||
               route.path.startsWith("/api/v1/join") ||
               route.path === "/api/v1/catalog" ||
-              /^\/api\/v1\/household\/children\/:id\/games/u.test(route.path)),
+              route.path.startsWith("/api/v1/household/children/:id/games")),
         )
         .map((route) => `${route.method} ${route.path}`),
     );

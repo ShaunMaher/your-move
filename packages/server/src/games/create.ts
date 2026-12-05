@@ -601,7 +601,12 @@ export async function createGame(
       row.state === "joined" && row.userId != null ? [row.userId] : [],
     ),
     // Every pick counts, a child's too: it has no address to mail, but gets the push (06 §9.10).
-    invitations: emails.length === 0 && pickedRows.length === 0 ? null : { mail, invited },
+    // Any pick seated as an invitation (`inert` too, so the work doesn't depend on which), a
+    // child without an address included (06 §9.7 rule 2).
+    invitations:
+      emails.length === 0 && !pickedRows.some((row) => row.state === "invited")
+        ? null
+        : { mail, invited },
     joinToken,
   };
 }

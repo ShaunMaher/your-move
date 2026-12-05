@@ -78,9 +78,9 @@ describe("childProfiles: true (02 §7.2, §7.3)", () => {
   it("is accepted with the declaration, and nothing is asked of an unmarked package", async () => {
     const [game] = await load({ package: "@fixture/game-good", childProfiles: true });
     if (game === undefined) throw new Error("no fixture");
-    expect(checkChildProfiles({ ...game, manifest: { ...game.manifest, freeText: false } })).toEqual(
-      [],
-    );
+    expect(
+      checkChildProfiles({ ...game, manifest: { ...game.manifest, freeText: false } }),
+    ).toEqual([]);
     const [plain] = await load("@fixture/game-good");
     if (plain === undefined) throw new Error("no fixture");
     expect(plain.childProfiles).toBe(false);
