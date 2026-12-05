@@ -137,6 +137,23 @@ Decided in alpha A33's review (Claude as owner, 2026-12-02):
   component tests, which it has; A34's Playwright check (an adult makes a pairing code, 10) is the
   first browser run of the adult's side, and should reach it through Settings › Household.
 
+Decided in alpha A34's review (Claude as owner, 2026-12-05):
+
+- **Redeeming a pairing code is one batch** (review A34-P-1): the child's session is inserted from
+  the code's row only while the code is live and the child eligible, and the code is deleted in the
+  same batch, so no sign-out can fall between taking the code and creating the session. Why: with
+  two steps, an adult pressing Sign out everywhere on reading the notice could miss a thief's
+  session being created a moment later.
+- **One notice per adult per redemption** (review A34-P-5, A34-S-1): a device moving between two
+  children of the same adult sends that adult one combined notice, not two, and 08 §4.2's sizing
+  says how far two cooperating adults can go. Why: each extra notice per redemption makes the
+  household notice cap, which only these notices fill, cheaper to exhaust.
+- **Sign out everywhere for one child also deletes its live pairing code** (review A34-S-3): the
+  adult who suspects a code was seen has no other way to cancel it. It only restricts.
+- **The `/pair` fallback address is the page's own origin** (review A34-P-10): `GET
+  /api/v1/config` has no `PUBLIC_URL`, and a field just for this isn't worth adding; the two are
+  the same wherever the app is served from `PUBLIC_URL`.
+
 **LEGAL — pending; for the owner's legal representative.** Each has its recommended default, which
 the spec uses until settled (research notes, not legal advice, informed the defaults; the design
 aims at the strictest common standard among Australia's Privacy Act and draft Children's Online

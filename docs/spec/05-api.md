@@ -514,7 +514,8 @@ takes the strictest gate among the fields sent, as its row says:
   current wording (`403 CONSENT_REQUIRED`), and the household step-up: a `stepUpCode` of the
   route's purpose, or the session's household step-up window (or, for a pairing code, a sign-in in
   the last 15 minutes). Without either, `403 STEP_UP_REQUIRED`; a wrong, expired or other-purpose
-  code is `400 INVALID_CODE`. A verified code opens the window (10 minutes).
+  code is `400 INVALID_CODE`. A verified code opens the window (10 minutes). Inside the window (or
+  the 15 minutes) a `stepUpCode` sent is neither checked nor used up (06 §9.2).
 - Routes marked **onboarded** need an onboarded account that isn't re-prompted, as every other
   onboarding-gated route does: one that never finished onboarding and one re-prompted after a
   `MIN_AGE` rise (06 §5) both get `403 ONBOARDING_REQUIRED`. They need no adult confirmation, no
@@ -530,7 +531,7 @@ takes the strictest gate among the fields sent, as its row says:
 | POST | `/api/v1/household/children/:id/pairing-code` **adult** (`child_pair`) | `{ stepUpCode? }` | `201 { code, expiresAt }`, shown once (06 §9.4); `code` is the 10 characters, which the app shows as two groups of five; replaces any live code. `429` (`LIMIT_PAIRING_CODES_USER_DAY`). Writes `child_pairing_code_created` |
 | GET | `/api/v1/household/children/:id/devices` | | `{ devices: [{ id, createdAt, lastSeenAt, userAgent }] }`, the child's live sessions |
 | DELETE | `/api/v1/household/children/:id/devices/:sessionId` | (none) | `204`; signs that device out (session deleted, sockets closed, push subscription gone, 06 §4); `404` if not this child's. Writes `child_device_signed_out` |
-| DELETE | `/api/v1/household/children/:id/devices` | (none) | `204`; signs every device of the child out. Writes one `child_device_signed_out` |
+| DELETE | `/api/v1/household/children/:id/devices` | (none) | `204`; signs every device of the child out and deletes the child's live pairing code, if any (06 §9.9). Writes one `child_device_signed_out` |
 | GET | `/api/v1/household/children/:id/games` | `?cursor=` | `{ games: [{ id, gameType, status, endReason, players: [{ userId?, displayName, state }], summary: { headline }, createdAt, lastActionAt }], nextCursor }`, the child's games as `GET /api/v1/games` selects them for the child (the hidden-invitations rule aside: a child has none). `players` are exactly as the child's own envelope shows them (§Common types' rule for rows never joined, judged for the child), with `userId` wherever the child's envelope has one. `summary` is the **public** summary (`summary(state, null)`, or the stored public final summary), never the child's seat view or summary (06 §9.9, 04 invariant 4) |
 | POST | `/api/v1/household/children/:id/games/:gameId/leave` | `{}` | Takes the child out of the game as the child's own transition: a lobby decline or leave, Cancel for a lobby the child created, a decline before its first action, or a resign, whichever 02 §4 allows (`409 WRONG_STATUS` when none does, e.g. a finished game). The server reads the game's current `version` and retries a lost race up to 3 times (then `409 STALE_GAME`). `204` (the adult isn't a member). `404` if the child holds no row in it |
 | GET | `/api/v1/household/children/:id/blocks` | `?cursor=` | as `GET /api/v1/blocks`, for the child |

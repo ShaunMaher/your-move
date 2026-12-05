@@ -753,7 +753,9 @@ a younger sibling's child profile. A later item (10 §Later), not designed here.
   (07 §1) and its routes, which answer as with the setting on: the list of their children
   (`GET /api/v1/household/children`), a child's games and taking the child out of one
   (`GET …/children/:id/games`, `POST …/children/:id/games/:gameId/leave`), a child's devices and
-  signing them out (`GET …/children/:id/devices`, `DELETE …/children/:id/devices*`), and deleting a
+  signing them out (`GET …/children/:id/devices`, `DELETE …/children/:id/devices*`), signing them
+  all out with their own sign-out everywhere (`logout-all`'s `signOutChildren`, offered as with the
+  setting on, §9.9), and deleting a
   child (`DELETE …/children/:id`, which resigns or leaves its seats, §9.11). So a family can always
   see and remove what is kept about their child, end a lost device's session before the setting
   comes back, and free the other players' games. These routes
@@ -836,7 +838,9 @@ a younger sibling's child profile. A later item (10 §Later), not designed here.
   **10-minute** window on that session (04 `sessions.household_step_up_until`, set from the
   verification and never extended by use); inside it, every **adult** route needs no further code.
   Making a pairing code also needs none when the session was created by a sign-in code at most
-  15 minutes earlier (`sessions.created_at`), which is the same proof of presence. Outside both, a
+  15 minutes earlier (`sessions.created_at`), which is the same proof of presence. Inside either,
+  a `stepUpCode` sent with the request is neither checked nor used up, and opens no window
+  (alpha A34 review P-9). Outside both, a
   request without `stepUpCode` answers `403 STEP_UP_REQUIRED` and one with a wrong, expired or
   other-purpose code `400 INVALID_CODE`, so the app knows when to ask.
 - **Limits.** The purposes share the step-up limits (5 an hour, 10 a day per user, 08 §4) and the
@@ -909,19 +913,22 @@ mail app, and lets the adult see and revoke every device a child uses.
   The child (or the adult) types the code on the child's device, in the installed app where there
   is one (07 §1); input is case-insensitive, strips spaces and dashes, and reads `O` as `0` and
   `I`, `L` as `1`.
-- **Redeeming** (`POST /api/v1/auth/pair`, public): one atomic statement deletes the code's row
-  only while it is live and its child is **eligible**, and returns the child. Eligible means the
+- **Redeeming** (`POST /api/v1/auth/pair`, public): one atomic batch inserts the child's session
+  from the code's row only while the code is live and its child is **eligible**, deletes the code
+  only once that session exists, and then does the rest below (the handover, the eviction,
+  `child_paired`), so no sign-out can fall between taking the code and creating the session
+  (alpha A34 review P-1). Eligible means the
   child isn't suspended or being deleted and isn't paused (§9.5: its adult onboarded and not
   re-prompted, adult-confirmed for the current `ADULT_AGE`, not suspended or being deleted); the
-  same rule decides whether a child can be picked (§9.6). Then a child session is created exactly
+  same rule decides whether a child can be picked (§9.6). The child session is created exactly
   as §4's (a 256-bit token, its SHA-256 stored, the `__Host-sid` cookie), with its own lifetime:
   valid for **30 days since last use** and **180 days** at most (cookie `Max-Age` 15552000), then a
   new code. The answer carries `needsOnboarding` like a sign-in's (false here, since a paused child
   can't redeem), so the app handles both alike. A child holds at most 3 live sessions: a fourth
   evicts the least recently seen in the same batch, a complete revocation as §4's (its sockets
   closed, its push subscription deleted). Any other answer (wrong, expired, used, a child deleted
-  meanwhile or not eligible) is the same `400 INVALID_CODE`, with the same work: the lookup runs
-  for every well-formed code, and a malformed one is `400 BAD_REQUEST`.
+  meanwhile or not eligible) is the same `400 INVALID_CODE`, with the same work: the same batch
+  runs for every well-formed code, and a malformed one is `400 BAD_REQUEST`.
 - **Telling the adult.** Each redemption emails the managing adult "A device was signed in to a
   profile in your household. If this wasn't you, open Settings › Household and sign it out." No
   child's name; counted under its own instance-wide day cap (the household notice cap, 08 §4.2,
@@ -929,7 +936,11 @@ mail app, and lets the adult see and revoke every device a child uses.
   the redemption ends a session of a different child profile (a device moved from one child to
   another, or another adult's code typed on a child's device), that child's managing adult is
   emailed too, on the same terms: "A device that was signed in to a profile in your household has
-  been signed in to another profile." (08 T39). When both profiles are the same adult's, that adult gets both notices (alpha A34).
+  been signed in to another profile." (08 T39). Each redemption sends at most one notice per
+  adult: when both profiles are the same adult's, that adult gets one combined notice instead, "A
+  device that was signed in to a profile in your household has been signed in to another profile
+  in your household. If this wasn't you, open Settings › Household and sign it out." (alpha A34
+  review P-5).
 - **Guessing odds.** Redemptions are limited per IP bucket (10 / h, `LIMIT_PAIR_IP_HOUR`, with the
   IPv6 layering of 08 §4.1; every well-formed code counts, before the lookup) and failures instance-wide alert at 100 / h
   (`LIMIT_PAIR_FAIL_GLOBAL_HOUR`). Each guess succeeds with probability (live codes) × 2⁻⁵⁰, and
@@ -942,7 +953,9 @@ mail app, and lets the adult see and revoke every device a child uses.
   getting back needs the adult's own sign-in code: a child on a shared device can never reach the
   adult's account through the app. If the adult's mailbox is open on the same device, a child who
   knows how could sign in as the adult with an emailed code; that is outside what the app controls,
-  and the pairing screen says so (08 T36).
+  and the pairing screen says so (08 T36): both `/pair` and **Use this device** say "If your email
+  is open on this device, sign out of it too: anyone who can read it could sign in as you." before
+  the device changes hands (07 §1).
 - **Origin and CSRF**: the route is public but state-changing, so the Origin rule (05 §Conventions)
   applies to it as to every cookie-carrying write, and a request carrying a bearer token is
   refused.
@@ -1183,8 +1196,10 @@ What the managing adult sees and does in Settings › Household (07 §1), all se
 
 - each child's name, whether its consent needs renewing (§9.2), its `notifications` setting, with
   rename, the settings and delete;
-- **devices**: the child's live sessions (user agent, signed in, last seen), each with **Sign
-  out**, and **Sign out everywhere** (`DELETE …/devices`); a new pairing code. The adult's own
+- **devices**: the child's live sessions (user agent, shown as a short label such as "Safari on
+  iPhone", 07 §1; signed in; last seen), each with **Sign out**, and **Sign out everywhere**
+  (`DELETE …/devices`, which also deletes the child's live pairing code, so a code someone may
+  have seen stops working; alpha A34 review S-3); a new pairing code. The adult's own
   sign-out everywhere (`POST /api/v1/auth/logout-all`) also offers "Also sign out your children's
   devices", checked by default;
 - **games**: the child's games as the game list would list them (lobby, active, finished from the
