@@ -55,24 +55,27 @@ export interface NudgeStepOptions {
   readonly perRun: number;
 }
 
-/** Names by seat and the other seated players' names (02 §5), for the recipient's seat. */
+/**
+ * Names by seat and the other seated players' names (02 §5), for the recipient's seat, and whether
+ * the game is one with a child (any row a child profile's, 06 §9.7).
+ */
 async function seatNames(
   repos: Repositories,
   nudge: DueNudge,
-): Promise<{ names: string[]; opponents: string[] }> {
-  const seated = seatedRows(await repos.games.players(nudge.gameId));
+): Promise<{ names: string[]; opponents: string[]; withChild: boolean }> {
+  const rows = await repos.games.players(nudge.gameId);
+  const seated = seatedRows(rows);
   const users = new Map(
     (
-      await repos.users.findByIds(
-        seated.flatMap((row) => (row.userId === null ? [] : [row.userId])),
-      )
+      await repos.users.findByIds(rows.flatMap((row) => (row.userId === null ? [] : [row.userId])))
     ).map((user) => [user.id, user]),
   );
   const names = namesBySeat(seated, users, nudge.seat);
   const opponents = seated
     .filter((row) => row.seat !== nudge.seat)
     .map((row) => playerName(row, users));
-  return { names, opponents };
+  const withChild = [...users.values()].some((user) => user.kind === "child");
+  return { names, opponents, withChild };
 }
 
 async function buildNudge(
@@ -81,14 +84,15 @@ async function buildNudge(
   keys: Subkeys,
   nudge: DueNudge,
 ) {
-  const { names, opponents } = await seatNames(repos, nudge);
+  const { names, opponents, withChild } = await seatNames(repos, nudge);
   const [last] = await repos.games.lastActions([nudge.gameId]);
   const token = await unsubscribeToken(keys, { purpose: "nudges", emailId: nudge.emailId });
   return nudgeEmail(nudge.email, {
     appName: options.appName,
     gameName: options.gameName,
-    opponents,
-    lastMove: last === undefined ? null : renderStoredText(last.describe, names),
+    // In a game with a child the email names no player and carries no describe text (06 §9.10).
+    opponents: withChild ? [] : opponents,
+    lastMove: withChild || last === undefined ? null : renderStoredText(last.describe, names),
     gameUrl: new URL(`/g/${encodeURIComponent(nudge.gameId)}`, options.publicUrl).toString(),
     settingsUrl: new URL("/settings", options.publicUrl).toString(),
     unsubscribeUrl: unsubscribeUrl(options.publicUrl, token),

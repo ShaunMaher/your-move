@@ -197,7 +197,8 @@ export function userRepo(db: Database): UserRepo {
         .where(
           and(
             eq(users.id, otherId),
-            eq(users.kind, "human"),
+            // A child profile is a person to everyone else (06 §9.7 rule 7): blockable like one.
+            inArray(users.kind, ["human", "child"]),
             or(
               // Already blocked: a repeat is the same answer (05 §Blocks).
               exists(

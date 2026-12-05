@@ -772,6 +772,27 @@ export function blockEffect(
   return isRefusal(writes) ? null : writes;
 }
 
+/**
+ * The lobby effect of a pair that stopped being allowed (06 §9.7 rule 5): a block's (06 §6.10),
+ * with `blocker` as the blocker that rule names. Every row of a game with a child was picked by
+ * `userId`, so every row is attributable: a creator-blocker removes the other's seat, exactly as
+ * `…/remove-seat`; any other blocker declines their own, exactly as `…/decline`. Null when the
+ * lobby has ended or the effect can't be written.
+ */
+export function disallowedEffect(
+  ctx: GameContext,
+  blocker: GamePlayerRecord,
+  other: GamePlayerRecord,
+  now: number,
+): GameWriteSet | null {
+  if (ctx.game.status !== "lobby" || now >= lobbyExpiresAt(ctx.game)) return null;
+  const writes =
+    blocker.joinedVia === "creator"
+      ? removeSeat(ctx, blocker, other.id, now)
+      : declineInLobby(ctx, blocker, now);
+  return isRefusal(writes) ? null : writes;
+}
+
 /** What a join link offers one signed-in user (06 §6.8), the same for the lookup and the join. */
 export type JoinVerdict =
   /** The indistinguishable `404`: whatever the reason, it reads and says the same. */
@@ -895,12 +916,13 @@ export function resign(
  * haven't acted yet, otherwise a resign; in a `lobby`, Cancel if they created it, Leave if they
  * joined it, Decline if they are invited (whatever the invitation's delivery). Null when the user
  * holds nothing that could hold the game up. A module transition is recorded `via: "system"`: the
- * server acted, not the user.
+ * server acted, not the user; or `via: "app"` when a person asked for it in the app.
  */
 export function departure(
   ctx: GameContext,
   row: GamePlayerRecord,
   now: number,
+  via: "app" | "system" = "system",
 ): GameWriteSet | ModuleOutcome | null {
   let outcome: GameWriteSet | ModuleOutcome | Refusal | null = null;
   if (ctx.game.status === "lobby") {
@@ -912,11 +934,9 @@ export function departure(
   }
   if (outcome === null || isRefusal(outcome)) return null;
   if (!isModuleOutcome(outcome)) return outcome;
-  // The server acted for the departing user, not the user in the app (04 `game_actions.via`).
-  const insertActions = outcome.writes.insertActions?.map((action) => ({
-    ...action,
-    via: "system" as const,
-  }));
+  // The server acted for the departing user, not the user in the app (04 `game_actions.via`),
+  // unless a person did it through the app (a managing adult taking a child out, 06 §9.9).
+  const insertActions = outcome.writes.insertActions?.map((action) => ({ ...action, via }));
   return {
     ...outcome,
     writes: { ...outcome.writes, ...(insertActions === undefined ? {} : { insertActions }) },

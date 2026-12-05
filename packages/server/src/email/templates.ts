@@ -271,8 +271,11 @@ export function invitationEmail(to: NormalisedEmail, context: InvitationContext)
 export interface InvitationNudgeContext {
   readonly appName: string;
   readonly publicUrl: string;
-  /** The inviter's display name ("New player" if unset). */
-  readonly inviterName: string;
+  /**
+   * The inviter's display name ("New player" if unset); null in a game with a child, whose
+   * emails name no player (06 §9.10).
+   */
+  readonly inviterName: string | null;
   /** The game type's display name, from its manifest. */
   readonly gameName: string;
   readonly settingsUrl: string;
@@ -281,7 +284,7 @@ export interface InvitationNudgeContext {
 
 /**
  * The invitation email to a user with email nudges on (06 §6.2, alpha A20): a fixed template
- * whose only user-chosen text is the inviter's display name. It says who invited them to which
+ * whose only user-chosen text is the inviter's display name, and none in a game with a child. It says who invited them to which
  * game type and where the invitation waits, and nothing else: never the game's id, options,
  * state or other players, nor any address (08 T18). Category `nudges`, with that unsubscribe link
  * and headers (05 §Email links).
@@ -291,7 +294,10 @@ export function invitationNudgeEmail(
   context: InvitationNudgeContext,
 ): EmailMessage {
   const { appName, inviterName, gameName } = context;
-  const subject = `${inviterName} invited you to play ${gameName} on ${appName}`;
+  const subject =
+    inviterName === null
+      ? `You're invited to play ${gameName} on ${appName}`
+      : `${inviterName} invited you to play ${gameName} on ${appName}`;
   const paragraphs: Paragraph[] = [
     `${subject}.`,
     { text: "Accept or decline it in your list of games:", href: context.publicUrl },

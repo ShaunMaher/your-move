@@ -5,9 +5,10 @@
  */
 import { and, eq, getTableColumns, gt, inArray, notInArray, sql } from "drizzle-orm";
 
+import { SETTINGS_OBJECT } from "./auth-repos.js";
 import { type Database, runBatch } from "./database.js";
 import type { PushSubscriptionRepo } from "./repositories.js";
-import { pushSubscriptions, sessions } from "./schema.js";
+import { pushSubscriptions, sessions, users } from "./schema.js";
 
 export function pushSubscriptionRepo(db: Database): PushSubscriptionRepo {
   return {
@@ -71,7 +72,7 @@ export function pushSubscriptionRepo(db: Database): PushSubscriptionRepo {
         .delete(pushSubscriptions)
         .where(and(eq(pushSubscriptions.userId, userId), eq(pushSubscriptions.endpoint, endpoint)));
     },
-    async forUsers(userIds, live) {
+    async forUsers(userIds, live, options) {
       if (userIds.length === 0) return [];
       // Only subscriptions whose session is live: an expired session not yet deleted (that
       // happens lazily, at its next use) gets no more pushes (A8-S-2).
@@ -84,6 +85,10 @@ export function pushSubscriptionRepo(db: Database): PushSubscriptionRepo {
             inArray(pushSubscriptions.userId, [...userIds]),
             gt(sessions.expiresAt, live.expiresAfter),
             gt(sessions.createdAt, live.createdAfter),
+            // A child's pushes need the instance setting and its own `notifications` (06 §9.10).
+            options?.children === true
+              ? sql`EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${pushSubscriptions.userId} AND (${users.kind} <> 'child' OR json_type(${SETTINGS_OBJECT}, '$.notifications') = 'true'))`
+              : sql`EXISTS (SELECT 1 FROM ${users} WHERE ${users.id} = ${pushSubscriptions.userId} AND ${users.kind} <> 'child')`,
           ),
         );
     },

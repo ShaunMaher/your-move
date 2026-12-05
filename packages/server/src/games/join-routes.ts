@@ -69,6 +69,13 @@ export function registerJoinRoutes(app: OpenAPIHono<AppEnv>, deps: JoinRouteDeps
     return member;
   };
 
+  /** Whether any row of the game is a child profile's: a game with a child (06 §9.7). */
+  const withChild = async (players: readonly GamePlayerRecord[]): Promise<boolean> => {
+    const ids = players.flatMap((row) => (row.userId === null ? [] : [row.userId]));
+    const users = ids.length === 0 ? [] : await repos.users.findByIds(ids);
+    return users.some((row) => row.kind === "child");
+  };
+
   /** The creator's daily link creations (08 §4): read before a link is made, counted once it is. */
   const creations = (user: UserRecord, amount: 0 | 1) =>
     checkLimits(repos, config, now(), [
@@ -83,6 +90,9 @@ export function registerJoinRoutes(app: OpenAPIHono<AppEnv>, deps: JoinRouteDeps
     await limit(user, "WRITES_USER_MINUTE");
     const { id } = c.req.valid("param");
     const { loaded } = await loadAsCreator(id, user);
+    // A game with a child never has a join link, whatever CHILD_PROFILES says (06 §9.7 rule 2,
+    // §9.1). The creator chose who is in it, so the answer tells them nothing new.
+    if (await withChild(loaded.players)) throw ApiError.of("NOT_ALLOWED");
     const at = now();
     if (loaded.game.status !== "lobby" || at >= lobbyExpiresAt(loaded.game)) {
       throw ApiError.of("WRONG_STATUS");
@@ -155,7 +165,11 @@ export function registerJoinRoutes(app: OpenAPIHono<AppEnv>, deps: JoinRouteDeps
       user.id,
       ...loaded.players.map((row) => row.userId ?? ""),
     ]);
-    const blocked = pairs.some((pair) => pair.blockerId === user.id || pair.blockedId === user.id);
+    // A game with a child takes no one through a link (06 §9.7 rule 2): none should have a live
+    // one, and if one did, it would refuse like a block, with the same reads for every link (Q3).
+    const blocked =
+      pairs.some((pair) => pair.blockerId === user.id || pair.blockedId === user.id) ||
+      (await withChild(loaded.players));
     const verdict = joinVerdict(loaded.game, loaded.players, link, {
       userId: user.id,
       blocked,

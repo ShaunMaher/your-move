@@ -11,10 +11,12 @@ import {
   cancelGameRoute,
   catalogRoute,
   createBlockRoute,
+  createGameRoute,
   declineGameRoute,
   getGameRoute,
   getMeRoute,
   historyRoute,
+  householdPlayersRoute,
   listBlocksRoute,
   listGamesRoute,
   logoutRoute,
@@ -22,6 +24,7 @@ import {
   patchMeRoute,
   previewRoute,
   recentPlayersRoute,
+  rematchRoute,
   removeSeatRoute,
   resignGameRoute,
   startGameRoute,
@@ -34,10 +37,7 @@ import { matchedRoutes } from "hono/route";
 
 import { honoPath } from "../http/hono-path.js";
 
-/**
- * `POST /api/v1/games` and `…/rematch` join this list when games with a child are built (alpha
- * A36); `GET /api/v1/players/household` and the WebSocket when they exist.
- */
+/** The WebSocket joins this list when it exists. */
 const CHILD_ROUTES: ReadonlySet<string> = new Set(
   [
     // Its own account, the catalog and its games.
@@ -53,11 +53,15 @@ const CHILD_ROUTES: ReadonlySet<string> = new Set(
     markSeenRoute,
     declineGameRoute,
     acceptInvitationRoute,
-    // Lobbies it created, and the people it played with.
+    // Games and rematches with the people 06 §9.6 allows (alpha A36), the lobbies it created,
+    // and who it may pick.
+    createGameRoute,
+    rematchRoute,
     startGameRoute,
     cancelGameRoute,
     removeSeatRoute,
     recentPlayersRoute,
+    householdPlayersRoute,
     // Its theme, blocking, push and signing out.
     patchMeRoute,
     listBlocksRoute,
