@@ -18,7 +18,13 @@ import { describe, expect, it, onTestFinished } from "vitest";
 import type { CheckedPackage } from "./inputs.js";
 import { loadGames, type LoadedGame } from "./load.js";
 import { nodeModulesResolver, packageFileProblems } from "./packages.js";
-import { parseShard, resolveWorkspaceRange, verifyGames, type KitPlayed } from "./verify.js";
+import {
+  checkChildProfiles,
+  parseShard,
+  resolveWorkspaceRange,
+  verifyGames,
+  type KitPlayed,
+} from "./verify.js";
 import { workspacePackageDirs } from "./workspace.js";
 
 /**
@@ -31,7 +37,7 @@ const resolvePackage = nodeModulesResolver(FIXTURES);
 const SDK_DIR = realpathSync(join(FIXTURES, "node_modules/@your-move/sdk"));
 
 async function load(
-  ...games: ({ package: string; acceptLicence?: string } | string)[]
+  ...games: ({ package: string; acceptLicence?: string; childProfiles?: true } | string)[]
 ): Promise<readonly LoadedGame[]> {
   const result = await loadGames(
     { games: games.map((game) => (typeof game === "string" ? { package: game } : game)) },
@@ -61,6 +67,26 @@ async function verifyAsWorkspace(name: string): Promise<string[]> {
     workspaceDirs: new Set([realpathSync(join(FIXTURES, "node_modules", name))]),
   });
 }
+
+describe("childProfiles: true (02 §7.2, §7.3)", () => {
+  it("is refused for a package whose manifest doesn't declare freeText: false", async () => {
+    expect(await verify({ package: "@fixture/game-good", childProfiles: true })).toEqual([
+      "@fixture/game-good: instance.config.ts marks it childProfiles: true, but its manifest doesn't declare freeText: false (02 §7.2, §7.3)",
+    ]);
+  });
+
+  it("is accepted with the declaration, and nothing is asked of an unmarked package", async () => {
+    const [game] = await load({ package: "@fixture/game-good", childProfiles: true });
+    if (game === undefined) throw new Error("no fixture");
+    expect(checkChildProfiles({ ...game, manifest: { ...game.manifest, freeText: false } })).toEqual(
+      [],
+    );
+    const [plain] = await load("@fixture/game-good");
+    if (plain === undefined) throw new Error("no fixture");
+    expect(plain.childProfiles).toBe(false);
+    expect(checkChildProfiles(plain)).toEqual([]);
+  });
+});
 
 describe("parseShard (--shard)", () => {
   it.each([
