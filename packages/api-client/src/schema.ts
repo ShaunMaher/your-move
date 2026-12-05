@@ -340,6 +340,66 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/household/children/{id}/games": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A child profile's games
+     * @description Session only, the managing adult's, no gate (06 §9.9): the child's games as `GET /api/v1/games` selects them for the child (lobby, active, finished from the last 90 days, ended from the last 7), newest activity first, 50 a page. The players are exactly as the child's own envelope shows them; the summary is the public one. Nothing new is recorded to build it. Kept with `CHILD_PROFILES` off for an adult who manages child profiles (06 §9.1), so a lost device can be signed out meanwhile.
+     */
+    get: operations["listChildGames"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/household/children/{id}/games/{gameId}/leave": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Take a child profile out of a game
+     * @description Session only, the managing adult's, no gate: restricting is always allowed (06 §9.2, §9.9). The child's own transition: a lobby decline or leave, Cancel for a lobby the child created, a decline before its first action, or a resign, whichever 02 §4 allows. The server reads the game's current version and retries a lost race up to 3 times. Kept with `CHILD_PROFILES` off for an adult who manages child profiles (06 §9.1), so a lost device can be signed out meanwhile.
+     */
+    post: operations["leaveChildGame"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/players/household": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Who you may pick in a game with a child
+     * @description Session only; a child profile may call it (06 §9.5). The people the viewer may pick by 06 §9.6 that past opponents don't already cover, each one who can be picked (an adult onboarded, not suspended or being deleted; a child not suspended, being deleted or paused): for an adult, their own child profiles; for a child, its managing adult and the adult's other children. Household links (alpha A35) add the linked households' entries. `404` with `CHILD_PROFILES` off, like an unregistered path (06 §9.1).
+     */
+    get: operations["listHouseholdPlayers"];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/push/subscriptions": {
     parameters: {
       query?: never;
@@ -439,7 +499,7 @@ export interface paths {
     put?: never;
     /**
      * Create a game
-     * @description Every valid address gets a seat and the same response, whatever it turns out to be (Q3). A past opponent picked by `userId` is added at once. The game starts at once (`active`) only if every seat is filled by past opponents added that way and no join link was asked for; otherwise it waits in the lobby.
+     * @description Every valid address gets a seat and the same response, whatever it turns out to be (Q3). A past opponent picked by `userId` is added at once. The game starts at once (`active`) only if every seat is filled by past opponents added that way and no join link was asked for; otherwise it waits in the lobby. A game with a child profile (the creator or a pick is one, 06 §9.7) has picks only, every one an invitation, with the people 06 §9.6 allows, in a game type that can seat a child; its checks run in three steps: each pick against the creator (`INVALID_INVITEES`), then `CHILD_RESTRICTED`, then the invitees among themselves (`INVALID_INVITEES`).
      */
     post: operations["createGame"];
     delete?: never;
@@ -459,7 +519,7 @@ export interface paths {
     put?: never;
     /**
      * Rematch a finished game
-     * @description A player of a `finished` game asks for its rematch: the same game type, options (resolved again), turn timeout, seat order and AI setting, with every other player who acted in it and whose account still exists picked by `userId`, one seat each (`409 REMATCH_UNAVAILABLE` if that is fewer than the game's minimum), created exactly as `POST /api/v1/games` would (`201`, you are the creator). A finished game has one rematch at a time: while it is live or was played, every player's call answers `200` with it, accepting your invitation in it if you hold one; one that ended unplayed (any declined ending, or cancelled or expired before any action, never an operator's cancel) is replaced by the next call. Anyone who wasn't a player of the game, or isn't a member of its rematch any more, gets `404`. Takes no input: an empty body or `{}`.
+     * @description A player of a `finished` game asks for its rematch: the same game type, options (resolved again), turn timeout, seat order and AI setting, with every other player who acted in it and whose account still exists picked by `userId`, one seat each (`409 REMATCH_UNAVAILABLE` if that is fewer than the game's minimum), created exactly as `POST /api/v1/games` would (`201`, you are the creator). A finished game has one rematch at a time: while it is live or was played, every player's call answers `200` with it, accepting your invitation in it if you hold one (a rematch with a child profile, of two players too, is never an auto-join: everyone carried over is invited, 06 §9.7); one that ended unplayed (any declined ending, or cancelled or expired before any action, never an operator's cancel) is replaced by the next call. Anyone who wasn't a player of the game, or isn't a member of its rematch any more, gets `404`. Takes no input: an empty body or `{}`.
      */
     post: operations["rematchGame"];
     delete?: never;
@@ -497,7 +557,7 @@ export interface paths {
     };
     /**
      * Your past opponents, to pick for a new game
-     * @description People you've finished a game with, both having acted (04 `past_opponents`), newest first, at most 50, across all game types; never anyone with a block between you either way (06 §6.9).
+     * @description People you've finished a game with, both having acted (04 `past_opponents`), newest first, at most 50, across all game types; never anyone with a block between you either way (06 §6.9). Never a child profile, and empty for one (06 §9.7 rule 6).
      */
     get: operations["listRecentPlayers"];
     put?: never;
@@ -1098,6 +1158,44 @@ export interface components {
       /** @description The browser's user agent, truncated to 200 characters. */
       userAgent: string | null;
     };
+    ChildGameList: {
+      games: components["schemas"]["ChildGame"][];
+      nextCursor: string | null;
+    };
+    ChildGame: {
+      id: string;
+      gameType: string;
+      /** @enum {string} */
+      status: "lobby" | "active" | "finished" | "declined" | "cancelled" | "expired";
+      endReason: string | null;
+      players: {
+        /** @description Present wherever the child's own envelope has the player's user id. */
+        userId?: string;
+        /** @description As the child's envelope shows it: null where the child sees no name. */
+        displayName: string | null;
+        /** @enum {string} */
+        state: "invited" | "joined" | "declined" | "left" | "removed" | "playing" | "out";
+      }[];
+      /** @description The public summary (`summary(state, null)`, or the stored public final summary), never the child's seat view or summary (04 invariant 4); the framework's line for a lobby. */
+      summary: {
+        headline: (
+          | string
+          | {
+              seat: number;
+            }
+        )[];
+      };
+      createdAt: number;
+      lastActionAt: number;
+    };
+    HouseholdPlayers: {
+      players: {
+        userId: string;
+        displayName: string;
+        /** @description Present exactly for a child profile: its managing adult's display name, so two children of the same name can be told apart. */
+        adultName?: string;
+      }[];
+    };
     PushSubscription: {
       /**
        * @description The subscription's endpoint: an `https` URL at an allow-listed push service (08 T12), as `PushSubscription.endpoint` gives it.
@@ -1155,6 +1253,11 @@ export interface components {
         defaults?: unknown;
         /** @description The module's catalog: its own schema (02 §2). */
         catalog?: unknown;
+        /**
+         * @description Present only with `CHILD_PROFILES` on, for a type that can seat a child profile: its manifest declares `freeText: false` and the instance marks it `childProfiles: true` (02 §7.2, 06 §9.7).
+         * @enum {boolean}
+         */
+        childProfiles?: true;
       }[];
     };
     Rules: {
@@ -3280,6 +3383,246 @@ export interface operations {
       };
     };
   };
+  listChildGames: {
+    parameters: {
+      query?: {
+        cursor?: string;
+      };
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The child's games. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChildGameList"];
+        };
+      };
+      /** @description Invalid request (`BAD_REQUEST`). */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No valid session (`UNAUTHENTICATED`). */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description `CHILD_NOT_ALLOWED` (a child profile's session) or `SUSPENDED`. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not one of your child profiles (`NOT_FOUND`); with `CHILD_PROFILES` off, also the `404` of an unregistered path (06 §9.1). */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Unexpected error. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  leaveChildGame: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        gameId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["EmptyObject"];
+      };
+    };
+    responses: {
+      /** @description Taken out (the adult isn't a member, so nothing is shown). */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Invalid request (`BAD_REQUEST`). */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No valid session (`UNAUTHENTICATED`). */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description `BAD_ORIGIN`, `CHILD_NOT_ALLOWED` or `SUSPENDED`. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not one of your child profiles, or the child holds no row in that game (`NOT_FOUND`); with `CHILD_PROFILES` off, also the `404` of an unregistered path (06 §9.1). */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description `WRONG_STATUS` (nothing to take the child out of, e.g. a finished game), `STALE_GAME` (every retry lost a race) or `GAME_UNAVAILABLE`. */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Body over 16 kB (`TOO_LARGE`). */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description A body that isn't `application/json` (`UNSUPPORTED_MEDIA_TYPE`). */
+      415: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Too many writes (`RATE_LIMITED`). */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Unexpected error. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  listHouseholdPlayers: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The people you may pick. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["HouseholdPlayers"];
+        };
+      };
+      /** @description Invalid request (`BAD_REQUEST`). */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No valid session (`UNAUTHENTICATED`). */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description `ONBOARDING_REQUIRED` (onboarding incomplete or re-prompted; a paused child) or `SUSPENDED`. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description `CHILD_PROFILES` is off: the `404` of an unregistered path (06 §9.1). */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Unexpected error. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
   subscribePush: {
     parameters: {
       query?: never;
@@ -3765,7 +4108,7 @@ export interface operations {
           "application/json": components["schemas"]["CreatedGame"];
         };
       };
-      /** @description `UNKNOWN_GAME`, `INVALID_OPTIONS` (`detail: { code, detail? }` with the module's code), `INVALID_SEAT_COUNT`, `INVALID_TIMEOUT`, `INVALID_INVITEES`, `CANNOT_PLAY_SELF` or `BAD_REQUEST`. */
+      /** @description `UNKNOWN_GAME`, `INVALID_OPTIONS` (`detail: { code, detail? }` with the module's code), `INVALID_SEAT_COUNT`, `INVALID_TIMEOUT`, `INVALID_INVITEES`, `CHILD_RESTRICTED` (a game with a child given something it can't have, `detail: "gameType" | "emailInvitees" | "joinLink" | "agents" | "aiAssistance"`, the first that applies, 06 §9.7), `CANNOT_PLAY_SELF` or `BAD_REQUEST`. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -3783,7 +4126,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `BAD_ORIGIN`, `ONBOARDING_REQUIRED` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
+      /** @description `BAD_ORIGIN`, `ONBOARDING_REQUIRED` or `SUSPENDED`. */
       403: {
         headers: {
           [name: string]: unknown;
@@ -3873,7 +4216,7 @@ export interface operations {
           "application/json": components["schemas"]["CreatedGame"];
         };
       };
-      /** @description As `POST /api/v1/games`: `UNKNOWN_GAME`, `INVALID_OPTIONS` (the stored options no longer resolve; `detail: { code, detail? }` with the module's code), `INVALID_SEAT_COUNT`, `INVALID_INVITEES` (another player can't be picked) or `BAD_REQUEST`. */
+      /** @description As `POST /api/v1/games`: `UNKNOWN_GAME`, `INVALID_OPTIONS` (the stored options no longer resolve; `detail: { code, detail? }` with the module's code), `INVALID_SEAT_COUNT`, `INVALID_INVITEES` (another player can't be picked), `CHILD_RESTRICTED` (06 §9.7) or `BAD_REQUEST`. */
       400: {
         headers: {
           [name: string]: unknown;
@@ -3891,7 +4234,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `BAD_ORIGIN`, `ONBOARDING_REQUIRED` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
+      /** @description `BAD_ORIGIN`, `ONBOARDING_REQUIRED` or `SUSPENDED`. */
       403: {
         headers: {
           [name: string]: unknown;
@@ -5215,7 +5558,7 @@ export interface operations {
           "application/json": components["schemas"]["ErrorResponse"];
         };
       };
-      /** @description `NOT_ALLOWED` (not the creator), `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5), `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
+      /** @description `NOT_ALLOWED` (not the creator, or a game with a child profile, which never has a join link, 06 §9.7), `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise, 06 §5), `BAD_ORIGIN` or `SUSPENDED`, or `CHILD_NOT_ALLOWED` (a child profile's session, where the route table's Child column refuses the route, 05 §Token scopes). */
       403: {
         headers: {
           [name: string]: unknown;

@@ -6,6 +6,12 @@
 
 import { z } from 'zod';
 
+// @public
+export const CLOSED_SET_KEYWORD = "x-closed-set";
+
+// @public
+export function closedSet<T extends z.ZodType>(schema: T): T;
+
 export { z }
 
 ```

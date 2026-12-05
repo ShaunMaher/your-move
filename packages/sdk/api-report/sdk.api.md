@@ -219,6 +219,7 @@ export const gameErrorSchema: z.ZodObject<{
 // @public
 export interface GameManifest {
     readonly description: string;
+    readonly freeText?: false;
     readonly hiddenInformation: boolean;
     readonly homepage?: string;
     readonly icon: string;
