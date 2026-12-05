@@ -321,7 +321,12 @@ describe("POST /api/v1/auth/pair (06 §9.4, 08 T33)", () => {
     const mia = await newChild(sam, "Mia");
     const ava = await newChild(sam, "Ava");
     const used = await codeFor(sam, leo);
+    recording = true;
     expect((await pair(used)).status).toBe(200);
+    recording = false;
+    // The batch answers everything the notices need: nothing read after it commits can turn the
+    // signed-in device into an error (A34 review P-6). The notice cap is the only call after it.
+    expect(calls).toEqual(["rateLimits.hit", "household.redeemPairingCode", "rateLimits.hit"]);
     const expired = await codeFor(sam, mia);
     const paused = await codeFor(sam, ava);
     const ofDeleted = await codeFor(sam, await newChild(sam, "Bea"));
@@ -353,8 +358,7 @@ describe("POST /api/v1/auth/pair (06 §9.4, 08 T33)", () => {
     );
     const [first, ...rest] = answers;
     for (const answer of rest) expect(answer.calls).toEqual(first?.calls);
-    expect(first?.calls).toContain("household.takePairingCode");
-    expect(first?.calls).not.toContain("household.pairDevice");
+    expect(first?.calls).toContain("household.redeemPairingCode");
   });
 
   it("limits redemptions per IP bucket, every well-formed code counted, IPv6 by /64", async () => {
@@ -478,21 +482,33 @@ describe("the handover and the notices (06 §9.4, 08 T36, T39)", () => {
     );
   });
 
-  it("sends both notices to an adult whose device moves between their own children; none for the same child", async () => {
+  it("sends one combined notice to an adult whose device moves between their own children; none moved for the same child", async () => {
     h = createHarness(ON);
     const sam = await adult();
     const leo = await newChild(sam, "Leo");
     const mia = await newChild(sam, "Mia");
     const notices = async () =>
-      (await h.emails())
-        .filter((e) => e.to === sam.email && e.subject.startsWith("A device"))
-        .map((e) => e.subject);
+      (await h.emails()).filter((e) => e.to === sam.email && e.subject.startsWith("A device"));
     const leoDevice = await device(sam, leo);
     const again = await device(sam, leo, { cookie: leoDevice });
-    expect((await notices()).filter((s) => s.includes("moved"))).toHaveLength(0);
+    expect((await notices()).map((e) => e.subject.includes("moved"))).toEqual([false, false]);
     await device(sam, mia, { cookie: again });
-    expect((await notices()).filter((s) => s.includes("moved"))).toHaveLength(1);
-    expect((await notices()).filter((s) => s.includes("was signed in"))).toHaveLength(3);
+    // One notice for the redemption, not two (06 §9.4, A34 review P-5): the combined one.
+    const all = await notices();
+    expect(all).toHaveLength(3);
+    const combined = all.at(-1);
+    expect(combined?.subject).toBe(
+      "A device in your Family Games household moved to another profile",
+    );
+    expect(combined?.text).toContain(
+      "A device that was signed in to a profile in your household has been signed in to another profile in your household. If this wasn't you, open Settings › Household and sign it out.",
+    );
+    for (const name of ["Leo", "Mia"]) {
+      expect(`${combined?.text ?? ""}${combined?.html ?? ""}`).not.toContain(name);
+    }
+    expect(
+      h.query("SELECT count(*) AS n FROM rate_limits WHERE key LIKE 'HOUSEHOLD_NOTICE%'"),
+    ).toEqual([{ n: 1 }]);
   });
 
   it("skips the notices over the household notice cap, and alerts once", async () => {
@@ -629,9 +645,12 @@ describe("a child's devices (06 §9.9, 05 §Households)", () => {
       `/api/v1/household/children/${leo}/devices/${tabletId}`,
     );
     expect([again.status, errorOf(again.body)]).toEqual([404, "NOT_FOUND"]);
+    // A code someone may have seen stops working with Sign out everywhere (A34 review S-3).
+    const seen = await codeFor(sam, leo);
     expect((await call(h, sam, "DELETE", `/api/v1/household/children/${leo}/devices`)).status).toBe(
       204,
     );
+    expect(errorOf((await pair(seen)).body)).toBe("INVALID_CODE");
     for (const cookie of [phone, laptop]) expect((await me(cookie)).status).toBe(401);
     expect(await devices(sam, leo)).toEqual([]);
     expect(events(sam.id, "child_device_signed_out")).toBe(2);
@@ -689,7 +708,7 @@ describe("a child's devices (06 §9.9, 05 §Households)", () => {
       createdAt: T0,
       updatedAt: T0,
     });
-    await createSession(h.platform.repos, leo, T0, "Tablet");
+    await createSession(h.platform.repos, leo, T0, "Tablet", "child");
     const listed = await call<{ devices: Device[] }>(
       h,
       sam,
@@ -710,7 +729,7 @@ describe("a child's devices (06 §9.9, 05 §Households)", () => {
     ]);
     expect(events(sam.id, "child_device_signed_out")).toBe(1);
     // A second device, then logout-all's signOutChildren, which only restricts, works too.
-    await createSession(h.platform.repos, leo, T0, undefined);
+    await createSession(h.platform.repos, leo, T0, undefined, "child");
     const everywhere = await h.request(
       "POST",
       "/api/v1/auth/logout-all",

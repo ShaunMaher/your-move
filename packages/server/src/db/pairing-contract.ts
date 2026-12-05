@@ -1,14 +1,14 @@
 /**
  * The pairing half of the repository contract suite (docs/spec/06-auth.md §9.4, §9.9, 08 T33,
- * T36; alpha A34): storing a pairing code, taking it with the one guarded delete that makes it
- * single use, signing the child in with the handover and the eviction, a child's devices and their
- * sign-out, and the sweep of expired codes, run against every adapter, races included. The
+ * T36; alpha A34): storing a pairing code, redeeming it in the one batch that signs the child in
+ * (single use, the handover, the eviction), a child's devices and their sign-out, and the sweep of
+ * expired codes, run against every adapter, races included. The
  * database is shared with other tests, so every check looks only at its own rows.
  */
 import { describe, expect, it } from "vitest";
 
 import { address } from "./auth-contract.js";
-import type { DevicePairing, Repositories } from "./repositories.js";
+import type { PairingRedemption, Repositories } from "./repositories.js";
 
 const T0 = Date.UTC(2026, 0, 1);
 const MINUTE = 60_000;
@@ -101,9 +101,12 @@ export function pairingRepositoryContract(target: () => PairingTarget): void {
     return codeHash;
   }
 
-  function pairing(childId: string, overrides: Partial<DevicePairing> = {}): DevicePairing {
+  function redemption(
+    codeHash: string,
+    overrides: Partial<PairingRedemption> = {},
+  ): PairingRedemption {
     return {
-      childId,
+      codeHash,
       at: T0 + MINUTE,
       ages: AGES,
       session: {
@@ -118,6 +121,16 @@ export function pairingRepositoryContract(target: () => PairingTarget): void {
       ...overrides,
     };
   }
+
+  const redeem = (codeHash: string, overrides: Partial<PairingRedemption> = {}) =>
+    repos().household.redeemPairingCode(redemption(codeHash, overrides));
+
+  /** Stores a fresh code for the child and redeems it at once. */
+  const pair = async (
+    adultId: string,
+    childId: string,
+    overrides: Partial<PairingRedemption> = {},
+  ) => redeem(await store(adultId, childId), overrides);
 
   describe("pairing codes and child devices (06 §9.4, §9.9, alpha A34)", () => {
     it("stores one code per child, replacing the last, with child_pairing_code_created", async () => {
@@ -140,8 +153,9 @@ export function pairingRepositoryContract(target: () => PairingTarget): void {
       ]);
       expect(first).not.toBe(second);
       expect(await events(sam, "child_pairing_code_created")).toBe(2);
-      // The replaced code is gone: it takes nothing.
-      expect(await repos().household.takePairingCode(first, T0 + MINUTE, AGES)).toBeNull();
+      // The replaced code is gone: it signs nothing in.
+      expect(await redeem(first)).toBeNull();
+      expect(await sessionsOf(leo)).toBe(0);
     });
 
     it("stores a code only for the adult's own child not being deleted", async () => {
@@ -164,36 +178,36 @@ export function pairingRepositoryContract(target: () => PairingTarget): void {
       expect(await events(sam, "child_pairing_code_created")).toBe(0);
     });
 
-    it("takes a live code once, deleting it (08 T33: single use)", async () => {
+    it("redeems a live code once, deleting it (08 T33: single use)", async () => {
       const sam = await adult();
       const leo = await child(sam);
       const code = await store(sam, leo);
-      expect(await repos().household.takePairingCode(code, T0 + MINUTE, AGES)).toBe(leo);
+      expect((await redeem(code))?.childId).toBe(leo);
       expect(await codesOf(leo)).toBe(0);
-      expect(await repos().household.takePairingCode(code, T0 + MINUTE, AGES)).toBeNull();
-      expect(await repos().household.takePairingCode("unknown", T0, AGES)).toBeNull();
+      expect(await redeem(code)).toBeNull();
+      expect(await redeem("unknown")).toBeNull();
+      expect(await sessionsOf(leo)).toBe(1);
+      expect(await events(leo, "child_paired")).toBe(1);
     });
 
-    it("takes nothing at or after expiry, and leaves the expired row for the sweep", async () => {
+    it("redeems nothing at or after expiry, and leaves the expired row for the sweep", async () => {
       const sam = await adult();
       const leo = await child(sam);
       const code = await store(sam, leo);
-      expect(await repos().household.takePairingCode(code, T0 + 10 * MINUTE, AGES)).toBeNull();
-      expect(await codesOf(leo)).toBe(1);
-      expect(await repos().household.takePairingCode(code, T0 + 10 * MINUTE - 1, AGES)).toBe(leo);
+      expect(await redeem(code, { at: T0 + 10 * MINUTE })).toBeNull();
+      expect([await codesOf(leo), await sessionsOf(leo)]).toEqual([1, 0]);
+      expect((await redeem(code, { at: T0 + 10 * MINUTE - 1 }))?.childId).toBe(leo);
     });
 
-    it("lets one of two redemptions of a code win (08 T33)", async () => {
+    it("lets one of three redemptions of a code win (08 T33)", async () => {
       const sam = await adult();
       const leo = await child(sam);
       const code = await store(sam, leo);
-      const taken = await Promise.all([
-        repos().household.takePairingCode(code, T0 + MINUTE, AGES),
-        repos().household.takePairingCode(code, T0 + MINUTE, AGES),
-        repos().household.takePairingCode(code, T0 + MINUTE, AGES),
-      ]);
-      expect(taken.filter((id) => id === leo)).toHaveLength(1);
-      expect(taken.filter((id) => id === null)).toHaveLength(2);
+      const redeemed = await Promise.all([redeem(code), redeem(code), redeem(code)]);
+      expect(redeemed.filter((paired) => paired?.childId === leo)).toHaveLength(1);
+      expect(redeemed.filter((paired) => paired === null)).toHaveLength(2);
+      expect(await sessionsOf(leo)).toBe(1);
+      expect(await events(leo, "child_paired")).toBe(1);
     });
 
     it.each<[string, string, string]>([
@@ -205,33 +219,40 @@ export function pairingRepositoryContract(target: () => PairingTarget): void {
       ["the adult is being deleted", "adult", `deletion_requested_at = ${String(T0)}`],
       ["the child is suspended", "child", `suspended_at = ${String(T0)}`],
       ["the child is being deleted", "child", `deletion_requested_at = ${String(T0)}`],
-    ])("takes nothing while %s, and keeps the code (06 §9.4)", async (_case, who, set) => {
-      const sam = await adult();
-      const leo = await child(sam);
-      const code = await store(sam, leo);
-      await sql(`UPDATE users SET ${set} WHERE id = ?`, who === "adult" ? sam : leo);
-      expect(await repos().household.takePairingCode(code, T0 + MINUTE, AGES)).toBeNull();
-      expect(await codesOf(leo)).toBe(1);
-    });
+    ])(
+      "signs nothing in while %s: the code kept, the carried session kept, nothing recorded",
+      async (_case, who, set) => {
+        const sam = await adult();
+        const leo = await child(sam);
+        const code = await store(sam, leo);
+        const earlier = await session(sam);
+        await sql(`UPDATE users SET ${set} WHERE id = ?`, who === "adult" ? sam : leo);
+        expect(await redeem(code, { presentedTokenHash: await tokenOf(earlier) })).toBeNull();
+        expect([await codesOf(leo), await sessionsOf(leo)]).toEqual([1, 0]);
+        expect(await count("SELECT count(*) AS n FROM sessions WHERE id = ?", earlier)).toBe(1);
+        expect(await events(leo, "child_paired")).toBe(0);
+      },
+    );
 
-    it("signs the child in: its session, child_paired with the IP hash, the child back", async () => {
+    it("signs the child in: its session, child_paired with the IP hash, the adult to tell", async () => {
       const sam = await adult();
       const leo = await child(sam, "Leo");
-      const paired = pairing(leo);
-      expect(await repos().household.pairDevice(paired)).toEqual({
+      const redeemed = redemption(await store(sam, leo));
+      expect(await repos().household.redeemPairingCode(redeemed)).toEqual({
+        childId: leo,
         displayName: "Leo",
-        adultId: sam,
-        endedUserId: null,
+        adult: { id: sam, email: address(sam) },
+        movedFrom: null,
       });
       expect(
         await sql(
           "SELECT user_id, token_hash, created_at, last_seen_at, expires_at, user_agent FROM sessions WHERE id = ?",
-          paired.session.id,
+          redeemed.session.id,
         ),
       ).toEqual([
         {
           user_id: leo,
-          token_hash: paired.session.tokenHash,
+          token_hash: redeemed.session.tokenHash,
           created_at: T0 + MINUTE,
           last_seen_at: T0 + MINUTE,
           expires_at: T0 + 30 * DAY,
@@ -248,12 +269,17 @@ export function pairingRepositoryContract(target: () => PairingTarget): void {
 
     it("ends the session the device carried, whoever's, with its push subscription (08 T36)", async () => {
       const sam = await adult();
+      const kim = await adult();
       const leo = await child(sam);
       const mia = await child(sam, "Mia");
-      for (const [owner, expected] of [
-        [sam, sam],
-        [mia, mia],
-        [leo, leo],
+      const ava = await child(kim, "Ava");
+      // Whose session the device carried, and the managing adult to tell that it moved (08 T39):
+      // none for a human's or the child's own, the other child's adult otherwise.
+      for (const [owner, movedFrom] of [
+        [sam, null],
+        [leo, null],
+        [mia, { id: sam, email: address(sam) }],
+        [ava, { id: kim, email: address(kim) }],
       ] as const) {
         const earlier = await session(owner);
         await repos().pushSubscriptions.save(
@@ -268,20 +294,16 @@ export function pairingRepositoryContract(target: () => PairingTarget): void {
           },
           { maxPerUser: 10, live: LIVE },
         );
-        const paired = await repos().household.pairDevice(
-          pairing(leo, { presentedTokenHash: await tokenOf(earlier) }),
-        );
-        expect(paired?.endedUserId).toBe(expected);
+        const paired = await pair(sam, leo, { presentedTokenHash: await tokenOf(earlier) });
+        expect(paired?.movedFrom).toEqual(movedFrom);
         expect(await count("SELECT count(*) AS n FROM sessions WHERE id = ?", earlier)).toBe(0);
         expect(
           await count("SELECT count(*) AS n FROM push_subscriptions WHERE session_id = ?", earlier),
         ).toBe(0);
       }
       // A carried token that matches no session ends nothing.
-      const none = await repos().household.pairDevice(
-        pairing(leo, { presentedTokenHash: "no-such-session" }),
-      );
-      expect(none?.endedUserId).toBeNull();
+      const none = await pair(sam, leo, { presentedTokenHash: "no-such-session" });
+      expect(none?.movedFrom).toBeNull();
     });
 
     it("keeps 3 devices: a fourth evicts the least recently seen with its subscription (06 §9.4)", async () => {
@@ -304,58 +326,58 @@ export function pairingRepositoryContract(target: () => PairingTarget): void {
         },
         { maxPerUser: 10, live: LIVE },
       );
-      const paired = pairing(leo);
-      await repos().household.pairDevice(paired);
+      const redeemed = redemption(await store(sam, leo));
+      await repos().household.redeemPairingCode(redeemed);
       const left = await sql("SELECT id FROM sessions WHERE user_id = ? ORDER BY id", leo);
       expect(left.map((row) => row["id"]).sort()).toEqual(
-        [middle, newest, paired.session.id].sort(),
+        [middle, newest, redeemed.session.id].sort(),
       );
       expect(await count("SELECT count(*) AS n FROM sessions WHERE id = ?", dead)).toBe(0);
       expect(
         await count("SELECT count(*) AS n FROM push_subscriptions WHERE session_id = ?", oldest),
       ).toBe(0);
       // Ties keep the new session.
-      const again = pairing(leo, { at: T0 + MINUTE });
-      await repos().household.pairDevice(again);
+      const again = redemption(await store(sam, leo));
+      await repos().household.redeemPairingCode(again);
       expect(await sessionsOf(leo)).toBe(3);
       expect(await count("SELECT count(*) AS n FROM sessions WHERE id = ?", again.session.id)).toBe(
         1,
       );
     });
 
-    it("signs nothing in, ends nothing and records nothing once the child isn't eligible", async () => {
+    // A sign-out that starts after a redemption began must not leave the redeemed session behind:
+    // either the redemption commits first and the sign-out ends its session, or the sign-out
+    // deletes the code first and the redemption signs nothing in (06 §9.4, §9.9; A34 review P-1).
+    it.each<[string, (adultId: string, childId: string) => Promise<void>]>([
+      [
+        "Sign out everywhere",
+        (adultId, childId) => repos().household.signOutChildDevices(adultId, childId, T0 + MINUTE),
+      ],
+      [
+        "logout-all's signOutChildren",
+        (adultId) => repos().household.signOutChildren(adultId, T0 + MINUTE),
+      ],
+    ])("leaves no session when %s races a redemption", async (_case, signOut) => {
+      for (let round = 0; round < 5; round += 1) {
+        const sam = await adult();
+        const leo = await child(sam);
+        const code = await store(sam, leo);
+        const redeeming = redeem(code);
+        const signingOut = signOut(sam, leo);
+        const [paired] = await Promise.all([redeeming, signingOut]);
+        expect(await sessionsOf(leo)).toBe(0);
+        expect(await codesOf(leo)).toBe(0);
+        expect(await events(leo, "child_paired")).toBe(paired === null ? 0 : 1);
+      }
+      // And in each order, one after the other.
       const sam = await adult();
       const leo = await child(sam);
-      const earlier = await session(sam);
-      const code = await store(sam, leo);
-      expect(await repos().household.takePairingCode(code, T0 + MINUTE, AGES)).toBe(leo);
-      // A deletion starting between the take and the sign-in (redemption against deletion).
-      await repos().household.beginDeletion([leo], T0 + MINUTE);
-      const paired = pairing(leo, { presentedTokenHash: await tokenOf(earlier) });
-      expect(await repos().household.pairDevice(paired)).toBeNull();
+      expect(await pair(sam, leo)).not.toBeNull();
+      await signOut(sam, leo);
       expect(await sessionsOf(leo)).toBe(0);
-      expect(await count("SELECT count(*) AS n FROM sessions WHERE id = ?", earlier)).toBe(1);
-      expect(await events(leo, "child_paired")).toBe(0);
-    });
-
-    it("races a redemption against signing every device out: no session outlives both", async () => {
-      const sam = await adult();
-      const leo = await child(sam);
       const code = await store(sam, leo);
-      const childId = await repos().household.takePairingCode(code, T0 + MINUTE, AGES);
-      expect(childId).toBe(leo);
-      const paired = pairing(leo);
-      await Promise.all([
-        repos().household.pairDevice(paired),
-        repos().household.signOutChildDevices(sam, leo, T0 + MINUTE),
-      ]);
-      // Either order is a consistent end: signed out after, or signed in after the sign-out.
-      const sessions = await sessionsOf(leo);
-      expect([0, 1]).toContain(sessions);
-      expect(await events(leo, "child_paired")).toBe(1);
-      expect(await events(sam, "child_device_signed_out")).toBe(1);
-      // Signing out once more always leaves nothing.
-      await repos().household.signOutChildDevices(sam, leo, T0 + 2 * MINUTE);
+      await signOut(sam, leo);
+      expect(await redeem(code)).toBeNull();
       expect(await sessionsOf(leo)).toBe(0);
     });
 
@@ -393,17 +415,21 @@ export function pairingRepositoryContract(target: () => PairingTarget): void {
       expect(await events(sam, "child_device_signed_out")).toBe(1);
     });
 
-    it("signs every device of one child out, for its adult only, with one event", async () => {
+    it("signs every device of one child out and deletes its code, for its adult only, with one event", async () => {
       const sam = await adult();
       const kim = await adult();
       const leo = await child(sam);
       await session(leo);
       await session(leo);
+      const mia = await child(sam, "Mia");
+      await store(sam, leo);
+      await store(sam, mia);
       await repos().household.signOutChildDevices(kim, leo, T0);
-      expect(await sessionsOf(leo)).toBe(2);
+      expect([await sessionsOf(leo), await codesOf(leo)]).toEqual([2, 1]);
       expect(await events(kim, "child_device_signed_out")).toBe(0);
       await repos().household.signOutChildDevices(sam, leo, T0);
-      expect(await sessionsOf(leo)).toBe(0);
+      // Its live code goes too (06 §9.9, A34 review S-3); a sibling's stays.
+      expect([await sessionsOf(leo), await codesOf(leo), await codesOf(mia)]).toEqual([0, 0, 1]);
       expect(await events(sam, "child_device_signed_out")).toBe(1);
     });
 

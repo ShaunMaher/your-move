@@ -6,17 +6,17 @@
  * unregistered path, ahead of everything else here (06 §9.1).
  *
  * In order: the code's form (`400 BAD_REQUEST`), the client's IP buckets (every well-formed code
- * counts, `429`), then the lookup, the same for every well-formed code: one guarded statement
- * takes the code only while it is live and its child eligible. Every failure after that is the
- * same `400 INVALID_CODE`, counted instance-wide for the alert. A taken code signs the child in:
- * its session, the end of the session the device carried, the eviction of a fourth device and
- * `child_paired`, in one batch; then the notices, each under the household notice cap.
+ * counts, `429`), then the redemption, the same batch for every well-formed code: the child's
+ * session inserted from the code only while it is live and its child eligible, the code's
+ * deletion, the end of the session the device carried, the eviction of a fourth device and
+ * `child_paired`. Every failure is the same `400 INVALID_CODE`, counted instance-wide for the
+ * alert. Then the notices, at most one per adult, each under the household notice cap; the batch
+ * returns everything they need, so nothing read after it commits can fail the request.
  */
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { pairRoute } from "@your-move/shared";
 import type { Context, MiddlewareHandler } from "hono";
 
-import { childPaused } from "../accounts/children.js";
 import type { NormalisedEmail } from "../accounts/email.js";
 import { clientBucketsOf } from "../auth/client-buckets.js";
 import { alertOncePerWindow, checkLimits } from "../auth/limits.js";
@@ -44,6 +44,9 @@ import { errorBody } from "../http/error-log.js";
 import type { AppEnv, Platform } from "../platform.js";
 import { takeHouseholdNoticeRoom } from "./notices.js";
 import { canonicalPairingCode, hashPairingCode } from "./pairing-code.js";
+
+/** A notice to a managing adult, built for their address. */
+type Notice = (to: NormalisedEmail) => EmailMessage;
 
 /** The most devices a child profile is signed in on at once (06 §9.4). */
 const MAX_CHILD_SESSIONS = 3;
@@ -74,22 +77,16 @@ export function registerPairRoute(app: OpenAPIHono<AppEnv>, options: PairRouteOp
   app.use(pairRoute.path, settingOff);
 
   /**
-   * Sends one notice to a managing adult, if the household notice cap has room (08 §4.2). It only
-   * informs: skipped over the cap, and a failure to count it is logged by class (09 §5), the
-   * pairing having happened.
+   * Sends one notice to a managing adult, if they have an address and the household notice cap has
+   * room (08 §4.2). It only informs: skipped over the cap, and a failure to count it is logged by
+   * class (09 §5), the pairing having happened.
    */
-  const notify = async (
-    c: Context<AppEnv>,
-    adultId: string,
-    build: (to: NormalisedEmail) => EmailMessage,
-  ): Promise<void> => {
+  const notify = async (c: Context<AppEnv>, to: NormalisedEmail | null, notice: Notice) => {
+    if (to === null) return;
     try {
-      const adult = await repos.users.findById(adultId);
-      const to = adult?.email ?? null;
-      if (to === null) return;
       if (!(await takeHouseholdNoticeRoom(platform, now()))) return;
-      const notice = build(to);
-      background(c, platform, () => platform.email.send(notice));
+      const message = notice(to);
+      background(c, platform, () => platform.email.send(message));
     } catch (error) {
       platform.log.error("pairing notice not sent", {
         errorClass: error instanceof Error ? error.constructor.name : typeof error,
@@ -112,31 +109,23 @@ export function registerPairRoute(app: OpenAPIHono<AppEnv>, options: PairRouteOp
     if (ip.some((result) => result.exceeded)) throw ApiError.of("RATE_LIMITED");
 
     const ages = { minAge: config.minAge, adultAge: childProfiles.adultAge };
-    const childId = await repos.household.takePairingCode(
-      await hashPairingCode(keys, code),
-      at,
-      ages,
-    );
     const presented = readSessionCookie(c.req.header("Cookie"), localDev);
     const token = newSessionToken();
-    const paired =
-      childId === null
-        ? null
-        : await repos.household.pairDevice({
-            childId,
-            at,
-            ages,
-            session: {
-              id: crypto.randomUUID(),
-              tokenHash: await hashSessionToken(token),
-              expiresAt: slidingExpiry(at, at, "child"),
-              userAgent: storedUserAgent(c.req.header("User-Agent")),
-            },
-            presentedTokenHash: presented === null ? null : await hashSessionToken(presented),
-            maxSessions: MAX_CHILD_SESSIONS,
-            ipHash: buckets.ipBuckets[0]?.hash ?? null,
-          });
-    if (childId === null || paired === null) {
+    const paired = await repos.household.redeemPairingCode({
+      codeHash: await hashPairingCode(keys, code),
+      at,
+      ages,
+      session: {
+        id: crypto.randomUUID(),
+        tokenHash: await hashSessionToken(token),
+        expiresAt: slidingExpiry(at, at, "child"),
+        userAgent: storedUserAgent(c.req.header("User-Agent")),
+      },
+      presentedTokenHash: presented === null ? null : await hashSessionToken(presented),
+      maxSessions: MAX_CHILD_SESSIONS,
+      ipHash: buckets.ipBuckets[0]?.hash ?? null,
+    });
+    if (paired === null) {
       // Wrong, expired, used or not eligible: one answer (06 §9.4, Q3). Failures only alert,
       // once an hour: refusing them would let anyone stop every family's pairing.
       const [failures] = await checkLimits(repos, config, at, [
@@ -151,20 +140,21 @@ export function registerPairRoute(app: OpenAPIHono<AppEnv>, options: PairRouteOp
     c.header("Set-Cookie", sessionCookie(token, localDev, "child"));
     const context = templateContext();
     // Each redemption tells the child's adult; ending another child's session tells that child's
-    // adult too (06 §9.4, 08 T39). Neither names a child.
-    await notify(c, paired.adultId, (to) => childPairedEmail(to, context));
-    if (paired.endedUserId !== null && paired.endedUserId !== childId) {
-      const ended = await repos.users.findById(paired.endedUserId);
-      if (ended?.kind === "child" && ended.ownerUserId !== null) {
-        await notify(c, ended.ownerUserId, (to) => childDeviceMovedEmail(to, context));
-      }
+    // adult too, and one adult who manages both gets a single combined notice (06 §9.4, 08 T39).
+    // None names a child.
+    const moved = paired.movedFrom;
+    const within = moved !== null && moved.id === paired.adult.id;
+    if (!within) await notify(c, paired.adult.email, (to) => childPairedEmail(to, context));
+    if (moved !== null) {
+      const destination = within ? "within" : "away";
+      await notify(c, moved.email, (to) => childDeviceMovedEmail(to, context, destination));
     }
-    const adult = await repos.users.findById(paired.adultId);
     return c.json(
       {
-        user: { id: childId, kind: "child" as const, displayName: paired.displayName },
-        // As a sign-in's: false, since only an eligible child is signed in (06 §9.4).
-        needsOnboarding: childPaused(adult, ages),
+        user: { id: paired.childId, kind: "child" as const, displayName: paired.displayName },
+        // As a sign-in's, and false: the batch signs a child in only while it is eligible, the
+        // rule `childPaused` also applies (06 §9.4, §9.5).
+        needsOnboarding: false,
       },
       200,
     );

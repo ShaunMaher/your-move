@@ -974,9 +974,10 @@ export interface EligibilityAges {
   readonly adultAge: number;
 }
 
-/** Signing a child in on a device once its code is taken (06 §9.4). */
-export interface DevicePairing {
-  readonly childId: string;
+/** Redeeming a pairing code on a device (06 §9.4). */
+export interface PairingRedemption {
+  /** The code's keyed hash (`pair/v1`), which is also how it is found. */
+  readonly codeHash: string;
   readonly at: number;
   readonly ages: EligibilityAges;
   /** The new session: its id, token hash, expiry (the child's lifetime) and user agent. */
@@ -994,12 +995,24 @@ export interface DevicePairing {
   readonly ipHash: string | null;
 }
 
-/** A child signed in on a device (06 §9.4). */
+/** An adult to tell about a redemption (06 §9.4): their id and address, if they have one. */
+interface NoticeRecipient {
+  readonly id: string;
+  readonly email: NormalisedEmail | null;
+}
+
+/** A child signed in on a device (06 §9.4), with everything its notices need. */
 interface PairedDevice {
+  readonly childId: string;
   readonly displayName: string;
-  readonly adultId: string;
-  /** Whose session the device carried before, if one ended. */
-  readonly endedUserId: string | null;
+  /** The child's managing adult. */
+  readonly adult: NoticeRecipient;
+  /**
+   * The managing adult of a different child profile whose session on the device ended (a device
+   * moved, 08 T39), or null when none did (the device carried no session, its own child's, or a
+   * human's).
+   */
+  readonly movedFrom: NoticeRecipient | null;
 }
 
 /** One device signed in to a child profile: a live session (06 §9.9). */
@@ -1082,20 +1095,17 @@ export interface HouseholdRepo {
    */
   storePairingCode(code: NewPairingCode): Promise<boolean>;
   /**
-   * Takes a pairing code (06 §9.4, 08 T33): one statement deletes the code's row only while it is
-   * live at `at` and its child is eligible (not suspended or being deleted, and not paused: its
-   * adult onboarded for `minAge`, adult-confirmed for `adultAge`, not suspended or being deleted),
-   * and returns the child's id; null for any other code, the same work whatever the reason.
+   * Redeems a pairing code (06 §9.4, 08 T33, T36) in one atomic batch, the same statements for
+   * every well-formed code: the child's session, inserted from the code's row only while the code
+   * is live at `at` and its child is eligible (not suspended or being deleted, and not paused: its
+   * adult onboarded for `minAge`, adult-confirmed for `adultAge`, not suspended or being deleted);
+   * the code's deletion, guarded on that session existing; the end of the session the request
+   * carried (whoever's); the eviction of the child's least recently seen sessions beyond
+   * `maxSessions` (with their push subscriptions, 06 §4); and `child_paired`. So no sign-out can
+   * fall between taking the code and creating the session. Null for any other code (wrong,
+   * expired, used, or its child not eligible), with nothing written.
    */
-  takePairingCode(codeHash: string, at: number, ages: EligibilityAges): Promise<string | null>;
-  /**
-   * Signs a child in on a device once its code is taken (06 §9.4), in one atomic batch guarded on
-   * the child still being eligible: the child's session, the end of the session the request
-   * carried (whoever's), the eviction of the child's least recently seen sessions beyond
-   * `maxSessions` (with their push subscriptions, 06 §4) and `child_paired`. Null when the child
-   * stopped being eligible meanwhile.
-   */
-  pairDevice(pairing: DevicePairing): Promise<PairedDevice | null>;
+  redeemPairingCode(redemption: PairingRedemption): Promise<PairedDevice | null>;
   /** One of the adult's child's live sessions, most recently seen first (06 §9.9). */
   childDevices(
     adultId: string,
@@ -1112,7 +1122,10 @@ export interface HouseholdRepo {
     sessionId: string,
     at: number,
   ): Promise<boolean>;
-  /** Signs every device of one of the adult's children out, with one `child_device_signed_out`. */
+  /**
+   * Signs every device of one of the adult's children out and deletes its live pairing code, with
+   * one `child_device_signed_out`, in one batch (06 §9.9).
+   */
   signOutChildDevices(adultId: string, childId: string, at: number): Promise<void>;
   /**
    * Deletes every session and live pairing code of the adult's child profiles, with one

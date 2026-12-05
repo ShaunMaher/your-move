@@ -287,7 +287,7 @@ export interface paths {
     put?: never;
     /**
      * Make a pairing code to sign a child profile in on a device
-     * @description Session only, an **adult** action (06 §9.2, §9.4) with the `child_pair` step-up, the household step-up window, or a sign-in in the last 15 minutes. Valid for 10 minutes and single use; replaces the child's live code if there is one. At most `LIMIT_PAIRING_CODES_USER_DAY` (20) a day. Writes `child_pairing_code_created`. `:id` is resolved against your own household before any gate.
+     * @description Session only, an **adult** action (06 §9.2, §9.4) with the `child_pair` step-up, the household step-up window, or a sign-in in the last 15 minutes (inside either, a `stepUpCode` sent is neither checked nor used up). Valid for 10 minutes and single use; replaces the child's live code if there is one. At most `LIMIT_PAIRING_CODES_USER_DAY` (20) a day. Writes `child_pairing_code_created`. `:id` is resolved against your own household before any gate.
      */
     post: operations["createPairingCode"];
     delete?: never;
@@ -312,7 +312,7 @@ export interface paths {
     post?: never;
     /**
      * Sign every device of a child profile out
-     * @description Session only, body-less, no gate (06 §9.2). Deletes every session of the child with its push subscriptions (06 §4). Writes one `child_device_signed_out`. Kept with `CHILD_PROFILES` off for an adult who manages child profiles (06 §9.1), so a lost device can be signed out meanwhile.
+     * @description Session only, body-less, no gate (06 §9.2). Deletes every session of the child with its push subscriptions (06 §4), and its live pairing code if it has one (06 §9.9). Writes one `child_device_signed_out`. Kept with `CHILD_PROFILES` off for an adult who manages child profiles (06 §9.1), so a lost device can be signed out meanwhile.
      */
     delete: operations["signOutChildDevices"];
     options?: never;
@@ -1050,7 +1050,7 @@ export interface components {
        * @enum {boolean}
        */
       consent: true;
-      /** @description The emailed step-up code of the route's purpose (`POST /api/v1/me/step-up/otp`), needed outside the session's 10-minute household step-up window (06 §9.2). A verified code opens the window. */
+      /** @description The emailed step-up code of the route's purpose (`POST /api/v1/me/step-up/otp`), needed outside the session's 10-minute household step-up window (06 §9.2). A verified code opens the window. Inside the window (or, for a pairing code, within 15 minutes of the session's sign-in) a code sent is neither checked nor used up. */
       stepUpCode?: string;
     };
     UpdateChild: {
@@ -1070,7 +1070,7 @@ export interface components {
        * @enum {boolean}
        */
       consent?: true;
-      /** @description The emailed step-up code of the route's purpose (`POST /api/v1/me/step-up/otp`), needed outside the session's 10-minute household step-up window (06 §9.2). A verified code opens the window. */
+      /** @description The emailed step-up code of the route's purpose (`POST /api/v1/me/step-up/otp`), needed outside the session's 10-minute household step-up window (06 §9.2). A verified code opens the window. Inside the window (or, for a pairing code, within 15 minutes of the session's sign-in) a code sent is neither checked nor used up. */
       stepUpCode?: string;
     };
     PairingCode: {
@@ -1083,7 +1083,7 @@ export interface components {
       expiresAt: number;
     };
     CreatePairingCode: {
-      /** @description The emailed step-up code of the route's purpose (`POST /api/v1/me/step-up/otp`), needed outside the session's 10-minute household step-up window (06 §9.2). A verified code opens the window. */
+      /** @description The emailed step-up code of the route's purpose (`POST /api/v1/me/step-up/otp`), needed outside the session's 10-minute household step-up window (06 §9.2). A verified code opens the window. Inside the window (or, for a pairing code, within 15 minutes of the session's sign-in) a code sent is neither checked nor used up. */
       stepUpCode?: string;
     };
     ChildDeviceList: {

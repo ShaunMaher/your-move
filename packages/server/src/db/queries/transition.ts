@@ -28,12 +28,12 @@ export function tokenGuard(gameId: string, token: string): SQL {
  * `INSERT INTO <table> (<every column>) SELECT <values> WHERE <guard>`: inserts `row` only while
  * the guard holds. Drizzle lists every column of the table for an insert-select, so a column left
  * out of `row` gets its schema default (or NULL); values go through each column's driver mapping,
- * exactly as a plain insert would.
+ * exactly as a plain insert would. A value may be SQL (a scalar subquery), used as written.
  */
 export function guardedInsert<T extends SQLiteTable>(
   db: Database,
   table: T,
-  row: T["$inferInsert"],
+  row: { [K in keyof T["$inferInsert"]]: T["$inferInsert"][K] | SQL },
   guard: SQL,
 ) {
   const given = row as Record<string, unknown>;

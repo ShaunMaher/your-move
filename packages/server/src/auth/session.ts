@@ -24,8 +24,11 @@ interface Lifetime {
   readonly cookieMaxAgeS: number;
 }
 
-/** A sign-in's session (06 §4): the cookie lives 400 days, the browser maximum. */
-const ADULT_LIFETIME: Lifetime = {
+/**
+ * A session made by a sign-in code, whatever the person's age (06 §4): the cookie lives 400 days,
+ * the browser maximum.
+ */
+const PERSON_LIFETIME: Lifetime = {
   slidingMs: 180 * DAY,
   absoluteMs: 400 * DAY,
   cookieMaxAgeS: 34_560_000,
@@ -40,7 +43,7 @@ const CHILD_LIFETIME: Lifetime = {
 
 /** The lifetime of a session of an account of this kind. */
 function lifetimeOf(kind: UserRecord["kind"]): Lifetime {
-  return kind === "child" ? CHILD_LIFETIME : ADULT_LIFETIME;
+  return kind === "child" ? CHILD_LIFETIME : PERSON_LIFETIME;
 }
 
 function cookieName(localDev: boolean): string {
@@ -110,7 +113,7 @@ export function slidingExpiry(
  * session check and every query that needs live sessions (push subscriptions, 03 §7) use it.
  */
 export function liveSessionCutoffs(now: number): SessionCutoffs {
-  return { expiresAfter: now, createdAfter: now - ADULT_LIFETIME.absoluteMs };
+  return { expiresAfter: now, createdAfter: now - PERSON_LIFETIME.absoluteMs };
 }
 
 function isLive(session: SessionRecord, cutoffs: SessionCutoffs): boolean {

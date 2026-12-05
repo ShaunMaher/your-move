@@ -20,7 +20,9 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
+import { alias } from "drizzle-orm/sqlite-core";
 
+import type { NormalisedEmail } from "../accounts/email.js";
 import { SETTINGS_OBJECT } from "./auth-repos.js";
 import { type Database, runBatch, runBatchEndingWith } from "./database.js";
 import { holdsNoSeat } from "./queries/departures.js";
@@ -350,69 +352,74 @@ export function householdRepo(db: Database): HouseholdRepo {
       ]);
       return Array.isArray(rows) && rows.length === 1;
     },
-    async takePairingCode(codeHash, at, ages) {
-      // The one guarded delete that makes a code single use (06 §9.4, 08 T33): two redemptions of
-      // one code can't both get its row back.
-      const taken = await db
-        .delete(pairingCodes)
-        .where(
-          and(
-            eq(pairingCodes.codeHash, codeHash),
-            gt(pairingCodes.expiresAt, at),
-            childEligible(sql`${pairingCodes.childId}`, ages),
-          ),
-        )
-        .returning({ childId: pairingCodes.childId });
-      return taken[0]?.childId ?? null;
-    },
-    async pairDevice(pairing) {
-      const { childId, at, session } = pairing;
+    async redeemPairingCode(redemption) {
+      const { codeHash, at, session } = redemption;
+      // Every statement after the first is guarded on the new session existing, so only a live
+      // code of an eligible child does anything, and one code can't be redeemed twice (06 §9.4).
       const created = sql`EXISTS (SELECT 1 FROM ${sessions} WHERE ${sessions.id} = ${session.id})`;
+      /** The child the new session belongs to, read from that session. */
+      const child = sql`(SELECT ${sessions.userId} FROM ${sessions} WHERE ${sessions.id} = ${session.id})`;
+      const live = sql`EXISTS (SELECT 1 FROM ${pairingCodes} WHERE ${pairingCodes.codeHash} = ${codeHash} AND ${pairingCodes.expiresAt} > ${at} AND ${childEligible(sql`${pairingCodes.childId}`, redemption.ages)})`;
       // The child's live sessions to keep: the new one, then the most recently seen (06 §9.4).
       const kept = db
         .select({ id: sessions.id })
         .from(sessions)
-        .where(and(eq(sessions.userId, childId), gt(sessions.expiresAt, at)))
+        .where(and(eq(sessions.userId, child), gt(sessions.expiresAt, at)))
         .orderBy(
           desc(sql`${sessions.id} = ${session.id}`),
           desc(sessions.lastSeenAt),
           desc(sessions.createdAt),
           desc(sessions.id),
         )
-        .limit(pairing.maxSessions);
-      const ended =
-        pairing.presentedTokenHash === null
-          ? []
-          : [
-              db
-                .delete(sessions)
-                .where(and(eq(sessions.tokenHash, pairing.presentedTokenHash), created))
-                .returning({ userId: sessions.userId }),
-            ];
+        .limit(redemption.maxSessions);
+      const presented =
+        redemption.presentedTokenHash === null
+          ? null
+          : and(eq(sessions.tokenHash, redemption.presentedTokenHash), created);
+      // Read before it ends: whose session the device carried, and who manages them (08 T39).
+      const managing = alias(users, "managing");
+      const endedOwner = db
+        .select({
+          userId: users.id,
+          kind: users.kind,
+          adultId: managing.id,
+          adultEmail: managing.email,
+        })
+        .from(sessions)
+        .innerJoin(users, eq(users.id, sessions.userId))
+        .leftJoin(managing, eq(managing.id, users.ownerUserId))
+        .where(presented ?? undefined);
       const results = await runBatch(db, [
         guardedInsert(
           db,
           sessions,
           {
             id: session.id,
-            userId: childId,
+            userId: sql`(SELECT ${pairingCodes.childId} FROM ${pairingCodes} WHERE ${pairingCodes.codeHash} = ${codeHash})`,
             tokenHash: session.tokenHash,
             createdAt: at,
             lastSeenAt: at,
             expiresAt: session.expiresAt,
             userAgent: session.userAgent,
           },
-          childEligible(sql`${childId}`, pairing.ages),
+          live,
         ),
-        // The device's earlier session, whoever's, ends here (06 §9.4, 08 T36).
-        ...ended,
+        // Single use: the code goes in the batch that used it (08 T33).
+        db.delete(pairingCodes).where(and(eq(pairingCodes.codeHash, codeHash), created)),
+        ...(presented === null
+          ? []
+          : [
+              endedOwner,
+              // The device's earlier session, whoever's, ends here (06 §9.4, 08 T36).
+              db.delete(sessions).where(presented),
+            ]),
         // A fourth device evicts the least recently seen; dead sessions go too. Their push
         // subscriptions cascade (04), so the eviction is a complete revocation (06 §4).
         db
           .delete(sessions)
           .where(
             and(
-              eq(sessions.userId, childId),
+              eq(sessions.userId, child),
               created,
               or(lte(sessions.expiresAt, at), notInArray(sessions.id, kept)),
             ),
@@ -422,25 +429,54 @@ export function householdRepo(db: Database): HouseholdRepo {
           authEvents,
           {
             id: crypto.randomUUID(),
-            userId: childId,
+            userId: child,
             type: "child_paired",
-            ipHash: pairing.ipHash,
+            ipHash: redemption.ipHash,
             createdAt: at,
           },
           created,
         ),
         db
-          .select({ displayName: users.displayName, adultId: users.ownerUserId })
+          .select({
+            childId: users.id,
+            displayName: users.displayName,
+            adultId: managing.id,
+            adultEmail: managing.email,
+          })
           .from(users)
-          .where(and(eq(users.id, childId), created)),
+          .innerJoin(managing, eq(managing.id, users.ownerUserId))
+          .where(and(eq(users.id, child), created)),
       ]);
-      const child = (results.at(-1) as { displayName: string | null; adultId: string | null }[])[0];
-      if (child === undefined || child.adultId === null) return null;
-      const endedRows = ended.length === 0 ? [] : (results[1] as { userId: string }[]);
+      const paired = (
+        results.at(-1) as {
+          childId: string;
+          displayName: string | null;
+          adultId: string;
+          adultEmail: string | null;
+        }[]
+      )[0];
+      if (paired === undefined) return null;
+      const ended =
+        presented === null
+          ? undefined
+          : (
+              results[2] as {
+                userId: string;
+                kind: string;
+                adultId: string | null;
+                adultEmail: string | null;
+              }[]
+            )[0];
+      // A different child's session moved: its managing adult is told (08 T39).
+      const movedFrom =
+        ended?.kind === "child" && ended.userId !== paired.childId && ended.adultId !== null
+          ? { id: ended.adultId, email: ended.adultEmail as NormalisedEmail | null }
+          : null;
       return {
-        displayName: child.displayName ?? "",
-        adultId: child.adultId,
-        endedUserId: endedRows[0]?.userId ?? null,
+        childId: paired.childId,
+        displayName: paired.displayName ?? "",
+        adult: { id: paired.adultId, email: paired.adultEmail as NormalisedEmail | null },
+        movedFrom,
       };
     },
     async childDevices(adultId, childId, live) {
@@ -503,6 +539,8 @@ export function householdRepo(db: Database): HouseholdRepo {
           own,
         ),
         db.delete(sessions).where(and(eq(sessions.userId, childId), own)),
+        // A code someone may have seen stops working too (06 §9.9, alpha A34 review S-3).
+        db.delete(pairingCodes).where(and(eq(pairingCodes.childId, childId), own)),
       ]);
     },
     async signOutChildren(adultId, at) {

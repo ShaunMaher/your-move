@@ -52,7 +52,7 @@ const DisplayName = z.string().max(256).openapi({
 
 const StepUpCode = z.string().max(32).openapi({
   description:
-    "The emailed step-up code of the route's purpose (`POST /api/v1/me/step-up/otp`), needed outside the session's 10-minute household step-up window (06 §9.2). A verified code opens the window.",
+    "The emailed step-up code of the route's purpose (`POST /api/v1/me/step-up/otp`), needed outside the session's 10-minute household step-up window (06 §9.2). A verified code opens the window. Inside the window (or, for a pairing code, within 15 minutes of the session's sign-in) a code sent is neither checked nor used up.",
 });
 
 const ChildSettingsSchema = z
@@ -268,7 +268,7 @@ export const createPairingCodeRoute = createRoute({
   tags: ["Household"],
   summary: "Make a pairing code to sign a child profile in on a device",
   description:
-    "Session only, an **adult** action (06 §9.2, §9.4) with the `child_pair` step-up, the household step-up window, or a sign-in in the last 15 minutes. Valid for 10 minutes and single use; replaces the child's live code if there is one. At most `LIMIT_PAIRING_CODES_USER_DAY` (20) a day. Writes `child_pairing_code_created`. `:id` is resolved against your own household before any gate.",
+    "Session only, an **adult** action (06 §9.2, §9.4) with the `child_pair` step-up, the household step-up window, or a sign-in in the last 15 minutes (inside either, a `stepUpCode` sent is neither checked nor used up). Valid for 10 minutes and single use; replaces the child's live code if there is one. At most `LIMIT_PAIRING_CODES_USER_DAY` (20) a day. Writes `child_pairing_code_created`. `:id` is resolved against your own household before any gate.",
   request: {
     params: ChildParams,
     body: {
@@ -368,7 +368,7 @@ export const signOutChildDevicesRoute = createRoute({
   path: `${API_V1}/household/children/{id}/devices`,
   tags: ["Household"],
   summary: "Sign every device of a child profile out",
-  description: `Session only, body-less, no gate (06 §9.2). Deletes every session of the child with its push subscriptions (06 §4). Writes one \`child_device_signed_out\`. ${KEPT_OFF}`,
+  description: `Session only, body-less, no gate (06 §9.2). Deletes every session of the child with its push subscriptions (06 §4), and its live pairing code if it has one (06 §9.9). Writes one \`child_device_signed_out\`. ${KEPT_OFF}`,
   request: { params: ChildParams },
   responses: {
     204: { description: "Signed out everywhere." },
