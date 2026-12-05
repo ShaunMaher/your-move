@@ -50,6 +50,8 @@ const ENV = {
   EMAIL_API_KEY: "unused",
   EMAIL_FROM: "no-reply@example.org",
   OPERATOR_CONTACT: "ops@example.org",
+  // On, so a child's own session can act in the household races (06 §9.1).
+  CHILD_PROFILES: "true",
 };
 
 /** How long the barrier waits for every request of a race before letting them through anyway. */
@@ -69,12 +71,26 @@ function racing(repos: Repositories) {
   let stale = 0;
   let created: ((gameId: string) => void) | null = null;
   /**
+   * Orders a block between a transition's read of the blocks and its write (the household races):
+   * the block is written once blocks have been read, and a transition carrying the household
+   * guard waits until the block is written.
+   */
+  let blockBetween: {
+    read: () => void;
+    wasRead: Promise<void>;
+    written: () => void;
+    wasWritten: Promise<void>;
+  } | null = null;
+  /**
    * Orders a join against a link change (a rotation or revoke, which is no transition): `link`
    * holds the join's transition until the link has changed; `join` holds the link change until a
    * transition has been applied.
    */
   let first: { who: "link" | "join"; release: () => void; released: Promise<void> } | null = null;
-  /** While set, the transition it matches waits until another transition has been applied. */
+  /**
+   * While set, the first transition it matches waits until another transition (matching or not)
+   * has been tried.
+   */
   let holding: {
     matches: (writes: GameWriteSet) => boolean;
     held: boolean;
@@ -99,16 +115,19 @@ function racing(repos: Repositories) {
       return loaded;
     },
     async applyTransition(...args) {
+      if ((args[2].requireNoBlocks ?? []).length > 0) await blockBetween?.wasWritten;
       const order = first;
       if (order?.who === "link" && args[2].requireJoinLink !== undefined) await order.released;
       const gate = holding;
-      if (gate !== null && !gate.held && gate.matches(args[2])) {
+      const held = gate !== null && !gate.held && gate.matches(args[2]);
+      if (held) {
         gate.held = true;
         await gate.released;
       }
       const result = await repos.games.applyTransition(...args);
       if (result === "stale") stale += 1;
-      if (gate !== null && !gate.matches(args[2])) gate.release();
+      // Any other transition, applied or stale, lets the held one through.
+      if (gate !== null && !held) gate.release();
       if (order?.who === "join") order.release();
       return result;
     },
@@ -126,8 +145,22 @@ function racing(repos: Repositories) {
     put: (...args) => linkChange(() => repos.joinLinks.put(...args)),
     revoke: (...args) => linkChange(() => repos.joinLinks.revoke(...args)),
   };
+  const users: Repositories["users"] = {
+    ...repos.users,
+    async blocksAmong(...args) {
+      const found = await repos.users.blocksAmong(...args);
+      blockBetween?.read();
+      return found;
+    },
+    async block(...args) {
+      const order = blockBetween;
+      await order?.wasRead;
+      await repos.users.block(...args);
+      order?.written();
+    },
+  };
   return {
-    repos: { ...repos, games, joinLinks },
+    repos: { ...repos, games, joinLinks, users },
     /** The id of the next game created, once it is stored. */
     nextCreated(): Promise<string> {
       return new Promise((resolve) => {
@@ -145,6 +178,11 @@ function racing(repos: Repositories) {
         readonly hold?: (writes: GameWriteSet) => boolean;
         /** Which of a join and a link change goes first (see `first`). */
         readonly first?: "link" | "join";
+        /**
+         * Writes a block between a transition's read of the blocks and its write (see
+         * `blockBetween`), without the load barrier, which would wait on the block.
+         */
+        readonly blockBetween?: boolean;
       } = {},
     ): Promise<{ answers: T[]; stale: number }> {
       let open = (): void => undefined;
@@ -159,16 +197,30 @@ function racing(repos: Repositories) {
       const firstReleased = new Promise<void>((resolve) => {
         releaseFirst = resolve;
       });
+      let read = (): void => undefined;
+      const wasRead = new Promise<void>((resolve) => {
+        read = resolve;
+      });
+      let written = (): void => undefined;
+      const wasWritten = new Promise<void>((resolve) => {
+        written = resolve;
+      });
       const timer = setTimeout(() => {
         open();
         release();
         releaseFirst();
+        read();
+        written();
       }, BARRIER_TIMEOUT_MS);
+      blockBetween = options.blockBetween === true ? { read, wasRead, written, wasWritten } : null;
       first =
         options.first === undefined
           ? null
           : { who: options.first, release: releaseFirst, released: firstReleased };
-      barrier = { parties: requests.length, arrived: 0, open, opened };
+      barrier =
+        options.blockBetween === true
+          ? null
+          : { parties: requests.length, arrived: 0, open, opened };
       holding =
         options.hold === undefined
           ? null
@@ -182,6 +234,7 @@ function racing(repos: Repositories) {
         barrier = null;
         holding = null;
         first = null;
+        blockBetween = null;
       }
     },
   };
@@ -217,8 +270,12 @@ export function gameRaceContract(
     let app: App;
     let clock = Date.UTC(2026, 0, 1, 9);
 
-    // Only the race's game: the suite has no resources to offer any other.
-    const installed = game.installed.filter((candidate) => candidate.manifest.type === game.type);
+    // Only the race's game: the suite has no resources to offer any other. The suite is the
+    // instance here, so it marks the game `childProfiles: true` for the household races (02 §7.3);
+    // the game must declare `freeText: false` for that mark to seat a child.
+    const installed = game.installed
+      .filter((candidate) => candidate.manifest.type === game.type)
+      .map((candidate) => ({ ...candidate, childProfiles: true }));
 
     beforeAll(async () => {
       target = await connect();
@@ -261,7 +318,7 @@ export function gameRaceContract(
       await target.close();
     });
 
-    const player = async (): Promise<Player> => {
+    const player = async (adult: { adultAttestedAge?: number } = {}): Promise<Player> => {
       const id = crypto.randomUUID();
       const email = normaliseAddress(`race-${id}@example.org`);
       if (email === null) throw new Error("not an address");
@@ -272,11 +329,38 @@ export function gameRaceContract(
         onboardedAt: clock,
         ageAttestedAt: clock,
         ageAttestedMinAge: 13,
+        ...(adult.adultAttestedAge === undefined
+          ? {}
+          : { adultAttestedAt: clock, adultAttestedAge: adult.adultAttestedAge }),
         createdAt: clock,
         updatedAt: clock,
       });
       const token = await createSession(repos, id, clock, undefined);
       return { id, email, cookie: `__Host-sid=${token}` };
+    };
+
+    /** A signed-in child profile of `adult` (06 §9.3). */
+    const childOf = async (adult: Player): Promise<Player> => {
+      const id = crypto.randomUUID();
+      await repos.users.create({
+        id,
+        kind: "child",
+        ownerUserId: adult.id,
+        displayName: "Leo",
+        childConsentAt: clock,
+        childConsentVersion: "1",
+        onboardedAt: clock,
+        createdAt: clock,
+        updatedAt: clock,
+      });
+      const token = await createSession(repos, id, clock, undefined);
+      return { id, email: "", cookie: `__Host-sid=${token}` };
+    };
+
+    /** An adult-confirmed adult (06 §9.2) and two child profiles of theirs. */
+    const household = async (): Promise<{ adult: Player; child: Player; sibling: Player }> => {
+      const adult = await player({ adultAttestedAge: 18 });
+      return { adult, child: await childOf(adult), sibling: await childOf(adult) };
     };
 
     const send = async (who: Player, method: string, path: string, body?: unknown) => {
@@ -754,6 +838,104 @@ export function gameRaceContract(
         expect(rowOf(players, b).state).toBe(removeWins ? "removed" : "joined");
         clock += 1;
       }
+    });
+
+    /**
+     * The household guard (03 §5.2, 06 §9.7 rule 4): an accept or a Start in a game with a child
+     * carries, in its own batch, the requirement that no block lies between the sides of any pair
+     * it judged allowed. The block is written after the accept or Start has read the blocks and
+     * before it writes, and the block's own lobby change is held until the accept or Start has
+     * been tried. So the accept or Start judged the lobby without the block and its version still
+     * matches: only the guard can refuse it, `409 STALE_GAME`, and the block's effect is what the
+     * lobby ends with (rule 5).
+     */
+    type House = Awaited<ReturnType<typeof household>>;
+    const blockRace = async (
+      lobbyOf: (house: House) => Promise<{ gameId: string; version: number }>,
+      move: (house: House, gameId: string, version: number) => Promise<Answer>,
+      effect: (house: House) => { readonly out: Player; readonly state: string },
+    ) => {
+      for (let round = 0; round < 3; round++) {
+        const house = await household();
+        const { gameId, version } = await lobbyOf(house);
+        const { answers, stale } = await races.race(
+          [
+            () => move(house, gameId, version),
+            () => send(house.adult, "POST", "/api/v1/blocks", { userId: house.child.id }),
+          ],
+          {
+            // Holds whatever carries no household guard: the block's change to the lobby.
+            hold: (writes) => (writes.requireNoBlocks ?? []).length === 0,
+            blockBetween: true,
+          },
+        );
+        expect(answers[1]?.status).toBe(204);
+        expect([answers[0]?.status, answers[0]?.body?.error?.code]).toEqual([409, "STALE_GAME"]);
+        expect(stale).toBeGreaterThanOrEqual(1);
+        const stored = await repos.games.get(gameId);
+        // Still a lobby, or ended by the effect for want of players: never started.
+        expect(["lobby", "declined"]).toContain(stored?.status);
+        const { out, state } = effect(house);
+        expect(rowOf(await rows(gameId), out).state).toBe(state);
+        await consistent(gameId, stored?.version ?? -1);
+        clock += 1;
+      }
+    };
+
+    it("a child's accept against its adult's block of its sibling, who invited it: the guard refuses it (A36)", async () => {
+      // The block isn't between the accepter and anyone joined, so the block guard (A23-S-4)
+      // can't see it: the adult is on both children's sides, so it ends their pair (06 §9.6).
+      await blockRace(
+        async ({ adult, child, sibling }) => {
+          // A game the adult and the child share, so the adult can block the child (05 §Blocks).
+          const shared = await send(adult, "POST", "/api/v1/games", {
+            gameType: game.type,
+            seats: 3,
+            invitees: [{ userId: child.id }],
+          });
+          const sharedId = shared.body?.game?.id ?? "";
+          const joined = await send(child, "POST", `/api/v1/games/${sharedId}/accept`, {
+            expectedVersion: 0,
+          });
+          expect(joined.status).toBe(200);
+          const created = await send(child, "POST", "/api/v1/games", {
+            gameType: game.type,
+            seats: 2,
+            invitees: [{ userId: sibling.id }],
+          });
+          expect(created.status, JSON.stringify(created.body)).toBe(201);
+          // Never an add (06 §9.7 rule 3): the sibling holds an invitation.
+          expect(created.body?.game?.status).toBe("lobby");
+          return { gameId: created.body?.game?.id ?? "", version: 0 };
+        },
+        ({ sibling }, gameId, version) =>
+          send(sibling, "POST", `/api/v1/games/${gameId}/accept`, { expectedVersion: version }),
+        // Of two children, the lobby's creator counts as the blocker: the sibling's seat goes.
+        ({ sibling }) => ({ out: sibling, state: "removed" }),
+      );
+    });
+
+    it("an adult's Start against their block of the child: the guard refuses it (A36)", async () => {
+      await blockRace(
+        async ({ adult, child }) => {
+          const created = await send(adult, "POST", "/api/v1/games", {
+            gameType: game.type,
+            seats: 3,
+            invitees: [{ userId: child.id }],
+          });
+          expect(created.status, JSON.stringify(created.body)).toBe(201);
+          const gameId = created.body?.game?.id ?? "";
+          const accepted = await send(child, "POST", `/api/v1/games/${gameId}/accept`, {
+            expectedVersion: 0,
+          });
+          expect(accepted.status).toBe(200);
+          return { gameId, version: accepted.body?.game?.version ?? -1 };
+        },
+        ({ adult }, gameId, version) =>
+          send(adult, "POST", `/api/v1/games/${gameId}/start`, { expectedVersion: version }),
+        // The child counts as the blocker and didn't create the lobby: its own seat goes.
+        ({ child }) => ({ out: child, state: "declined" }),
+      );
     });
   });
 }

@@ -277,16 +277,23 @@ export function registerGameRoutes(app: OpenAPIHono<AppEnv>, options: GameRouteO
    * What the transitions that check blocks see in a lobby: accept and start (02 §4, A23-P-9).
    * `pairs` are the blocks among its users and, in a game with a child, each pair allowed()
    * refuses as the block 06 §9.7 rule 5 treats it as, so the lifecycle handles both alike (rule
-   * 4); `household` is what was read, for the household guard. Nothing is read for a game past
-   * its lobby, where nothing checks them.
+   * 4); `household` is what was read, for the household guard. A real block with a child in it
+   * always makes its pair not allowed, so only the rule-5 form of it is kept: the child counts as
+   * the blocker, whoever wrote the block. Nothing is read for a game past its lobby, where nothing
+   * checks them.
    */
   const lobbyChecks = async (loaded: LoadedGame): Promise<LobbyChecks> => {
     if (loaded.game.status !== "lobby") return { pairs: [], household: null };
     const ids = rowUserIds(loaded.players);
     const household = await readHousehold(repos, ids);
     const inGame = new Set(ids);
+    const child = (id: string) => household.users.get(id)?.kind === "child";
     const real = household.blocks.filter(
-      (pair) => inGame.has(pair.blockerId) && inGame.has(pair.blockedId),
+      (pair) =>
+        inGame.has(pair.blockerId) &&
+        inGame.has(pair.blockedId) &&
+        !child(pair.blockerId) &&
+        !child(pair.blockedId),
     );
     return {
       pairs: [...real, ...disallowedAsBlocks(household, loaded.players)],
@@ -296,8 +303,8 @@ export function registerGameRoutes(app: OpenAPIHono<AppEnv>, options: GameRouteO
 
   /**
    * An accept's or a Start's own write set with the household guard (03 §5.2, 06 §9.7 rule 4) in
-   * a game with a child: no block may have appeared between the sides of any pair among the
-   * joined members and the accepter, which the check just judged allowed.
+   * a game with a child: no block may have appeared between the sides of any pair the check just
+   * judged allowed, the accepter with each joined member or, at a Start, every pair of the joined.
    */
   const withHouseholdGuard = (
     writes: GameWriteSet,
@@ -309,8 +316,13 @@ export function registerGameRoutes(app: OpenAPIHono<AppEnv>, options: GameRouteO
     const joined = loaded.players.flatMap((row) =>
       row.state === "joined" && row.userId !== null ? [row.userId] : [],
     );
-    const ids = actor.userId === null ? joined : [...joined, actor.userId];
-    return { ...writes, requireNoBlocks: householdGuard(checks.household, ids) };
+    if (actor.userId === null) return writes;
+    // An accept judged the accepter with each joined member; a Start, every pair of the joined.
+    const focus = actor.state === "invited" ? actor.userId : undefined;
+    return {
+      ...writes,
+      requireNoBlocks: householdGuard(checks.household, [...joined, actor.userId], focus),
+    };
   };
 
   /**

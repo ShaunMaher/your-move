@@ -155,12 +155,17 @@ export function firstDisallowed(
 }
 
 /**
- * The household guard's blocks (03 §5.2): for every pair among `userIds` in which one is a child,
+ * The household guard's blocks (03 §5.2): for every pair the check judged in which one is a child,
  * each directed pair between the two sides (a child with its adult), so the transition's
- * statement 1 can require that none of them exists as a `blocks` row. Empty for users with no
- * child among them.
+ * statement 1 can require that none of them exists as a `blocks` row. The pairs judged are every
+ * pair among `userIds` (a Start, among the joined), or with `focus` only those that include it (an
+ * accept, the accepter with each joined member: 06 §9.7 rule 4). Empty when no pair has a child.
  */
-export function householdGuard(household: Household, userIds: readonly string[]): BlockPair[] {
+export function householdGuard(
+  household: Household,
+  userIds: readonly string[],
+  focus?: string,
+): BlockPair[] {
   const ids = [...new Set(userIds)];
   const keys = new Set<string>();
   const pairs: BlockPair[] = [];
@@ -172,6 +177,7 @@ export function householdGuard(household: Household, userIds: readonly string[])
   };
   ids.forEach((a, i) => {
     for (const b of ids.slice(i + 1)) {
+      if (focus !== undefined && a !== focus && b !== focus) continue;
       const first = household.users.get(a);
       const second = household.users.get(b);
       if (first === undefined || second === undefined) continue;
