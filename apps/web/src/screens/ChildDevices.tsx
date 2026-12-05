@@ -1,8 +1,8 @@
 /**
  * A child's devices in Settings › Household (07 §1, 06 §9.4, §9.9; alpha A34): **Sign in a device**
  * (a pairing code in large type, two groups of five, with its countdown, the instructions, the
- * `/pair` address as a fallback, and **Use this device for <name>**), and the signed-in devices
- * with Sign out and Sign out everywhere, which the reduced Household keeps too. Both are sheets
+ * `/pair` address as a fallback, and **Use this device for <name>**), and the signed-in devices,
+ * each named by a short label from its user agent, with Sign out and Sign out everywhere, which the reduced Household keeps too. Both are sheets
  * that rise from the bottom edge, their controls under what they are about (07 §5).
  */
 import type { ApiClient } from "@your-move/api-client";
@@ -10,6 +10,7 @@ import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import type { Me } from "../auth-api.js";
 import { childModeOf, childNotice } from "../child-mode.js";
+import { deviceLabel } from "../device-label.js";
 import { Dialog } from "../Dialog.js";
 import {
   type Child,
@@ -21,7 +22,7 @@ import {
   signOutChildDevices,
 } from "../household-api.js";
 import { groupedPairingCode, pairThisDevice } from "../pairing.js";
-import { shortDate } from "../text.js";
+import { shortDate, timeOfDay } from "../text.js";
 import { CodeField, OFFLINE, problemOf, SOMETHING_WRONG, useAdultAction } from "./adult-action.js";
 import { Problem } from "./Problem.js";
 
@@ -124,7 +125,7 @@ export function SignInDevice({
     // This device is the child's now: the child is told what the notice says (06 §9.8).
     return (
       <Dialog title={`Hi, ${name}`} variant="drawer" dismissible={false} onClose={() => undefined}>
-        <p>{childNotice(childModeOf(handed.me)?.adultName ?? "Your grown-up")}</p>
+        <p>{childNotice(childModeOf(handed.me)?.adultName ?? null)}</p>
         <button
           type="button"
           className="button"
@@ -195,9 +196,17 @@ export function SignInDevice({
             see it.
           </p>
           <p className="pairing-code">{groupedPairingCode(pairing.code)}</p>
-          <p role="status">
+          {/* The ticking countdown is for the eye; a screen reader hears when the code stops
+              working once, and once more when it has (A34 review P-2). */}
+          <p aria-hidden="true">
             {left === null ? "This code has expired." : `The code works for ${left} more.`}
           </p>
+          <p role="status" className="visually-hidden">
+            {left === null
+              ? "This code has expired."
+              : `Works until ${timeOfDay(pairing.expiresAt)}.`}
+          </p>
+          {/* The page's own origin: `GET /api/v1/config` carries no PUBLIC_URL (07 §1). */}
           <p className="hint">
             No app on that device? Open {window.location.origin}/pair in its browser.
           </p>
@@ -249,11 +258,6 @@ export function SignInDevice({
       )}
     </Dialog>
   );
-}
-
-/** A device's browser, as its user agent says, or a stand-in without one. */
-function deviceName(device: ChildDevice): string {
-  return device.userAgent ?? "Unknown device";
 }
 
 /**
@@ -311,7 +315,7 @@ export function ChildDevices({
       setDone(
         device === null
           ? `Signed ${name} out everywhere.`
-          : `Signed ${name} out of ${deviceName(device)}.`,
+          : `Signed ${name} out of ${deviceLabel(device.userAgent)}.`,
       );
       onChanged();
       show(await listChildDevices(api, child.id));
@@ -335,7 +339,7 @@ export function ChildDevices({
           {devices.map((device) => (
             <li key={device.id} className="seat">
               <span>
-                {deviceName(device)}
+                {deviceLabel(device.userAgent)}
                 <br />
                 <span className="hint">
                   Signed in {shortDate(device.createdAt)}, last seen {shortDate(device.lastSeenAt)}
@@ -345,7 +349,7 @@ export function ChildDevices({
                 type="button"
                 className="button secondary"
                 disabled={pending}
-                aria-label={`Sign ${name} out of ${deviceName(device)}`}
+                aria-label={`Sign ${name} out of ${deviceLabel(device.userAgent)}`}
                 onClick={() => void signOut(device)}
               >
                 Sign out

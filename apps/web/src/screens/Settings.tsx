@@ -17,7 +17,7 @@ import {
   saveTheme,
   signOutEverywhere,
 } from "../auth-api.js";
-import { type ChildMode, useChildMode } from "../child-mode.js";
+import { adultCalled, type ChildMode, useChildMode } from "../child-mode.js";
 import { FEEDBACK_PATH, feedbackState, SCREEN } from "../feedback-entry.js";
 import { type PushChange, pushState, type PushState, turnOffPush, turnOnPush } from "../push.js";
 import { Link } from "../router.js";
@@ -322,7 +322,11 @@ function ChildSettings({
           onSessionLost={onSessionLost}
         />
       ) : null}
-      <BlockedPlayers api={api} onSessionLost={onSessionLost} unblockBy={child.adultName} />
+      <BlockedPlayers
+        api={api}
+        onSessionLost={onSessionLost}
+        unblockBy={adultCalled(child.adultName)}
+      />
       <section className="card stack" aria-labelledby="privacy-heading">
         <h2 id="privacy-heading">Privacy</h2>
         <p>
@@ -333,7 +337,9 @@ function ChildSettings({
         <h2 id="signout-heading">Sign out</h2>
         {confirming ? (
           <div className="stack" role="group" aria-labelledby="signout-warning">
-            <p id="signout-warning">You&apos;ll need {child.adultName} to sign you in again.</p>
+            <p id="signout-warning">
+              You&apos;ll need {adultCalled(child.adultName)} to sign you in again.
+            </p>
             <Problem id="signout-problem" message={leaving.error} />
             <div className="row">
               <button

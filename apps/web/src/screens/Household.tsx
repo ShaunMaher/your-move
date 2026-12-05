@@ -638,7 +638,8 @@ export function Household({
             {children.map((child) => (
               <li key={child.id} className="stack">
                 <h3>{child.displayName}</h3>
-                {adultConfirmed ? (
+                {/* A child whose consent needs renewing gets the consent screen first (07 §1). */}
+                {adultConfirmed && !child.consentRequired ? (
                   <button
                     type="button"
                     className="button"

@@ -21,6 +21,7 @@ import {
   removeFakePush,
   summary,
 } from "../test-support.js";
+import { timeOfDay } from "../text.js";
 
 const ON = { ...CONFIG, childProfiles: { adultAge: 18 } };
 const ADULT = { ...ME, adultAttested: true, managesChildren: true };
@@ -142,6 +143,39 @@ describe("signing in with a pairing code (07 §1, 06 §9.4)", () => {
     expect(screen.getByText("No games yet.")).toBeTruthy();
   });
 
+  it("still shows the notice when the account can't be read back, then starts over", async () => {
+    window.history.replaceState(null, "", "/pair");
+    let paired = false;
+    let reads = 0;
+    app({
+      "POST /api/v1/auth/pair": () => {
+        paired = true;
+        return json({
+          user: { id: "c1", kind: "child", displayName: "Leo" },
+          needsOnboarding: false,
+        });
+      },
+      "GET /api/v1/me": () => {
+        if (!paired) return problem(401, "UNAUTHENTICATED");
+        reads += 1;
+        return reads === 1 ? problem(500, "INTERNAL") : json(LEO);
+      },
+    });
+    fireEvent.change(await screen.findByLabelText("Pairing code"), {
+      target: { value: "K7Q2M9XH4P" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Sign in" }));
+    await screen.findByRole("heading", { name: "You're signed in" });
+    // A stand-in for the adult's name, lower-case mid-sentence (A34 review P-11).
+    expect(
+      screen.getByText(
+        "Your grown-up set this up for you. They can see which games you play and who you play with. You can only play with people your grown-up picked. If something feels wrong, tell your grown-up.",
+      ),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Start playing" }));
+    await screen.findByRole("heading", { name: "Hi, Leo" });
+  });
+
   it("says the same for every refused code, and something else when limited", async () => {
     window.history.replaceState(null, "", "/pair");
     let answer = problem(400, "INVALID_CODE");
@@ -167,10 +201,19 @@ describe("signing in with a pairing code (07 §1, 06 §9.4)", () => {
   it("warns a signed-in device whose session it ends, first", async () => {
     window.history.replaceState(null, "", "/pair");
     app({ "GET /api/v1/me": json(ADULT) });
-    await screen.findByText("This signs Sam out of this device.");
+    // With the open-mailbox warning of 06 §9.4 and 08 T36 (A34 review P-3, S-2).
+    await screen.findByText(
+      "This signs Sam out of this device. If your email is open on this device, sign out of it too: anyone who can read it could sign in as you.",
+    );
     expect(screen.queryByLabelText("Pairing code")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     await screen.findByLabelText("Pairing code");
+  });
+
+  it("says 'you' to an account that has no name yet (A34 review P-7)", async () => {
+    window.history.replaceState(null, "", "/pair");
+    app({ "GET /api/v1/me": json({ ...ME, displayName: null, needsOnboarding: true }) });
+    await screen.findByText(/^This signs you out of this device\./u);
   });
 });
 
@@ -201,7 +244,14 @@ describe("Household: Sign in a device and devices (07 §1, 06 §9.4, §9.9)", ()
     fireEvent.change(code, { target: { value: "12345678" } });
     fireEvent.click(within(sheet).getByRole("button", { name: "Make a code" }));
     await within(sheet).findByText("K7Q2M 9XH4P");
-    expect(within(sheet).getByText("The code works for 10:00 more.")).toBeTruthy();
+    // The ticking countdown is hidden from screen readers; the live region says once when the
+    // code stops working, and doesn't change as it ticks (A34 review P-2).
+    const countdown = within(sheet).getByText("The code works for 10:00 more.");
+    expect(countdown.getAttribute("aria-hidden")).toBe("true");
+    const until = within(sheet).getByText(
+      `Works until ${timeOfDay(Date.UTC(2026, 0, 1) + 600_000)}.`,
+    );
+    expect(until.getAttribute("role")).toBe("status");
     expect(
       within(sheet).getByText(
         "Open Family Games on your child's device (the Home Screen app, if it's installed), tap 'Signing in a child?' and type this code. Nobody else should see it.",
@@ -214,10 +264,11 @@ describe("Household: Sign in a device and devices (07 §1, 06 §9.4, §9.9)", ()
       vi.advanceTimersByTime(61_000);
     });
     expect(within(sheet).getByText("The code works for 8:59 more.")).toBeTruthy();
+    expect(until.textContent).toBe(`Works until ${timeOfDay(Date.UTC(2026, 0, 1) + 600_000)}.`);
     act(() => {
       vi.advanceTimersByTime(540_000);
     });
-    expect(within(sheet).getByText("This code has expired.")).toBeTruthy();
+    expect(until.textContent).toBe("This code has expired.");
     expect(within(sheet).getByRole("button", { name: "Make a new code" })).toBeTruthy();
     // The code went nowhere but the sheet: not the address bar, not storage.
     expect(window.location.href).not.toContain("K7Q2M");
@@ -277,7 +328,8 @@ describe("Household: Sign in a device and devices (07 §1, 06 §9.4, §9.9)", ()
         id: "s1",
         createdAt: Date.UTC(2026, 0, 1),
         lastSeenAt: Date.UTC(2026, 0, 2),
-        userAgent: "Tablet",
+        userAgent:
+          "Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
       },
       {
         id: "s2",
@@ -301,11 +353,13 @@ describe("Household: Sign in a device and devices (07 §1, 06 §9.4, §9.9)", ()
     });
     fireEvent.click(await screen.findByRole("button", { name: "Devices (2)" }));
     const sheet = await screen.findByRole("dialog", { name: "Leo's devices" });
-    await within(sheet).findByText("Tablet");
+    // A short label, not the user agent, also in the button's name (A34 review P-8).
+    await within(sheet).findByText("Safari on iPad");
+    expect(within(sheet).queryByText(/Mozilla/u)).toBeNull();
     expect(within(sheet).getByText("Unknown device")).toBeTruthy();
-    fireEvent.click(within(sheet).getByRole("button", { name: "Sign Leo out of Tablet" }));
-    await within(sheet).findByText("Signed Leo out of Tablet.");
-    expect(within(sheet).queryByText("Tablet")).toBeNull();
+    fireEvent.click(within(sheet).getByRole("button", { name: "Sign Leo out of Safari on iPad" }));
+    await within(sheet).findByText("Signed Leo out of Safari on iPad.");
+    expect(within(sheet).queryByText("Safari on iPad")).toBeNull();
     fireEvent.click(within(sheet).getByRole("button", { name: "Sign out everywhere…" }));
     fireEvent.click(within(sheet).getByRole("button", { name: "Sign out everywhere" }));
     await within(sheet).findByText("Leo isn't signed in on any device.");
@@ -313,6 +367,15 @@ describe("Household: Sign in a device and devices (07 §1, 06 §9.4, §9.9)", ()
       "/api/v1/household/children/c1/devices/s1",
       "/api/v1/household/children/c1/devices",
     ]);
+  });
+
+  it("offers no Sign in a device while the child's consent needs renewing (A34 review P-13)", async () => {
+    app({
+      "GET /api/v1/me": json(ADULT),
+      "GET /api/v1/household/children": json({ children: [child({ consentRequired: true })] }),
+    });
+    await screen.findByRole("button", { name: "Devices (2)" });
+    expect(screen.queryByRole("button", { name: "Sign in a device" })).toBeNull();
   });
 
   it("keeps the devices in the reduced Household, without Sign in a device", async () => {

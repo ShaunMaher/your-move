@@ -306,7 +306,8 @@ export function App({ api }: AppProps) {
   };
   // A pairing code signed this device in to a child profile (06 §9.4): the client state is already
   // cleared; the child's account replaces whoever was here, and the pairing screen stays to show
-  // the child notice. Without the account read back, the app starts over.
+  // the child notice. Without the account read back, the app starts over once the child has read
+  // the notice (A34 review P-11).
   const paired = (next: Me | null) => {
     if (next === null) {
       navigate("/", { replace: true });

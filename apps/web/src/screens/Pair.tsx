@@ -20,7 +20,10 @@ interface PairProps {
   readonly appName: string;
   /** Who this device is signed in as now, if anyone. */
   readonly me: Me | null;
-  /** The device is now the child's: its account, or null when it couldn't be read back. */
+  /**
+   * The device is now the child's: its account at once, or null when it couldn't be read back,
+   * once the child has read the notice (Start playing), since the app then starts over.
+   */
   readonly onPaired: (me: Me | null) => void;
 }
 
@@ -45,7 +48,8 @@ function pairMessage(failure: Failure): string {
 export function Pair({ api, appName, me, onPaired }: PairProps) {
   // A device with a session is asked first; a paired one shows the notice.
   const [step, setStep] = useState<"confirm" | "code" | "paired">(me === null ? "code" : "confirm");
-  const [adultName, setAdultName] = useState<string | null>(null);
+  // Whom the notice names, once paired; null when the account couldn't be read back.
+  const [child, setChild] = useState<Me | null>(null);
   const [code, setCode] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -71,22 +75,22 @@ export function Pair({ api, appName, me, onPaired }: PairProps) {
       return;
     }
     setCode("");
-    const child = outcome.data;
-    setAdultName(childModeOf(child)?.adultName ?? null);
+    setChild(outcome.data);
     setStep("paired");
-    onPaired(child);
+    if (outcome.data !== null) onPaired(outcome.data);
   }
 
   if (step === "paired") {
     return (
       <Page appName={appName}>
         <h1 tabIndex={-1}>You&apos;re signed in</h1>
-        {adultName === null ? null : <p>{childNotice(adultName)}</p>}
+        <p>{childNotice(childModeOf(child)?.adultName ?? null)}</p>
         <button
           type="button"
           className="button"
           onClick={() => {
-            navigate("/", { replace: true });
+            if (child === null) onPaired(null);
+            else navigate("/", { replace: true });
           }}
         >
           Start playing
@@ -99,7 +103,11 @@ export function Pair({ api, appName, me, onPaired }: PairProps) {
     return (
       <Page appName={appName} nav={<Link to="/">Home</Link>}>
         <h1 tabIndex={-1}>Sign in with a pairing code</h1>
-        <p>This signs {me.displayName} out of this device.</p>
+        <p>
+          This signs {me.displayName === null || me.displayName === "" ? "you" : me.displayName} out
+          of this device. If your email is open on this device, sign out of it too: anyone who can
+          read it could sign in as you.
+        </p>
         <div className="row">
           <button
             type="button"
