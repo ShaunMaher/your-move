@@ -54,16 +54,18 @@ function show(path: Path): string {
 }
 
 function typesOf(node: JsonSchema): readonly string[] {
-  const { type } = node;
+  const type = node["type"];
   if (typeof type === "string") return [type];
-  return Array.isArray(type) ? type.filter((entry): entry is string => typeof entry === "string") : [];
+  return Array.isArray(type)
+    ? type.filter((entry): entry is string => typeof entry === "string")
+    : [];
 }
 
 /** The literal string values a node allows, if it is a closed list (`enum` or `const`). */
 function listedValues(node: JsonSchema): string[] | null {
-  if (typeof node.const === "string") return [node.const];
-  if (Array.isArray(node.enum)) {
-    return node.enum.filter((value): value is string => typeof value === "string");
+  if (typeof node["const"] === "string") return [node["const"]];
+  if (Array.isArray(node["enum"])) {
+    return node["enum"].filter((value): value is string => typeof value === "string");
   }
   for (const key of ["anyOf", "oneOf"] as const) {
     const options = node[key];
@@ -86,7 +88,7 @@ function closedString(node: JsonSchema): boolean {
 function walk(root: JsonSchema): { problems: string[]; marks: Mark[] } {
   const problems: string[] = [];
   const marks: Mark[] = [];
-  const defs = isObject(root.$defs) ? root.$defs : {};
+  const defs = isObject(root["$defs"]) ? root["$defs"] : {};
   const resolving = new Set<string>();
 
   const visit = (node: unknown, path: Path): void => {
@@ -95,8 +97,8 @@ function walk(root: JsonSchema): { problems: string[]; marks: Mark[] } {
       if (node === true) problems.push(`${show(path)} accepts any value`);
       return;
     }
-    if (typeof node.$ref === "string") {
-      const ref = node.$ref;
+    if (typeof node["$ref"] === "string") {
+      const ref = node["$ref"];
       if (resolving.has(ref)) return;
       const target = ref === "#" ? root : defs[ref.replace(/^#\/\$defs\//u, "")];
       resolving.add(ref);
@@ -106,12 +108,12 @@ function walk(root: JsonSchema): { problems: string[]; marks: Mark[] } {
     }
     const combined = ["anyOf", "oneOf", "allOf"].flatMap((key) => {
       const value = node[key];
-      return Array.isArray(value) ? value : [];
+      return Array.isArray(value) ? (value as unknown[]) : [];
     });
     if (listedValues(node) !== null) return;
     for (const option of combined) visit(option, path);
     const types = typesOf(node);
-    if (types.length === 0 && combined.length === 0 && node.not === undefined) {
+    if (types.length === 0 && combined.length === 0 && node["not"] === undefined) {
       problems.push(`${show(path)} accepts any value`);
       return;
     }
@@ -124,7 +126,7 @@ function walk(root: JsonSchema): { problems: string[]; marks: Mark[] } {
   };
 
   const visitArray = (node: JsonSchema, path: Path): void => {
-    const items = node.items;
+    const items = node["items"];
     if (isObject(items) && closedString(items)) {
       if (!marked(node)) {
         problems.push(
@@ -132,26 +134,26 @@ function walk(root: JsonSchema): { problems: string[]; marks: Mark[] } {
         );
         return;
       }
-      const max = typeof node.maxItems === "number" ? node.maxItems : MAX_COMPOSITION;
+      const max = typeof node["maxItems"] === "number" ? node["maxItems"] : MAX_COMPOSITION;
       marks.push({
         path,
         composition: { values: listedValues(items) ?? [], max: Math.min(max, MAX_COMPOSITION) },
       });
       return;
     }
-    if (Array.isArray(node.prefixItems)) {
+    if (Array.isArray(node["prefixItems"])) {
       problems.push(`${show(path)} is a tuple: list its strings as an object's properties`);
     }
     if (items !== undefined) visit(items, [...path, { items: true }]);
   };
 
   const visitObject = (node: JsonSchema, path: Path): void => {
-    const properties = isObject(node.properties) ? node.properties : {};
+    const properties = isObject(node["properties"]) ? node["properties"] : {};
     for (const [key, value] of Object.entries(properties)) visit(value, [...path, { key }]);
-    if (isObject(node.propertyNames) && !closedString(node.propertyNames)) {
+    if (isObject(node["propertyNames"]) && !closedString(node["propertyNames"])) {
       problems.push(`${show(path)} has keys that are strings with no enum, const or mark`);
     }
-    if (isObject(node.additionalProperties)) {
+    if (isObject(node["additionalProperties"])) {
       problems.push(`${show(path)} has values under keys it doesn't name`);
     }
   };
@@ -162,7 +164,7 @@ function walk(root: JsonSchema): { problems: string[]; marks: Mark[] } {
 
 /** The JSON Schema of a module schema, as a client sees what it accepts. */
 function jsonSchema(schema: z.ZodType): JsonSchema {
-  return z.toJSONSchema(schema, { io: "input", unrepresentable: "any" }) as JsonSchema;
+  return z.toJSONSchema(schema, { io: "input", unrepresentable: "any" });
 }
 
 /** Every place `path` reaches in `value`: setters for each. */
@@ -216,7 +218,7 @@ function probe(
   for (const mark of marks) {
     let tried = 0;
     let accepted = false;
-    subjects.forEach((subject, index) => {
+    for (const [index, subject] of subjects.entries()) {
       // One probe per place: each on its own copy, so the others keep their legal values.
       const count = places(structuredClone(subject), mark.path).length;
       for (let which = 0; which < count; which += 1) {
@@ -225,11 +227,15 @@ function probe(
         tried += 1;
         if (!refused(candidate, index)) accepted = true;
       }
-    });
+    }
     if (tried === 0) {
-      problems.push(`${where} ${show(mark.path)} is marked as a closed set, but nothing reached it to probe`);
+      problems.push(
+        `${where} ${show(mark.path)} is marked as a closed set, but nothing reached it to probe`,
+      );
     } else if (accepted) {
-      problems.push(`${where} ${show(mark.path)} is marked as a closed set, but a random value there was accepted`);
+      problems.push(
+        `${where} ${show(mark.path)} is marked as a closed set, but a random value there was accepted`,
+      );
     }
   }
   return problems;
@@ -270,7 +276,9 @@ export function freeTextProblems(
   ];
   const rng = seededRandom(seed);
   if (options.marks.length > 0) {
-    const resolved = [...new Map(combos.map((combo) => [JSON.stringify(combo.options), combo.options])).values()];
+    const resolved = [
+      ...new Map(combos.map((combo) => [JSON.stringify(combo.options), combo.options])).values(),
+    ];
     problems.push(
       ...probe(
         "options",

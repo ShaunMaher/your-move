@@ -45,7 +45,7 @@ function withWordAction(word: z.ZodType, vocabulary: readonly string[] | null): 
     ...toy,
     actionSchema: z
       .object({ card: z.number().int(), word })
-      .strict() as unknown as Toy["actionSchema"],
+      .strict(),
     validate: (state, seat, action): ReturnType<Toy["validate"]> => {
       const { word: given } = action as unknown as { word: unknown };
       if (vocabulary !== null && !vocabulary.includes(spell(given))) {
@@ -131,7 +131,7 @@ describe("the freeText: false check (02 §7.2)", () => {
       ...toy,
       optionsSchema: z
         .object({ open: z.boolean().optional(), theme: closedSet(z.string()).optional() })
-        .strict() as unknown as Toy["optionsSchema"],
+        .strict(),
     };
     expect(freeTextFailures(asEngines(unreached))).toEqual([
       "options .theme is marked as a closed set, but nothing reached it to probe",
@@ -143,8 +143,12 @@ describe("the freeText: false check (02 §7.2)", () => {
     const loose: Toy = {
       ...toy,
       actionSchema: z
-        .object({ card: z.number().int(), note: z.unknown(), tags: z.record(z.string(), z.number()) })
-        .strict() as unknown as Toy["actionSchema"],
+        .object({
+          card: z.number().int(),
+          note: z.unknown(),
+          tags: z.record(z.string(), z.number()),
+        })
+        .strict(),
       validate: () => OK,
     };
     expect(freeTextFailures(asEngines(loose))).toEqual([
