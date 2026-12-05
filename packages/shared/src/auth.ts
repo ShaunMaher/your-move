@@ -73,6 +73,10 @@ export const UserSettingsSchema = z
       .openapi({ description: "Who can add me to games (06 §6.2)." }),
     emailNudges: EmailNudgesSetting,
     theme: ThemeSetting,
+    notifications: z.boolean().optional().openapi({
+      description:
+        "A child profile's own session only: whether its managing adult lets its devices receive push notifications (06 §9.10).",
+    }),
   })
   .openapi("UserSettings");
 
@@ -189,6 +193,67 @@ export const otpVerifyRoute = createRoute({
   },
 });
 
+/**
+ * A pairing code as typed (06 §9.4): 10 Crockford base32 characters once spaces and dashes are
+ * gone, case-insensitive. The server reads `O` as `0` and `I`, `L` as `1`; anything else is
+ * `400 BAD_REQUEST`.
+ */
+const PairingCodeInput = z.string().max(32).openapi({
+  description:
+    "The 10-character pairing code the managing adult made (06 §9.4), typed on the child's device: case-insensitive, spaces and dashes ignored, `O` read as `0` and `I`, `L` as `1`.",
+  example: "K7Q2M-9XH4P",
+});
+
+export const PairBodySchema = z.object({ code: PairingCodeInput }).strict().openapi("Pair");
+
+export const PairResponseSchema = z
+  .object({
+    user: z
+      .object({
+        id: z.string(),
+        kind: z.literal("child"),
+        displayName: z.string(),
+      })
+      .strict(),
+    needsOnboarding: z.boolean().openapi({
+      description:
+        "As `POST /api/v1/auth/otp/verify`'s: false here, since a paused child can't be signed in.",
+    }),
+  })
+  .strict()
+  .openapi("PairResponse");
+
+export const pairRoute = createRoute({
+  operationId: "pair",
+  "x-scope": "public",
+  method: "post",
+  path: `${API_V1}/auth/pair`,
+  tags: ["Auth"],
+  summary: "Sign a child profile in with a pairing code",
+  description:
+    "Public; only while the instance offers child profiles (`404` otherwise, 06 §9.1). Redeems a pairing code its managing adult made (06 §9.4) and sets a child session's cookie (30 days since last use, 180 days at most). Any session the request carried is ended first, whoever's it was. The managing adult is emailed a notice that names no child. A wrong, expired or used code, or a child that can't be signed in now, is `400 INVALID_CODE`, indistinguishably. A request carrying an `Authorization` header is refused.",
+  request: { body: jsonBody(PairBodySchema) },
+  responses: {
+    200: {
+      description: "Signed in as the child; the response sets the session cookie.",
+      headers: z.object({
+        "Set-Cookie": z.string().openapi({
+          description:
+            "`__Host-sid=…; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=15552000` (`sid` without `Secure` in local-dev mode, 06 §4, §9.4).",
+        }),
+      }),
+      content: { "application/json": { schema: PairResponseSchema } },
+    },
+    ...errors({
+      ...REQUEST_ERRORS,
+      400: "`INVALID_CODE`, or `BAD_REQUEST` (a malformed code, a request with an `Authorization` header, or a client IP required but missing).",
+      403: "`BAD_ORIGIN`.",
+      404: "`CHILD_PROFILES` is off: the `404` of an unregistered path (06 §9.1).",
+      429: "This client IP has tried too many codes (`RATE_LIMITED`).",
+    }),
+  },
+});
+
 export const logoutRoute = createRoute({
   operationId: "logout",
   "x-scope": "session",
@@ -210,6 +275,10 @@ export const LogoutAllBodySchema = z
     revokeTokens: z.boolean().optional().openapi({
       description: "Also revoke every API token of the user and their AI accounts (06 §4).",
     }),
+    signOutChildren: z.boolean().optional().openapi({
+      description:
+        "Also delete every session and live pairing code of the child profiles you manage, writing `child_device_signed_out` (06 §9.9), whatever `CHILD_PROFILES` says. Nothing for an account that manages none.",
+    }),
   })
   .strict()
   .openapi("LogoutAll");
@@ -222,7 +291,8 @@ export const logoutAllRoute = createRoute({
   path: `${API_V1}/auth/logout-all`,
   tags: ["Auth"],
   summary: "Sign out everywhere",
-  description: "Session only. Deletes every session of the user and clears the cookie.",
+  description:
+    "Session only. Deletes every session of the user and clears the cookie; with `revokeTokens` also revokes their API tokens, and with `signOutChildren` also signs out every device of the child profiles they manage and deletes their live pairing codes (06 §4, §9.9).",
   request: { body: jsonBody(LogoutAllBodySchema, false) },
   responses: {
     204: { description: "Signed out everywhere." },

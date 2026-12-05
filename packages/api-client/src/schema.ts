@@ -114,7 +114,7 @@ export interface paths {
     put?: never;
     /**
      * Sign out everywhere
-     * @description Session only. Deletes every session of the user and clears the cookie.
+     * @description Session only. Deletes every session of the user and clears the cookie; with `revokeTokens` also revokes their API tokens, and with `signOutChildren` also signs out every device of the child profiles they manage and deletes their live pairing codes (06 §4, §9.9).
      */
     post: operations["logoutAll"];
     delete?: never;
@@ -188,6 +188,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/api/v1/auth/pair": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Sign a child profile in with a pairing code
+     * @description Public; only while the instance offers child profiles (`404` otherwise, 06 §9.1). Redeems a pairing code its managing adult made (06 §9.4) and sets a child session's cookie (30 days since last use, 180 days at most). Any session the request carried is ended first, whoever's it was. The managing adult is emailed a notice that names no child. A wrong, expired or used code, or a child that can't be signed in now, is `400 INVALID_CODE`, indistinguishably. A request carrying an `Authorization` header is refused.
+     */
+    post: operations["pair"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/api/v1/me/step-up/otp": {
     parameters: {
       query?: never;
@@ -254,6 +274,70 @@ export interface paths {
      * @description Session only. The strictest gate among the fields sent (06 §9.2): `consent: true` is **adult** (purpose `household`; the consent gate itself doesn't apply to it); `displayName`, `settings.theme` and `settings.notifications: true` need an onboarded account; `settings.notifications: false` (which deletes the child's push subscriptions) needs nothing more. A rename counts toward the child-name budget. `:id` is resolved against your own household before any gate.
      */
     patch: operations["updateChild"];
+    trace?: never;
+  };
+  "/api/v1/household/children/{id}/pairing-code": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Make a pairing code to sign a child profile in on a device
+     * @description Session only, an **adult** action (06 §9.2, §9.4) with the `child_pair` step-up, the household step-up window, or a sign-in in the last 15 minutes (inside either, a `stepUpCode` sent is neither checked nor used up). Valid for 10 minutes and single use; replaces the child's live code if there is one. At most `LIMIT_PAIRING_CODES_USER_DAY` (20) a day. Writes `child_pairing_code_created`. `:id` is resolved against your own household before any gate.
+     */
+    post: operations["createPairingCode"];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/household/children/{id}/devices": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * The devices signed in to a child profile
+     * @description Session only, the managing adult's (06 §9.9): the child's live sessions, most recently used first (at most 3). Kept with `CHILD_PROFILES` off for an adult who manages child profiles (06 §9.1), so a lost device can be signed out meanwhile.
+     */
+    get: operations["listChildDevices"];
+    put?: never;
+    post?: never;
+    /**
+     * Sign every device of a child profile out
+     * @description Session only, body-less, no gate (06 §9.2). Deletes every session of the child with its push subscriptions (06 §4), and its live pairing code if it has one (06 §9.9). Writes one `child_device_signed_out`. Kept with `CHILD_PROFILES` off for an adult who manages child profiles (06 §9.1), so a lost device can be signed out meanwhile.
+     */
+    delete: operations["signOutChildDevices"];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/api/v1/household/children/{id}/devices/{sessionId}": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /**
+     * Sign one of a child profile's devices out
+     * @description Session only, body-less, no gate: restricting is always allowed (06 §9.2). Deletes that session with its push subscription (06 §4). Writes `child_device_signed_out`. Kept with `CHILD_PROFILES` off for an adult who manages child profiles (06 §9.1), so a lost device can be signed out meanwhile.
+     */
+    delete: operations["signOutChildDevice"];
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   "/api/v1/push/subscriptions": {
@@ -855,6 +939,8 @@ export interface components {
        * @enum {string}
        */
       theme: "system" | "light" | "dark";
+      /** @description A child profile's own session only: whether its managing adult lets its devices receive push notifications (06 §9.10). */
+      notifications?: boolean;
     };
     OtpVerify: {
       /**
@@ -871,6 +957,8 @@ export interface components {
     LogoutAll: {
       /** @description Also revoke every API token of the user and their AI accounts (06 §4). */
       revokeTokens?: boolean;
+      /** @description Also delete every session and live pairing code of the child profiles you manage, writing `child_device_signed_out` (06 §9.9), whatever `CHILD_PROFILES` says. Nothing for an account that manages none. */
+      signOutChildren?: boolean;
     };
     PatchMe: {
       /** @description 1–24 characters; no links, addresses, long digit runs or reserved words (06 §5.1). Onboarding completes once both this and `ageAttested` are given, in one request or two (06 §5); after that, a change is a rename. */
@@ -900,6 +988,23 @@ export interface components {
       /**
        * @description The 8-digit code from the email; spaces and dashes are ignored.
        * @example 1234 5678
+       */
+      code: string;
+    };
+    PairResponse: {
+      user: {
+        id: string;
+        /** @enum {string} */
+        kind: "child";
+        displayName: string;
+      };
+      /** @description As `POST /api/v1/auth/otp/verify`'s: false here, since a paused child can't be signed in. */
+      needsOnboarding: boolean;
+    };
+    Pair: {
+      /**
+       * @description The 10-character pairing code the managing adult made (06 §9.4), typed on the child's device: case-insensitive, spaces and dashes ignored, `O` read as `0` and `I`, `L` as `1`.
+       * @example K7Q2M-9XH4P
        */
       code: string;
     };
@@ -945,7 +1050,7 @@ export interface components {
        * @enum {boolean}
        */
       consent: true;
-      /** @description The emailed step-up code of the route's purpose (`POST /api/v1/me/step-up/otp`), needed outside the session's 10-minute household step-up window (06 §9.2). A verified code opens the window. */
+      /** @description The emailed step-up code of the route's purpose (`POST /api/v1/me/step-up/otp`), needed outside the session's 10-minute household step-up window (06 §9.2). A verified code opens the window. Inside the window (or, for a pairing code, within 15 minutes of the session's sign-in) a code sent is neither checked nor used up. */
       stepUpCode?: string;
     };
     UpdateChild: {
@@ -965,8 +1070,33 @@ export interface components {
        * @enum {boolean}
        */
       consent?: true;
-      /** @description The emailed step-up code of the route's purpose (`POST /api/v1/me/step-up/otp`), needed outside the session's 10-minute household step-up window (06 §9.2). A verified code opens the window. */
+      /** @description The emailed step-up code of the route's purpose (`POST /api/v1/me/step-up/otp`), needed outside the session's 10-minute household step-up window (06 §9.2). A verified code opens the window. Inside the window (or, for a pairing code, within 15 minutes of the session's sign-in) a code sent is neither checked nor used up. */
       stepUpCode?: string;
+    };
+    PairingCode: {
+      /**
+       * @description 10 Crockford base32 characters, shown once (the app shows them as two groups of five). Typed on the child's device in `POST /api/v1/auth/pair`; never stored, logged or emailed (06 §9.4).
+       * @example K7Q2M9XH4P
+       */
+      code: string;
+      /** @description ms since the epoch: 10 minutes after it was made. */
+      expiresAt: number;
+    };
+    CreatePairingCode: {
+      /** @description The emailed step-up code of the route's purpose (`POST /api/v1/me/step-up/otp`), needed outside the session's 10-minute household step-up window (06 §9.2). A verified code opens the window. Inside the window (or, for a pairing code, within 15 minutes of the session's sign-in) a code sent is neither checked nor used up. */
+      stepUpCode?: string;
+    };
+    ChildDeviceList: {
+      devices: components["schemas"]["ChildDevice"][];
+    };
+    ChildDevice: {
+      id: string;
+      /** @description When it was signed in (ms). */
+      createdAt: number;
+      /** @description Last used, to the hour (ms). */
+      lastSeenAt: number;
+      /** @description The browser's user agent, truncated to 200 characters. */
+      userAgent: string | null;
     };
     PushSubscription: {
       /**
@@ -2318,6 +2448,95 @@ export interface operations {
       };
     };
   };
+  pair: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        "application/json": components["schemas"]["Pair"];
+      };
+    };
+    responses: {
+      /** @description Signed in as the child; the response sets the session cookie. */
+      200: {
+        headers: {
+          /** @description `__Host-sid=…; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=15552000` (`sid` without `Secure` in local-dev mode, 06 §4, §9.4). */
+          "Set-Cookie": string;
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PairResponse"];
+        };
+      };
+      /** @description `INVALID_CODE`, or `BAD_REQUEST` (a malformed code, a request with an `Authorization` header, or a client IP required but missing). */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description `BAD_ORIGIN`. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description `CHILD_PROFILES` is off: the `404` of an unregistered path (06 §9.1). */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Body over 16 kB (`TOO_LARGE`). */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description A body that isn't `application/json` (`UNSUPPORTED_MEDIA_TYPE`). */
+      415: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description This client IP has tried too many codes (`RATE_LIMITED`). */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Unexpected error. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
   requestStepUpCode: {
     parameters: {
       query?: never;
@@ -2728,6 +2947,320 @@ export interface operations {
         };
       };
       /** @description Too many writes, child names in 30 days, or step-up code attempts (`RATE_LIMITED`). */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Unexpected error. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  createPairingCode: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: {
+      content: {
+        "application/json": components["schemas"]["CreatePairingCode"];
+      };
+    };
+    responses: {
+      /** @description The code, shown once. */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["PairingCode"];
+        };
+      };
+      /** @description A wrong, expired or other-purpose `stepUpCode` (`INVALID_CODE`), or an invalid request (`BAD_REQUEST`). */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No valid session (`UNAUTHENTICATED`). */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description `BAD_ORIGIN`, `CHILD_NOT_ALLOWED`, `SUSPENDED`, `ONBOARDING_REQUIRED` (onboarding incomplete, or a re-prompt after a `MIN_AGE` rise), `ADULT_CONFIRMATION_REQUIRED` (no adult confirmation for the current `adultAge`), `STEP_UP_REQUIRED` (no `stepUpCode` outside the household step-up window), `CONSENT_REQUIRED` (the child's consent was given to older wording). */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not one of your child profiles (`NOT_FOUND`); with `CHILD_PROFILES` off, also the `404` of an unregistered path (06 §9.1). */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Body over 16 kB (`TOO_LARGE`). */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description A body that isn't `application/json` (`UNSUPPORTED_MEDIA_TYPE`). */
+      415: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Too many writes, pairing codes today, or step-up code attempts (`RATE_LIMITED`). */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Unexpected error. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  listChildDevices: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description The child's devices. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ChildDeviceList"];
+        };
+      };
+      /** @description Invalid request (`BAD_REQUEST`). */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No valid session (`UNAUTHENTICATED`). */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description `CHILD_NOT_ALLOWED` (a child profile's session) or `SUSPENDED`. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not one of your child profiles (`NOT_FOUND`); with `CHILD_PROFILES` off, also the `404` of an unregistered path (06 §9.1). */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Unexpected error. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  signOutChildDevices: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Signed out everywhere. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Invalid request (`BAD_REQUEST`). */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No valid session (`UNAUTHENTICATED`). */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description `BAD_ORIGIN`, `CHILD_NOT_ALLOWED` or `SUSPENDED`. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not one of your child profiles (`NOT_FOUND`); with `CHILD_PROFILES` off, also the `404` of an unregistered path (06 §9.1). */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Too many writes (`RATE_LIMITED`). */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Unexpected error. */
+      500: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+    };
+  };
+  signOutChildDevice: {
+    parameters: {
+      query?: never;
+      header?: never;
+      path: {
+        id: string;
+        sessionId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Signed out. */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Invalid request (`BAD_REQUEST`). */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description No valid session (`UNAUTHENTICATED`). */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description `BAD_ORIGIN`, `CHILD_NOT_ALLOWED` or `SUSPENDED`. */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Not one of your child profiles, or not one of its devices (`NOT_FOUND`); with `CHILD_PROFILES` off, also the `404` of an unregistered path (06 §9.1). */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          "application/json": components["schemas"]["ErrorResponse"];
+        };
+      };
+      /** @description Too many writes (`RATE_LIMITED`). */
       429: {
         headers: {
           [name: string]: unknown;

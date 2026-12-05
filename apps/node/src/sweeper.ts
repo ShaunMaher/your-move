@@ -20,6 +20,8 @@ export const NODE_LOBBIES_PER_RUN = 100;
 
 /** Expired join links one Node sweep run deletes at most (03 §8, alpha A18). */
 export const NODE_JOIN_LINKS_PER_RUN = 1000;
+/** Expired pairing codes one Node sweep run deletes at most (03 §8, alpha A34). */
+export const NODE_PAIRING_CODES_PER_RUN = 1000;
 
 /**
  * Steps one Node sweep run's unfinished account deletions take at most (03 §8, 09 §3, alpha A33):

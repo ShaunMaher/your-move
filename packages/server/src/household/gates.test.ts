@@ -1,7 +1,8 @@
 /**
  * The household gates' order and the strictest-field rule (06 §9.2, alpha A33). The routes' own
  * tests run the gates over HTTP; these pin what A33's routes can't reach yet: the consent gate of
- * an **adult** action about one child (A34's pairing code and A35's link routes use it).
+ * an **adult** action about one child (A34's pairing code and A35's link routes use it), and the
+ * recent sign-in that stands in for a pairing code's step-up (alpha A34).
  */
 import type { Context } from "hono";
 import { describe, expect, it } from "vitest";
@@ -37,12 +38,12 @@ function user(overrides: Partial<UserRecord> = {}): UserRecord {
   };
 }
 
-function session(householdStepUpUntil: number | null): SessionRecord {
+function session(householdStepUpUntil: number | null, createdAt = NOW): SessionRecord {
   return {
     id: "s",
     userId: "sam",
     tokenHash: "h",
-    createdAt: NOW,
+    createdAt,
     lastSeenAt: NOW,
     expiresAt: NOW + 1,
     userAgent: null,
@@ -51,8 +52,8 @@ function session(householdStepUpUntil: number | null): SessionRecord {
 }
 
 /** Only `c.get("session")` is read before the step-up's own code check. */
-function context(who: UserRecord, until: number | null): Context<AppEnv> {
-  const active = { user: who, session: session(until), manager: null };
+function context(who: UserRecord, until: number | null, createdAt = NOW): Context<AppEnv> {
+  const active = { user: who, session: session(until, createdAt), manager: null };
   return { get: () => active } as unknown as Context<AppEnv>;
 }
 
@@ -104,5 +105,41 @@ describe("the adult gate's order (06 §9.2)", () => {
     const outcome = gate(who, until, consent);
     if (refusal === null) await expect(outcome).resolves.toBeUndefined();
     else await expect(outcome).rejects.toMatchObject({ code: refusal });
+  });
+});
+
+describe("a sign-in in the last 15 minutes (06 §9.2: the pairing code's step-up)", () => {
+  const MINUTE = 60_000;
+  const pairing = (who: UserRecord, signedInAgo: number, recentSignIn = true) =>
+    passGate(deps, context(who, null, NOW - signedInAgo), "adult", {
+      purpose: "child_pair",
+      stepUpCode: undefined,
+      consentVersion: "1",
+      recentSignIn,
+    });
+
+  it.each<[string, number, boolean, string | null]>([
+    ["just signed in", 0, true, null],
+    ["signed in exactly 15 minutes ago", 15 * MINUTE, true, null],
+    ["signed in 15 minutes and 1 ms ago", 15 * MINUTE + 1, true, "STEP_UP_REQUIRED"],
+    ["just signed in, for an action that doesn't accept it", 0, false, "STEP_UP_REQUIRED"],
+  ])("%s", async (_what, ago, recentSignIn, refusal) => {
+    const outcome = pairing(user(), ago, recentSignIn);
+    if (refusal === null) await expect(outcome).resolves.toBeUndefined();
+    else await expect(outcome).rejects.toMatchObject({ code: refusal });
+  });
+
+  it("never stands in for the gates before the step-up", async () => {
+    await expect(pairing(user({ adultAttestedAge: null }), 0)).rejects.toMatchObject({
+      code: "ADULT_CONFIRMATION_REQUIRED",
+    });
+    await expect(
+      passGate(deps, context(user(), null), "adult", {
+        purpose: "child_pair",
+        stepUpCode: undefined,
+        consentVersion: "0",
+        recentSignIn: true,
+      }),
+    ).rejects.toMatchObject({ code: "CONSENT_REQUIRED" });
   });
 });

@@ -265,7 +265,13 @@ describe("a child's session (06 §9.5)", () => {
       kind: "child",
       email: null,
       displayName: "Leo",
-      settings: { whoCanAddMe: "nobody", emailNudges: false, theme: "system" },
+      // Notifications only as its adult sets them (alpha A34): off unless turned on.
+      settings: {
+        whoCanAddMe: "nobody",
+        emailNudges: false,
+        theme: "system",
+        notifications: false,
+      },
       ageAttested: true,
       needsOnboarding: false,
       isAdmin: false,
@@ -274,6 +280,11 @@ describe("a child's session (06 §9.5)", () => {
     });
     const adult = await get(await adultPlayer(adultId), "/api/v1/me");
     expect(adult.body).toMatchObject({ managesChildren: true, adultAttested: true });
+    expect((adult.body["settings"] as Record<string, unknown>)["notifications"]).toBeUndefined();
+    const allowed = await seedChild(adultId, { notifications: true });
+    expect((await get(allowed, "/api/v1/me")).body).toMatchObject({
+      settings: { notifications: true },
+    });
   });
 
   it.each([

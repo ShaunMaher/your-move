@@ -10,6 +10,7 @@ import { Dialog } from "../Dialog.js";
 import type { GameEnvelope, Player } from "../game-api.js";
 import { seatLabel } from "../game-text.js";
 import { Link } from "../router.js";
+import { ChildNotice } from "./ChildNotice.js";
 import { JoinLinkPanel, type MadeLink } from "./JoinLinkPanel.js";
 import { Page } from "./Page.js";
 import { Problem } from "./Problem.js";
@@ -152,6 +153,7 @@ export function Lobby({
   return (
     <Page appName={appName} nav={<Link to="/">Home</Link>}>
       <h1 tabIndex={-1}>{gameName} lobby</h1>
+      <ChildNotice />
       <p role="status">{notice ?? status}</p>
       <section className="card stack" aria-labelledby="lobby-players">
         <h2 id="lobby-players">Players</h2>

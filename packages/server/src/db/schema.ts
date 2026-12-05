@@ -563,9 +563,13 @@ export const AUTH_EVENT_TYPES = [
   "token_rejected",
   "agent_created",
   "agent_deleted",
-  // Child profiles (06 §9.11), with the adult's id; A34 and A35 add the rest of the list.
+  // Child profiles (06 §9.11), with the adult's id except `child_paired` (the child's, with the
+  // IP hash); A35 adds the rest of the list.
   "child_created",
   "child_deleted",
+  "child_pairing_code_created",
+  "child_paired",
+  "child_device_signed_out",
 ] as const;
 
 export const authEvents = sqliteTable(

@@ -15,11 +15,13 @@ import type { ApiClient } from "@your-move/api-client";
 import type { BoardProps, GameClientModule } from "@your-move/sdk/client";
 import { useEffect, useRef, useState } from "react";
 
+import { useChildMode } from "../child-mode.js";
 import { Dialog } from "../Dialog.js";
 import { FEEDBACK_PATH, feedbackState, SCREEN } from "../feedback-entry.js";
 import type { GameEnvelope, Player } from "../game-api.js";
 import { DELETED_PLAYER, endReasonText, seatLabel } from "../game-text.js";
 import { Link, navigate } from "../router.js";
+import { ChildNotice } from "./ChildNotice.js";
 import { History } from "./History.js";
 import { Problem } from "./Problem.js";
 import { SourceLink } from "./SourceLink.js";
@@ -266,6 +268,8 @@ function Results({
   const asked = needed.filter((person) => !hidden.has(person.userId));
   const creator = game.players.find((player) => player.isCreator);
   const youCreated = creator?.isYou === true;
+  // A child's rematch comes with its game creation in A36 (07 §1 Child mode).
+  const child = useChildMode() !== null;
   async function add(person: Addable): Promise<string | null> {
     const failure = await onAddPlayer(person.userId);
     if (failure === null) setAdded((now) => new Map(now).set(person.userId, person.displayName));
@@ -303,6 +307,7 @@ function Results({
   return (
     <section className="card stack" aria-labelledby="results-heading">
       <h2 id="results-heading">{title}</h2>
+      <ChildNotice />
       {reason === "" ? null : <p>{reason}</p>}
       {ranked ? (
         <ol className="results">
@@ -336,7 +341,7 @@ function Results({
           ))}
         </div>
       ) : null}
-      {game.status === "finished" && game.rematch !== undefined ? (
+      {game.status === "finished" && game.rematch !== undefined && !child ? (
         <RematchButton
           label={rematch}
           onRematch={rematchOrAsk}
@@ -347,7 +352,7 @@ function Results({
           }
         />
       ) : null}
-      <Link to="/" className={rematch === null ? "button" : "button secondary"}>
+      <Link to="/" className={rematch === null || child ? "button" : "button secondary"}>
         Back to games
       </Link>
     </section>
@@ -364,6 +369,8 @@ export function Frame(props: FrameProps) {
   const over = game.status !== "active";
   const canResign = game.status === "active" && game.yourSeat !== null && game.available;
   const seated = game.players.filter((player) => player.seat !== null);
+  // A child has no Report a problem (07 §1 Child mode) and starts no games until A36.
+  const child = useChildMode() !== null;
 
   function close() {
     setPanel(null);
@@ -478,10 +485,13 @@ export function Frame(props: FrameProps) {
             <Link to="/" className="button secondary">
               Your games
             </Link>
-            <Link to="/new" className="button secondary">
-              New game
-            </Link>
+            {child ? null : (
+              <Link to="/new" className="button secondary">
+                New game
+              </Link>
+            )}
           </nav>
+          <ChildNotice />
           <dl className="details">
             <dt>Game</dt>
             <dd>{gameName}</dd>
@@ -515,16 +525,18 @@ export function Frame(props: FrameProps) {
             >
               History
             </button>
-            <button
-              type="button"
-              className="button secondary"
-              onClick={() => {
-                // Where problems are noticed: "Something's not working" chosen already (07 §1).
-                navigate(FEEDBACK_PATH, { state: feedbackState(SCREEN.game, true) });
-              }}
-            >
-              Report a problem
-            </button>
+            {child ? null : (
+              <button
+                type="button"
+                className="button secondary"
+                onClick={() => {
+                  // Where problems are noticed: "Something's not working" chosen already (07 §1).
+                  navigate(FEEDBACK_PATH, { state: feedbackState(SCREEN.game, true) });
+                }}
+              >
+                Report a problem
+              </button>
+            )}
             {sourceUrl === undefined ? null : (
               <SourceLink url={sourceUrl} className="button secondary" />
             )}

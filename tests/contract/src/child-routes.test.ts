@@ -37,6 +37,7 @@ const PUBLIC = new Set([
   "GET /api/v1/games/types/:type/schemas",
   "POST /api/v1/auth/otp/request",
   "POST /api/v1/auth/otp/verify",
+  "POST /api/v1/auth/pair",
   "GET /api/v1/email/unsubscribe",
   "POST /api/v1/email/unsubscribe",
 ]);

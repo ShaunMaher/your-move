@@ -39,6 +39,9 @@ services:
       PRIVACY_RETENTION: ${PRIVACY_RETENTION:-}
       SOURCE_URL: ${SOURCE_URL:-}
       ADMIN_EMAILS: ${ADMIN_EMAILS:-}
+      # Child profiles (06 §9, docs/deploy.md): off unless set to true; ADULT_AGE empty keeps 18.
+      CHILD_PROFILES: ${CHILD_PROFILES:-false}
+      ADULT_AGE: ${ADULT_AGE:-}
       EMAIL_PROVIDER: gmail
       EMAIL_FROM: ${EMAIL_FROM:?set EMAIL_FROM to "Name" <address>}
       GMAIL_SENDER: ${GMAIL_SENDER:?set GMAIL_SENDER to the sender user's address (EMAIL_FROM's address)}

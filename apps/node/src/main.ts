@@ -38,6 +38,7 @@ import {
   NODE_CLAIMS_PER_RUN,
   NODE_DELETION_STEPS_PER_RUN,
   NODE_JOIN_LINKS_PER_RUN,
+  NODE_PAIRING_CODES_PER_RUN,
   NODE_LOBBIES_PER_RUN,
   NODE_NUDGES_PER_RUN,
   startSweeper,
@@ -188,6 +189,7 @@ const sweeper = startSweeper(
     claimsPerRun: NODE_CLAIMS_PER_RUN,
     lobbiesPerRun: NODE_LOBBIES_PER_RUN,
     joinLinksPerRun: NODE_JOIN_LINKS_PER_RUN,
+    pairingCodesPerRun: NODE_PAIRING_CODES_PER_RUN,
     deletionStepsPerRun: NODE_DELETION_STEPS_PER_RUN,
   }),
 );

@@ -30,6 +30,7 @@ describe("workerRuntime", () => {
       claimsPerRun: 1,
       lobbiesPerRun: 1,
       joinLinksPerRun: 100,
+      pairingCodesPerRun: 100,
       deletionStepsPerRun: 0,
     });
     expect(createDeletionSweep).toHaveBeenCalledWith({ platform, games: [], stepsPerRun: 3 });

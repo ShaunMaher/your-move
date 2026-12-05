@@ -9,6 +9,7 @@ const PER_RUN = {
   claimsPerRun: 10,
   lobbiesPerRun: 10,
   joinLinksPerRun: 10,
+  pairingCodesPerRun: 10,
   deletionStepsPerRun: 10,
 };
 
@@ -21,10 +22,11 @@ describe("sweep", () => {
       lobbies: null,
       claims: null,
       joinLinks: null,
+      pairingCodes: null,
       nudges: null,
       deletions: null,
     });
-    for (const step of ["lobbies", "claims", "joinLinks", "nudges", "deletions"]) {
+    for (const step of ["lobbies", "claims", "joinLinks", "pairingCodes", "nudges", "deletions"]) {
       expect(platform.lines).toContainEqual(
         expect.objectContaining({
           level: "error",
@@ -40,6 +42,7 @@ describe("sweep", () => {
       lobbiesFailedStep: true,
       claimsFailedStep: true,
       joinLinksFailedStep: true,
+      pairingCodesFailedStep: true,
       nudgesFailedStep: true,
       deletionsFailedStep: true,
     });
@@ -59,6 +62,7 @@ describe("sweep", () => {
       joinLinks: { ...platform.repos.joinLinks, deleteExpired: () => Promise.resolve(2) },
       household: {
         ...platform.repos.household,
+        deleteExpiredPairingCodes: () => Promise.resolve(3),
         pendingDeletions: () => Promise.resolve([]),
         stalledDeletions: () => Promise.resolve(0),
       },
@@ -68,6 +72,7 @@ describe("sweep", () => {
       lobbies: 0,
       claims: { claimed: 0, skipped: 0 },
       joinLinks: 2,
+      pairingCodes: 3,
       nudges: { due: 0, sent: 0, failed: 0, skipped: 0, capped: false },
       deletions: 0,
     });
@@ -76,6 +81,7 @@ describe("sweep", () => {
       lobbiesDue: 0,
       invitesClaimed: 0,
       joinLinksExpired: 2,
+      pairingCodesExpired: 3,
       nudgesSent: 0,
       accountDeletionsFinished: 0,
     });
