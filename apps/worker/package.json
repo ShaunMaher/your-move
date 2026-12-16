@@ -15,13 +15,14 @@
     "build": "tsx scripts/prepare-assets.ts && wrangler deploy --dry-run --config wrangler.example.toml --outdir dist/worker --metafile dist/bundle-meta.json && tsx scripts/record-inputs.ts && tsx ../../scripts/src/bin/cf-build-id.ts"
   },
   "dependencies": {
+    "@your-move/api-client": "workspace:*",
+    "@your-move/dictionary": "workspace:*",
     "@your-move/server": "workspace:*",
     "drizzle-orm": "catalog:"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "catalog:",
     "@types/node": "catalog:",
-    "@your-move/dictionary": "workspace:*",
     "@your-move/web": "workspace:*",
     "tsx": "catalog:",
     "vitest": "catalog:",

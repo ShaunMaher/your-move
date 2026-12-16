@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { gamePackageRules } from "@your-move/testkit/depcruise";
 
 const NOT_A_TEST = "(?<!\\.test\\.tsx?)$";
+const WORKER_ENTRY = "^apps/worker/src/index[.]ts$";
 const CORE = { dependencyTypes: ["core"] };
 
 /** @type {import("dependency-cruiser").IConfiguration} */
@@ -41,8 +42,27 @@ export default {
       name: "not-to-unresolvable",
       comment: "Every import must resolve (run `pnpm games:generate` first for generated/).",
       severity: "error",
-      from: {},
+      from: { pathNot: WORKER_ENTRY },
       to: { couldNotResolve: true },
+    },
+    {
+      name: "worker-entry-not-to-unresolvable",
+      comment:
+        "The same for the Worker's entry, except the module workerd provides and the dictionaries' index, which only the dictionary build writes: bundling fails without it.",
+      severity: "error",
+      from: { path: WORKER_ENTRY },
+      to: {
+        couldNotResolve: true,
+        pathNot: ["^cloudflare:workers$", "^@your-move/dictionary/served-index[.]json$"],
+      },
+    },
+    {
+      name: "cloudflare-modules-only-in-worker",
+      comment:
+        "Only the Worker imports workerd's own modules (03 §1): `cloudflare:workers` gives any importer every secret.",
+      severity: "error",
+      from: { pathNot: "^apps/worker/src/" },
+      to: { path: "^cloudflare:" },
     },
 
     // Game packages: the testkit's ruleset, one rule set for every games/<id>.

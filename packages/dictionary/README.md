@@ -78,8 +78,9 @@ faggoting and faggotings) was removed by owner decision.
 - `served/`: what the runtimes publish (words §9.4, 03 §10): `index.json` again, and each
   `words.txt` (with its `.gz` and `.br` copies) under its versioned, hashed `servedFileName`,
   `<id>-v<version>.<16 hex digits of wordsSha256>.txt`. The Node build copies it to
-  `apps/node/dist/dictionaries`, the Worker build into its static assets; clients download each
-  list at `servedPath(manifest)`, `/assets/dictionaries/<name>`.
+  `apps/node/dist/dictionaries` and the Worker build into its static assets. Clients download each
+  list at `servedPath(manifest)`, `/assets/dictionaries/<name>`. The Worker also bundles the index,
+  as `@your-move/dictionary/served-index.json`.
 
 Tests elsewhere in the workspace that need a real list (the words engine's property tests) build
 one in memory, writing nothing, with `buildBuiltin(id)` from `@your-move/dictionary/builder`.
@@ -98,8 +99,8 @@ const enable = await provider.load("enable"); // { id, version, has(word) }, cac
 
 `loadText` is the runtime's choice (03 §10): a bundled text module on Workers while the bundle
 budget allows, a static asset fetched once per isolate beyond it, a file read on Node. The provider
-checks the loaded text's size and SHA-256 against the manifest before its first use, shares one
-load between concurrent first uses and retries after a failed load. `checkWordList` is the
+checks the loaded text's size and SHA-256 against the manifest before its first use, keeps the
+finished list (never a pending load, 03 §10) and retries after a failed load. `checkWordList` is the
 one-pass format validation that uploaded lists will need (M6); it doesn't apply removals.
 
 ## Measurements (10 M1, 03 §10)

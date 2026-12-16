@@ -24,6 +24,13 @@ app, the MCP server (02 §9.4) and anyone else's tools are clients of the same A
   JSON Schema generated from the module's Zod schemas), and its rules at
   `GET /api/v1/games/types/:type/rules?version=` (**public**; the manifest's Markdown, 02 §7.2;
   latest rules version by default).
+- **The document is never generated at startup**: that takes tens of milliseconds of CPU, for
+  something most processes are never asked for. The Node server generates it from its routes at the
+  first request for it and keeps it. On Workers one request may not take that long (09 §3), so the
+  Worker bundles the committed document, `packages/api-client/openapi/v1.json`, and fills in its
+  title. `APP_NAME`, in the title, is the only configuration in the document. It stays true to the
+  routes because CI regenerates the committed file and fails on any difference (11 §3), and a test
+  compares what the Worker serves, byte for byte, with what its own routes generate.
 - The Admin API (§Admin API) has its own document, `GET /api/v1/admin/openapi.json`, served only to
   admins; it is never part of the public document.
 - **Compatibility within v1 is additive only**: new endpoints, new optional request fields, new

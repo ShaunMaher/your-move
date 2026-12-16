@@ -447,6 +447,7 @@ describe("sendTransitionPushes and the per-transition cap (A8-R2-3)", () => {
       },
       push: {
         enabled: true,
+        verifyKeys: () => Promise.resolve(),
         send: (target: { endpoint: string }) => {
           sentTo.push(target.endpoint);
           return Promise.resolve({ kind: "delivered" as const });
@@ -512,6 +513,7 @@ describe("the invitation push (alpha A20, 06 §6.2, T18)", () => {
       },
       push: {
         enabled: true,
+        verifyKeys: () => Promise.resolve(),
         send: (target: { endpoint: string }) => {
           sentTo.push(target.endpoint.split("/").at(-1) ?? "");
           return Promise.resolve({ kind: "delivered" as const });

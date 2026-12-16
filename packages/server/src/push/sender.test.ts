@@ -136,6 +136,20 @@ describe("the Web Push sender", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it("checks the key pair once for a batch of sends that verifyKeys comes before", async () => {
+    const { sender, calls } = setup();
+    const to = (await target()).target;
+    const verify = vi.spyOn(crypto.subtle, "verify");
+    try {
+      await sender.verifyKeys();
+      await Promise.all([1, 2, 3].map(() => sender.send(to, MESSAGE)));
+      expect(verify).toHaveBeenCalledTimes(1);
+      expect(calls).toHaveLength(3);
+    } finally {
+      verify.mockRestore();
+    }
+  });
+
   it("alerts once and sends nothing when the VAPID keys don't match", async () => {
     const other = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, [
       "sign",

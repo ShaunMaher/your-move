@@ -160,10 +160,13 @@ export function dictionaryIssues(
   { vars }: Pick<DeploySettings, "vars">,
   built: readonly string[],
 ): readonly string[] {
-  return (vars["DICTIONARIES_ENABLED"]?.split(",") ?? [])
-    .map((id) => id.trim())
-    .filter((id) => !built.includes(id))
-    .map((id) => `DICTIONARIES_ENABLED: "${id}" is not a built-in dictionary of this build`);
+  return (vars["DICTIONARIES_ENABLED"]?.split(",") ?? []).flatMap((id, index) =>
+    built.includes(id.trim())
+      ? []
+      : [
+          `DICTIONARIES_ENABLED: entry ${String(index + 1)} is not a built-in dictionary of this build`,
+        ],
+  );
 }
 
 /** The host of an origin a custom domain can serve, or null. */

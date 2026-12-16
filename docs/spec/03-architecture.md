@@ -111,11 +111,11 @@ interface Platform {
 ```
 
 **Background work is per request.** `waitUntil` is not a `Platform` member: on Workers it belongs
-to each request's `ctx`, and an app built once per isolate must not capture one. The runtime passes
-an execution context with every request (`app.fetch(request, env, ctx)`: the Worker's own `ctx`;
-on Node, one whose `waitUntil` tracks the task so shutdown waits for it), and the core reaches it
-through Hono's `c.executionCtx.waitUntil`. Background tasks start after the response and their
-errors are logged by class only.
+to each request's `ctx`, and an app built once per isolate, outside any request (09 §3), must not
+capture one. The runtime passes an execution context with every request
+(`app.fetch(request, env, ctx)`: the Worker's own `ctx`; on Node, one whose `waitUntil` tracks the
+task so shutdown waits for it), and the core reaches it through Hono's `c.executionCtx.waitUntil`.
+Background tasks start after the response and their errors are logged by class only.
 
 **Database boundary.** Drizzle's D1 driver is async and supports `batch()` but not interactive
 transactions; `node:sqlite` is synchronous and has transactions but no batch API. So core code
@@ -507,6 +507,11 @@ row updates that check the game's version without bumping it (02 §4, §5.2):
   list as a text module; the real startup time is recorded from the beta deployment, 10).
   Each built-in list is checked against its manifest's size and SHA-256 once per load, before
   first use.
+- **Only finished values are shared between requests.** On Workers, I/O belongs to the request that
+  started it, and if that request ends first its promises never settle, for anyone. So whatever the
+  core keeps between requests (a loaded word list, an email access token, derived keys) is kept once
+  it is finished, never as a pending promise. Simultaneous first uses each do the work, and a
+  request that ends early doesn't affect later ones.
 - **Served layout (alpha A2).** The dictionary build also writes `generated/served/`: the index
   (`index.json`) and each word list, with its `.gz` and `.br` copies, under its versioned, hashed
   name `<id>-v<version>.<first 16 hex digits of wordsSha256>.txt`. Clients download it at
@@ -514,13 +519,13 @@ row updates that check the game's version without bumping it (02 §4, §5.2):
   §9.4), cached as immutable like every hashed asset. The index is unversioned, so it is never
   published under `/assets/`: on Cloudflare the build copies the word lists (without the `.gz` and
   `.br` copies, as Cloudflare compresses static assets itself) into the static assets and the index
-  to `/dictionaries/index.json`, which Cloudflare's default revalidates, and the Worker reads the
-  index (once per isolate, when the app is built) and each list (on first use) through the
-  `ASSETS` binding; on Node the build copies the layout to `dist/dictionaries`, which the server
-  reads from disk, serving only the word lists (with their precompressed copies). Around the
-  runtime's `loadText` the core adds a 10 s timeout, and it remembers any failure of the whole
-  load (a list whose size or hash doesn't match its manifest included) for 30 s before fetching
-  or hashing that list again (10 M3).
+  to `/dictionaries/index.json`, which Cloudflare's default revalidates and `pnpm cf:deploy` checks
+  the settings against. The Worker has the index in its bundle, because it builds the app where it
+  can do no I/O (09 §3), and reads each list, on first use, through the `ASSETS` binding; on Node
+  the build copies the layout to `dist/dictionaries`, which the server reads from disk, serving only
+  the word lists (with their precompressed copies). Around the runtime's `loadText` the core adds a
+  10 s timeout, and it remembers any failure of the whole load (a list whose size or hash doesn't
+  match its manifest included) for 30 s before fetching or hashing that list again (10 M3).
 - `serverOnly` dictionaries (operator and uploaded, words §9.5) are loaded from `BlobStore` on first
   use into an in-memory LRU cache **sized by bytes** (default 60 MB per isolate or process, below the
   Worker's 128 MB limit). Lookup is a binary search over the raw sorted text with no index build,

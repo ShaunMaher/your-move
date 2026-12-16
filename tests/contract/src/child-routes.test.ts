@@ -21,7 +21,7 @@ import { engines } from "@your-move/game-example/engine";
 import { manifest } from "@your-move/game-example/manifest";
 import { createNodeApp } from "@your-move/node";
 import { createHarness, type Harness, PROD_ENV, T0 } from "@your-move/node/test-harness";
-import { type InstalledGame, normaliseAddress } from "@your-move/server";
+import { type InstalledGame, normaliseAddress, openApiDocument } from "@your-move/server";
 import { childInvariantViolations, createSession } from "@your-move/server/testing";
 import { workerRuntime } from "@your-move/worker/runtime";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -128,7 +128,7 @@ function compositions(h: Harness, staticRoot: string): Composition[] {
     staticRoot,
     dictionariesRoot: staticRoot,
   });
-  const worker = workerRuntime(h.platform, GAMES).app;
+  const worker = workerRuntime(h.platform, GAMES, openApiDocument(node, "Test")).app;
   // The Node platform reads the client address from the socket peer (trusted loopback here).
   const env = { incoming: { socket: { remoteAddress: "127.0.0.1" } } };
   const ctx = {

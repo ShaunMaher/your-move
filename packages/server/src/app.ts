@@ -15,7 +15,7 @@ import { matchedRoutes } from "hono/route";
 import { registerAuthRoutes } from "./auth/routes.js";
 import { readSessionCookie } from "./auth/session.js";
 import { isLocalDev } from "./config/local-dev.js";
-import { deriveSubkeys, type Subkeys } from "./crypto/subkeys.js";
+import { deriveSubkeys } from "./crypto/subkeys.js";
 import { registerUnsubscribeRoutes } from "./email/unsubscribe-routes.js";
 import { registerFeedbackRoutes } from "./feedback/routes.js";
 import { EngineFault } from "./games/engine-fault.js";
@@ -34,6 +34,7 @@ import { apiBodyLimit, requestRules } from "./http/request-rules.js";
 import { API_CACHE_CONTROL, securityHeadersMiddleware } from "./http/security-headers.js";
 import type { AppEnv, Platform } from "./platform.js";
 import { registerPushRoutes } from "./push/routes.js";
+import { settledOnce } from "./settled.js";
 
 export type { AppEnv, Platform } from "./platform.js";
 export type { InstalledGame } from "./games/registry.js";
@@ -65,6 +66,12 @@ export interface AppOptions {
    * per-request budget (09 §3): Node 50, the Worker 0 (step 1 only).
    */
   readonly deletionSteps: number;
+  /**
+   * The public OpenAPI document, already generated from these same routes (05 §Versioning); only
+   * its title is replaced. Omitted, it is built from the routes by the first request for it, which
+   * takes far more CPU than a Workers request may use (09 §3).
+   */
+  readonly openApiDocument?: OpenApiDocument;
 }
 
 /** The HTTP application `createApp` returns. */
@@ -275,8 +282,7 @@ export function createApp(options: AppOptions): App {
     }),
   );
 
-  let subkeys: Promise<Subkeys> | null = null;
-  const keys = (): Promise<Subkeys> => (subkeys ??= deriveSubkeys(config.appSecret));
+  const keys = settledOnce(() => deriveSubkeys(config.appSecret));
   const random = options.random ?? cryptoRandom;
   const deletion = accountDeletion({ platform, registry, random });
   registerAuthRoutes(app, {
@@ -320,8 +326,15 @@ export function createApp(options: AppOptions): App {
   }
 
   app.openAPIRegistry.registerComponent("securitySchemes", "sessionCookie", SESSION_COOKIE_SCHEME);
-  const document = openApiDocument(app, config.appName);
-  app.get("/api/v1/openapi.json", (c) => c.json(document, 200));
+  // Never built at startup: most processes and isolates are never asked for it (09 §3).
+  let document: OpenApiDocument | null = null;
+  app.get("/api/v1/openapi.json", (c) => {
+    document ??=
+      options.openApiDocument === undefined
+        ? openApiDocument(app, config.appName)
+        : titled(options.openApiDocument, config.appName);
+    return c.json(document, 200);
+  });
 
   // Server-handled paths never fall through to the SPA.
   for (const path of SERVER_PATHS) {
@@ -362,6 +375,13 @@ export function createApp(options: AppOptions): App {
   return app;
 }
 
+const documentTitle = (appName: string): string => `${appName} API`;
+
+/** A generated document under this instance's name, the only configuration in it. */
+function titled(document: OpenApiDocument, appName: string): OpenApiDocument {
+  return { ...document, info: { ...document.info, title: documentTitle(appName) } };
+}
+
 /**
  * The public OpenAPI 3.1 document for the routes registered on `app` (05 §Versioning). The title
  * comes from `APP_NAME`; nothing else in it depends on configuration.
@@ -370,7 +390,7 @@ export function openApiDocument(app: App, appName: string): OpenApiDocument {
   return app.getOpenAPI31Document({
     openapi: "3.1.0",
     info: {
-      title: `${appName} API`,
+      title: documentTitle(appName),
       version: "1",
       description:
         "The public HTTP API. Everything is under /api/v1; changes within v1 are additive only.",
