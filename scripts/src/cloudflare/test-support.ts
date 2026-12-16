@@ -22,10 +22,34 @@ export const SETTINGS_ENV: Readonly<Record<string, string>> = {
   D1_DATABASE_ID: DATABASE_ID,
   PUBLIC_URL: "https://beta.example.org",
   OPERATOR_CONTACT: "ops@example.org",
-  EMAIL_PROVIDER: "resend",
+  EMAIL_PROVIDER: "gmail",
+  GMAIL_SENDER: "no-reply@example.org",
   EMAIL_FROM: '"Games" <no-reply@example.org>',
 };
 
 export function testSettings(env: Readonly<Record<string, string>> = {}): DeploySettings {
   return readSettings({ ...SETTINGS_ENV, ...env }, { installed: INSTALLED, exact: true });
 }
+
+/** A build's dictionaries/index.json, with one dictionary: `enable`. */
+export const DICTIONARY_INDEX = {
+  dictionaries: [
+    {
+      id: "enable",
+      version: 1,
+      name: "ENABLE",
+      description: "A word list.",
+      language: "en",
+      licence: "Public domain",
+      sourceUrl: "https://example.org/words.txt",
+      sha256: "0".repeat(64),
+      distribution: "public",
+      wordCount: 1,
+      alphabet: ["a"],
+      wordsSha256: "0".repeat(64),
+      bytes: 3,
+      skipped: { length: 0, characters: 0 },
+    },
+  ],
+  globalRemovals: [],
+};

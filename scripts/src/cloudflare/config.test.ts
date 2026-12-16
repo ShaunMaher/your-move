@@ -30,7 +30,7 @@ describe("wranglerConfig (09 §3)", () => {
         },
       ],
       vars: testSettings().vars,
-      secrets: { required: ["APP_SECRET", "EMAIL_API_KEY"] },
+      secrets: { required: testSettings().requiredSecrets },
     });
   });
 
@@ -50,6 +50,7 @@ describe("wranglerConfig (09 §3)", () => {
       enabled: true,
       redact_query_string: true,
       logs: { enabled: true, invocation_logs: false },
+      traces: { enabled: false },
     });
   });
 

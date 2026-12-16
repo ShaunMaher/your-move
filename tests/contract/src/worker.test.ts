@@ -200,11 +200,12 @@ describe("Worker static assets (generated _headers)", () => {
 });
 
 describe("the check after a deploy (09 §6)", () => {
-  it("passes against this build, in one round", async () => {
+  it("passes against this build", async () => {
     const lines: string[] = [];
     await smoke({
       origin: CONTRACT_VARS.PUBLIC_URL,
-      serviceWorker: readFileSync(new URL("dist/assets/sw.js", WORKER_DIR), "utf8"),
+      buildId: readFileSync(new URL("dist/assets/build-id.txt", WORKER_DIR), "utf8").trim(),
+      rounds: 1,
       fetch: (input, init) =>
         send(new URL(input instanceof Request ? input.url : input).pathname, {
           headers: Object.fromEntries(new Headers(init?.headers)),

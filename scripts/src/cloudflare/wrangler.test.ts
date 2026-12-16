@@ -4,27 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { ACCOUNT_ID, DATABASE_ID, testSettings } from "./test-support.js";
-import { INPUT_FILE, redactor, wranglerProcess } from "./wrangler.js";
-
-describe("redactor", () => {
-  const settings = testSettings({ PRIVACY_RETENTION: "Logs are kept for 7 days.", MIN_AGE: "13" });
-  const redact = redactor(settings);
-
-  it("takes out the ids, the hostname and the variables", () => {
-    const text = redact(
-      `account ${ACCOUNT_ID}, database (${DATABASE_ID}), https://beta.example.org/x, beta.example.org, ops@example.org, 13 migrations`,
-    );
-    expect(text).toBe(
-      "account <account id>, database (<database id>), <PUBLIC_URL>/x, <hostname>, <OPERATOR_CONTACT>, 13 migrations",
-    );
-  });
-
-  it("takes out binding values wrangler has cut short", () => {
-    const line = '  env.PRIVACY_RETENTION ("Logs are kept f...")      Environment Variable';
-    expect(redact(line)).toBe("  env.PRIVACY_RETENTION (set)      Environment Variable");
-  });
-});
+import { INPUT_FILE, wranglerProcess } from "./wrangler.js";
 
 describe("wranglerProcess", () => {
   let directory: string;

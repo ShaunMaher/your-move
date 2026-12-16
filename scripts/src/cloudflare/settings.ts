@@ -103,6 +103,18 @@ const PLACEHOLDER_SECRETS: Readonly<Partial<Record<SecretName, string>>> = {
   VAPID_PRIVATE_KEY: Buffer.alloc(32, 1).toString("base64url"),
 };
 
+/** The providers whose sender runs on Workers; any other would deploy and then send nothing. */
+const WORKERS_EMAIL_PROVIDERS: readonly string[] = ["gmail"];
+
+/** Well-formed stand-ins for every secret these settings need, for running without the real ones. */
+export function standInSecrets({
+  requiredSecrets,
+}: Pick<DeploySettings, "requiredSecrets">): Readonly<Record<string, string>> {
+  return Object.fromEntries(
+    requiredSecrets.map((name) => [name, PLACEHOLDER_SECRETS[name] ?? "placeholder"]),
+  );
+}
+
 /** The secrets a Worker with these variables can't do without. */
 function secretsFor(vars: Env): SecretName[] {
   const names: SecretName[] = ["APP_SECRET"];
@@ -125,12 +137,9 @@ export function configIssues(
   secrets: Env,
   installed: Installed,
 ): readonly string[] {
-  const stand = Object.fromEntries(
-    settings.requiredSecrets.map((name) => [name, PLACEHOLDER_SECRETS[name]]),
-  );
   try {
     parseConfig(
-      { ...settings.vars, ...stand, ...secrets },
+      { ...settings.vars, ...standInSecrets(settings), ...secrets },
       {
         runtime: "cloudflare",
         installedGames: Object.entries(installed).map(([type, entry]) => ({
@@ -144,6 +153,17 @@ export function configIssues(
     if (error instanceof ConfigError) return error.issues;
     throw error;
   }
+}
+
+/** `DICTIONARIES_ENABLED` names only dictionaries the build has; the Worker would find out late. */
+export function dictionaryIssues(
+  { vars }: Pick<DeploySettings, "vars">,
+  built: readonly string[],
+): readonly string[] {
+  return (vars["DICTIONARIES_ENABLED"]?.split(",") ?? [])
+    .map((id) => id.trim())
+    .filter((id) => !built.includes(id))
+    .map((id) => `DICTIONARIES_ENABLED: "${id}" is not a built-in dictionary of this build`);
 }
 
 /** The host of an origin a custom domain can serve, or null. */
@@ -168,17 +188,17 @@ export interface ReadOptions {
    * typo. An environment is full of other names, which are ignored.
    */
   readonly exact: boolean;
-  /** Whether `CLOUDFLARE_API_TOKEN` must be there: in CI, where there is no `wrangler login`. */
-  readonly needsToken?: boolean;
+  /** `CLOUDFLARE_API_TOKEN` is needed and missing: in CI, where there is no `wrangler login`. */
+  readonly tokenMissing?: boolean;
 }
 
 /** Reads and checks the settings; throws {@link SettingsError} listing every problem. */
 export function readSettings(
   source: Env,
-  { installed, exact, needsToken = false }: ReadOptions,
+  { installed, exact, tokenMissing = false }: ReadOptions,
 ): DeploySettings {
   const issues: string[] = [];
-  if (needsToken && !source["CLOUDFLARE_API_TOKEN"]) {
+  if (tokenMissing) {
     issues.push('CLOUDFLARE_API_TOKEN: is required in CI (docs/deploy.md "Cloudflare Workers")');
   }
   // Empty counts as unset, as it does for the server (09 §1).
@@ -214,6 +234,12 @@ export function readSettings(
   const vars = Object.fromEntries(Object.entries(given).filter(([key]) => isAppVariable(key)));
   const requiredSecrets = secretsFor(vars);
   issues.push(...configIssues({ vars, requiredSecrets }, {}, installed));
+  const provider = vars["EMAIL_PROVIDER"];
+  if (provider !== undefined && !WORKERS_EMAIL_PROVIDERS.includes(provider)) {
+    issues.push(
+      `EMAIL_PROVIDER: this version sends email from Workers only with ${WORKERS_EMAIL_PROVIDERS.join(", ")}`,
+    );
+  }
   const hostname = customDomain(vars["PUBLIC_URL"] ?? "");
   if (vars["PUBLIC_URL"] !== undefined && hostname === null) {
     issues.push(

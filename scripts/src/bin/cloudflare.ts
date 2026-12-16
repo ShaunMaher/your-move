@@ -4,7 +4,7 @@
  * jobs run, so it must never import a game package (08 §6).
  *
  *   pnpm cf:deploy   [--settings <file>] [--secrets-dir <dir>] [--allow-orphans]
- *                    [--take-over-hostname] [--dry-run]
+ *                    [--take-over-hostname] [--replace-worker] [--dry-run]
  *   pnpm cf:migrate  [--settings <file>]
  *   pnpm cf:smoke    [--settings <file>]
  *   pnpm cf:config   [--settings <file>] --out <file>
@@ -14,14 +14,16 @@
  */
 import { lookup } from "node:dns/promises";
 import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { parseArgs, parseEnv } from "node:util";
 
 import { installedSchema } from "@your-move/server";
 
+import { cloudflareAccount } from "../cloudflare/account.js";
+import { deployableBuildId } from "../cloudflare/build.js";
 import { deployPaths, wranglerConfig } from "../cloudflare/config.js";
 import { type DeployContext, runDeploy, runMigrations } from "../cloudflare/deploy.js";
+import { localWorker } from "../cloudflare/local.js";
 import { readSecrets } from "../cloudflare/secrets.js";
 import { readSettings } from "../cloudflare/settings.js";
 import { smoke } from "../cloudflare/smoke.js";
@@ -57,37 +59,42 @@ run(`cf:${command}`, async () => {
       "secrets-dir": { type: "string" },
       "allow-orphans": { type: "boolean", default: false },
       "take-over-hostname": { type: "boolean", default: false },
+      "replace-worker": { type: "boolean", default: false },
       "dry-run": { type: "boolean", default: false },
       out: { type: "string" },
     },
   });
   const paths = deployPaths(ROOT_DIR);
   const installed = installedSchema.parse(JSON.parse(readFileSync(paths.installed, "utf8")));
+  const dryRun = values["dry-run"];
+  // A rehearsal reaches nothing of Cloudflare's, so its output holds only the settings, redacted.
+  const inCi = Boolean(process.env["CI"]) && !dryRun;
   const settings = readSettings(
     values.settings === undefined ? process.env : parseEnv(readFileSync(values.settings, "utf8")),
     {
       installed,
       exact: values.settings !== undefined,
-      needsToken:
-        process.env["CI"] !== undefined &&
-        (command === "migrate" || (command === "deploy" && !values["dry-run"])),
+      // Never a setting, so it is looked for in the environment even when those are in a file.
+      tokenMissing:
+        inCi &&
+        (command === "deploy" || command === "migrate") &&
+        !process.env["CLOUDFLARE_API_TOKEN"],
     },
   );
+  const wrangler = wranglerProcess(ROOT_DIR, process.env);
   const context: DeployContext = {
     settings,
     paths,
     installed,
-    wrangler: wranglerProcess(ROOT_DIR, process.env),
+    wrangler,
+    account: cloudflareAccount(settings, wrangler, process.env),
+    publicOutput: inCi,
     log,
   };
-  const checkServed = () =>
-    smoke({
-      origin: `https://${settings.hostname}`,
-      serviceWorker: readFileSync(join(paths.assets, "sw.js"), "utf8"),
-      fetch,
-      sleep,
-      log,
-    });
+  // On this machine there is nothing to wait for but the Worker starting.
+  const timing = dryRun ? { rounds: 1, delayMs: 1_000, limitMs: 30_000 } : {};
+  const check = (origin: string, buildId: string) =>
+    smoke({ origin, buildId, fetch, sleep, log, ...timing });
 
   switch (command) {
     case "deploy": {
@@ -99,16 +106,18 @@ run(`cf:${command}`, async () => {
         secrets,
         allowOrphans: values["allow-orphans"],
         takeOverHostname: values["take-over-hostname"],
-        dryRun: values["dry-run"],
+        replaceWorker: values["replace-worker"],
+        dryRun,
         resolves,
+        startLocal: localWorker(ROOT_DIR, process.env),
+        check,
       });
-      if (!values["dry-run"]) await checkServed();
       return;
     }
     case "migrate":
       return runMigrations(context);
     case "smoke":
-      return checkServed();
+      return check(`https://${settings.hostname}`, deployableBuildId(paths));
     case "config": {
       if (values.out === undefined) fail("cf:config", ["pass --out <file>"]);
       const file = checkOutFile(values.out, ROOT_DIR);

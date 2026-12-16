@@ -14,7 +14,7 @@ import {
 /**
  * What one Cron Trigger invocation does at most (03 §7, §8; 09 §3 has the arithmetic): one overdue
  * lobby expired, one email-invite seat claimed, up to 100 expired join links and 100 expired pairing
- * codes deleted and 2 email nudges, about 30 D1 queries. These and the caps below were set when
+ * codes deleted and 2 email nudges, at most 28 D1 queries. These and the caps below were set when
  * every statement of a batch was counted as a query; a batch counts as one, so they leave room,
  * and stay until the beta deployment has been measured (10).
  */
@@ -31,14 +31,14 @@ const WORKER_PAIRING_CODES_PER_RUN = 100;
  */
 const WORKER_ONBOARDING_CLAIMS = 8;
 /**
- * Lobbies one block changes at most (05 §Blocks): 3 queries each, about 25 for the request (09 §3);
+ * Lobbies one block changes at most (05 §Blocks): 2 queries each, 19 for the request (09 §3);
  * a repeat changes any left.
  */
 const WORKER_BLOCK_LOBBIES = 6;
 /**
  * Account deletion (04 §Account deletion, 09 §3): a request does step 1 only (mark, sign out); the
  * game steps and the finishing batches run in a Cron Trigger invocation of their own
- * (`DELETION_CRON`), 3 steps a run, at most 27 queries.
+ * (`DELETION_CRON`), 3 steps a run, at most 24 queries.
  */
 const WORKER_DELETION_STEPS = 0;
 const WORKER_DELETION_STEPS_PER_RUN = 3;

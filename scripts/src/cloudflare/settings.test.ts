@@ -30,6 +30,7 @@ describe("readSettings", () => {
     expect(Object.keys(settings.vars).sort()).toEqual([
       "EMAIL_FROM",
       "EMAIL_PROVIDER",
+      "GMAIL_SENDER",
       "LIMIT_WRITES_USER_MINUTE",
       "OPERATOR_CONTACT",
       "PUBLIC_URL",
@@ -38,16 +39,16 @@ describe("readSettings", () => {
 
   it("names every missing variable at once", () => {
     const text = issues({}, false).join("\n");
-    for (const name of Object.keys(SETTINGS_ENV)) expect(text).toContain(`${name}: is required`);
+    // GMAIL_SENDER only once EMAIL_PROVIDER names gmail.
+    const { GMAIL_SENDER, ...always } = SETTINGS_ENV;
+    expect(GMAIL_SENDER).toBeDefined();
+    for (const name of Object.keys(always)) expect(text).toContain(`${name}: is required`);
   });
 
   it("names the missing token along with the rest, where there is no other sign-in", () => {
-    const read = (env: Readonly<Record<string, string>>) => () =>
-      readSettings(env, { installed: INSTALLED, exact: false, needsToken: true });
-    expect(read({})).toThrow(
-      /CLOUDFLARE_API_TOKEN: is required in CI[^]*WORKER_NAME: is required/u,
-    );
-    expect(read({ ...SETTINGS_ENV, CLOUDFLARE_API_TOKEN: "x" })).not.toThrow();
+    expect(() =>
+      readSettings({}, { installed: INSTALLED, exact: true, tokenMissing: true }),
+    ).toThrow(/CLOUDFLARE_API_TOKEN: is required in CI[^]*WORKER_NAME: is required/u);
   });
 
   it.each([
@@ -67,6 +68,9 @@ describe("readSettings", () => {
     ["PUBLIC_URL", "https://*.example.org"],
     // The server's own rules, before anything is deployed.
     ["EMAIL_PROVIDER", "smtp"],
+    // These have no sender on Workers yet: the app would deploy and send nothing.
+    ["EMAIL_PROVIDER", "resend"],
+    ["EMAIL_PROVIDER", "cloudflare"],
     ["EMAIL_FROM", "nobody-here"],
     ["MIN_AGE", "5"],
     ["ENABLED_GAMES", "missing"],
@@ -94,17 +98,13 @@ describe("readSettings", () => {
   });
 
   it.each([
-    [{}, ["APP_SECRET", "EMAIL_API_KEY"]],
-    [
-      { EMAIL_PROVIDER: "gmail", GMAIL_SENDER: "no-reply@example.org" },
-      ["APP_SECRET", "GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET", "GMAIL_REFRESH_TOKEN"],
-    ],
-    [
-      { EMAIL_PROVIDER: "cloudflare", VAPID_SUBJECT: "mailto:ops@example.org" },
-      ["APP_SECRET", "VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY"],
-    ],
-  ])("knows the secrets %j needs", (env, expected) => {
-    expect(testSettings(env as Record<string, string>).requiredSecrets).toEqual(expected);
+    [{}, []],
+    [{ VAPID_SUBJECT: "mailto:ops@example.org" }, ["VAPID_PUBLIC_KEY", "VAPID_PRIVATE_KEY"]],
+  ])("knows the secrets %j needs", (env, more) => {
+    expect(testSettings(env as Record<string, string>).requiredSecrets).toEqual([
+      ...["APP_SECRET", "GMAIL_CLIENT_ID", "GMAIL_CLIENT_SECRET", "GMAIL_REFRESH_TOKEN"],
+      ...more,
+    ]);
   });
 
   it("sorts every variable of .env.example into a setting, a secret or neither", () => {

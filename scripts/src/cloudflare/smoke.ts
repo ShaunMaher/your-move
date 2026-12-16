@@ -1,25 +1,31 @@
 /**
  * The check after a Workers deploy (docs/spec/09-operations.md §6): that the hostname serves this
  * build, through the static assets and the Worker, with the security headers and a database that
- * answers. A new hostname or version takes a while to reach every location, so a failing round is
- * repeated a bounded number of times. Problems name paths, never the hostname.
+ * answers. A new hostname or version takes a while to reach every location, and a location may still
+ * answer with the version before it, so it takes several good rounds in a row, within a time limit.
+ * Problems name paths, never the hostname.
  */
 import { randomBytes } from "node:crypto";
 
 import { securityHeaders } from "@your-move/server";
 
-import { STATIC_HEADERS } from "./deploy.js";
+import { BUILD_ID_PATH, STATIC_HEADERS } from "./build.js";
 
 export interface SmokeOptions {
   /** `PUBLIC_URL`. */
   readonly origin: string;
-  /** This build's service worker: its version is a hash of the whole shell (07 §4). */
-  readonly serviceWorker: string;
+  /** The build that should be there (build.ts). */
+  readonly buildId: string;
   readonly fetch: typeof fetch;
   readonly sleep: (ms: number) => Promise<void>;
   readonly log: (line: string) => void;
-  readonly attempts?: number;
+  /** How many rounds in a row must pass. */
+  readonly rounds?: number;
   readonly delayMs?: number;
+  /** No round starts later than this after the first. */
+  readonly limitMs?: number;
+  /** A clock in milliseconds. */
+  readonly now?: () => number;
 }
 
 const REQUEST_TIMEOUT_MS = 10_000;
@@ -49,14 +55,14 @@ function json(text: string): Record<string, unknown> {
   }
 }
 
-function checks(serviceWorker: string): readonly Check[] {
+function checks(buildId: string): readonly Check[] {
   const uncached = ({ headers }: Answer): string | null =>
     headers.get("Cache-Control") === "no-store" ? null : "isn't Cache-Control: no-store";
   return [
     {
-      path: "/sw.js",
+      path: BUILD_ID_PATH,
       status: 200,
-      also: ({ text }) => (text === serviceWorker ? null : "is another build's"),
+      also: ({ text }) => (text.trim() === buildId ? null : "is another build's"),
     },
     { path: "/", status: 200, type: "text/html" },
     {
@@ -117,24 +123,44 @@ async function problemWith(check: Check, options: SmokeOptions): Promise<string 
   return check.also?.(answer) ?? null;
 }
 
-/** Repeats the checks until they all pass; throws the last round's problems if they never do. */
+/** Repeats the checks until enough rounds pass; throws the last round's problems if they never do. */
 export async function smoke(options: SmokeOptions): Promise<void> {
-  const { attempts = 30, delayMs = 10_000 } = options;
-  const all = checks(options.serviceWorker);
-  for (let attempt = 1; ; attempt++) {
+  const {
+    rounds = 3,
+    delayMs = 10_000,
+    limitMs = 300_000,
+    now = () => performance.now(),
+  } = options;
+  const all = checks(options.buildId);
+  const start = now();
+  let waiting = false;
+  let last: readonly string[] = [];
+  for (let passed = 0; ;) {
     const results = await Promise.all(all.map((check) => problemWith(check, options)));
     const problems = all.flatMap((check, index) => {
       const problem = results[index] ?? null;
       return problem === null ? [] : [`  - ${check.path} ${problem}`];
     });
-    if (problems.length === 0) {
+    passed = problems.length === 0 ? passed + 1 : 0;
+    if (passed >= rounds) {
       options.log(`smoke check: ${String(all.length)} paths answer as this build should`);
       return;
     }
-    if (attempt >= attempts) throw new Error(`the smoke check failed:\n${problems.join("\n")}`);
-    if (attempt === 1) {
-      options.log(`smoke check: waiting for the deploy to arrive:\n${problems.join("\n")}`);
+    if (problems.length > 0) last = problems;
+    if (now() - start + delayMs > limitMs) {
+      throw new Error(`the smoke check failed:\n${last.join("\n")}${hint(last)}`);
+    }
+    if (problems.length > 0 && !waiting) {
+      waiting = true;
+      options.log(`smoke check: not there yet:\n${problems.join("\n")}`);
     }
     await options.sleep(delayMs);
   }
+}
+
+/** A new name that was looked up before it existed is remembered as missing for a while. */
+function hint(problems: readonly string[]): string {
+  return problems.some((problem) => problem.includes("(ENOTFOUND)"))
+    ? "\nThe hostname isn't known here. After a first deploy that can last half an hour: resolvers remember that a name didn't exist. The deploy itself is done; run pnpm cf:smoke later."
+    : "";
 }

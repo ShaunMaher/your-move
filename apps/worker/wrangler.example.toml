@@ -49,4 +49,8 @@ redact_query_string = true
 enabled = true
 invocation_logs = false
 
+# Off whatever the default becomes: a trace would hold each request's URL.
+[observability.traces]
+enabled = false
+
 # Added by later milestones: Durable Object USER_CHANNEL (M3) and the R2 bucket BLOBS (M6).

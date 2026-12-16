@@ -1,7 +1,7 @@
 import { securityHeaders } from "@your-move/server";
 import { describe, expect, it, vi } from "vitest";
 
-import { STATIC_HEADERS } from "./deploy.js";
+import { BUILD_ID_PATH, STATIC_HEADERS } from "./build.js";
 import { smoke } from "./smoke.js";
 
 const ORIGIN = "https://beta.example.org";
@@ -16,7 +16,7 @@ const json = (body: object, status = 200) => ({
 });
 
 const DEPLOYED: Answers = {
-  "/sw.js": { body: "this build" },
+  [BUILD_ID_PATH]: { body: "this build\n" },
   "/": { type: "text/html; charset=utf-8", body: "<html>" },
   "/api/health": json({ ok: true }),
   "/api/v1/config": json({ appName: "Games" }),
@@ -28,14 +28,16 @@ const DEPLOYED: Answers = {
 /** A deployment that answers each round with the next of `rounds`, then keeps to the last. */
 function run(...rounds: Answers[]) {
   let round = 0;
-  const sleep = vi.fn(() => {
+  let time = 0;
+  const sleep = vi.fn((ms: number) => {
     round++;
+    time += ms;
     return Promise.resolve();
   });
   const lines: string[] = [];
   const result = smoke({
     origin: ORIGIN,
-    serviceWorker: "this build",
+    buildId: "this build",
     fetch: (input) => {
       const answer = rounds[Math.min(round, rounds.length - 1)]?.[(input as URL).pathname];
       if (answer === undefined) {
@@ -55,34 +57,51 @@ function run(...rounds: Answers[]) {
     },
     sleep,
     log: (line) => lines.push(line),
-    attempts: 3,
+    rounds: 2,
+    delayMs: 1000,
+    limitMs: 5000,
+    now: () => time,
   });
   return { result, sleep, lines };
 }
 
 describe("smoke", () => {
-  it("passes at once when everything answers", async () => {
+  it("passes after enough good rounds in a row", async () => {
     const { result, sleep } = run(DEPLOYED);
     await result;
-    expect(sleep).not.toHaveBeenCalled();
+    expect(sleep).toHaveBeenCalledTimes(1);
   });
+
+  // Only the Worker differs: every path answers as it should, but for the build id.
+  const PREVIOUS = { ...DEPLOYED, [BUILD_ID_PATH]: { body: "last build" } };
 
   it("waits for a deploy that is still arriving", async () => {
-    const { result, sleep } = run({}, { ...DEPLOYED, "/sw.js": { body: "last build" } }, DEPLOYED);
+    const { result, sleep } = run({}, PREVIOUS, DEPLOYED);
     await result;
-    expect(sleep).toHaveBeenCalledTimes(2);
+    expect(sleep).toHaveBeenCalledTimes(3);
   });
 
-  it("gives up after a bounded number of rounds, never naming the hostname", async () => {
+  it("starts counting again when a round meets the version before", async () => {
+    const { result, sleep } = run(DEPLOYED, PREVIOUS, DEPLOYED);
+    await result;
+    expect(sleep).toHaveBeenCalledTimes(3);
+  });
+
+  it("never passes against the previous deployment", async () => {
+    await expect(run(PREVIOUS).result).rejects.toThrow(/build-id\.txt is another build's/u);
+  });
+
+  it("gives up after a bounded time, never naming the hostname", async () => {
     const { result, sleep, lines } = run({});
     const error = await result.catch((thrown: unknown) => (thrown as Error).message);
     expect(error).toContain("/api/health no answer (ENOTFOUND)");
-    expect(sleep).toHaveBeenCalledTimes(2);
+    expect(error).toContain("run pnpm cf:smoke later");
+    expect(sleep).toHaveBeenCalledTimes(5);
     expect(String(error) + lines.join("\n")).not.toContain("beta.example.org");
   });
 
   it.each<[string, Answers[string], RegExp]>([
-    ["/sw.js", { body: "last build" }, /another build's/u],
+    [BUILD_ID_PATH, { body: "last build" }, /another build's/u],
     ["/", { type: "application/json" }, /isn't text\/html/u],
     ["/", { type: "text/html", headers: { "X-Content-Type-Options": "" } }, /X-Content-Type/u],
     ["/api/health", json({ ok: false }), /isn't healthy/u],

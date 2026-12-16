@@ -35,7 +35,7 @@
     "cf:migrate": "tsx scripts/src/bin/cloudflare.ts migrate",
     "cf:smoke": "tsx scripts/src/bin/cloudflare.ts smoke",
     "cf:config": "tsx scripts/src/bin/cloudflare.ts config",
-    "cf:bundle": "pnpm games:generate && tsx scripts/src/bin/cf-bundle.ts",
+    "cf:bundle": "tsx scripts/src/bin/cf-bundle.ts",
     "db:check": "tsx scripts/src/bin/db-check.ts",
     "gmail:authorize": "tsx scripts/src/bin/gmail-authorize.ts",
     "gen:vapid": "tsx scripts/src/bin/gen-vapid.ts",
