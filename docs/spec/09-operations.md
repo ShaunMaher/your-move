@@ -353,10 +353,10 @@ that work on both runtimes, plus SMTP for Node only.
   | Request | First of its isolate | Repeated |
   | --- | --- | --- |
   | Create a words game | 14–19 ms | 4–6 ms |
-  | Play a word, loading the word list | 16–17 ms | 3–6 ms, after a preview |
+  | Play a word, loading the word list | 16–18 ms | 3–6 ms, after a preview |
   | Preview a word, loading the word list | 11–15 ms | 1–3 ms |
   | Ask for a sign-in code | 11–13 ms | 2–3 ms |
-  | Your games, or one game | 6–9 ms | 2–5 ms |
+  | Your games, or one game | 6–10 ms | 2–5 ms |
   | Check a sign-in code (a wrong one), after asking for one | 2–3 ms | 1–2 ms |
   | The OpenAPI document | 3–4 ms | 2–3 ms |
   | `/api/health`, the configuration | 2–3 ms | under 1 ms |
