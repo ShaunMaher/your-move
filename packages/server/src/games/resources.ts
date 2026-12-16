@@ -122,10 +122,10 @@ function remembered<T>(
 export function createResourceProvider(options: ResourceProviderOptions): ResourceProvider {
   const { index } = options.dictionaries;
   const known = new Set(index.dictionaries.map((manifest) => manifest.id));
-  for (const id of options.enabled ?? []) {
+  for (const [index, id] of (options.enabled ?? []).entries()) {
     if (!known.has(id)) {
       throw new ResourceConfigError(
-        `DICTIONARIES_ENABLED: "${id}" is not a built-in dictionary of this build`,
+        `DICTIONARIES_ENABLED: entry ${String(index + 1)} is not a built-in dictionary of this build`,
       );
     }
   }
