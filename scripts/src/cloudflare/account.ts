@@ -38,7 +38,8 @@ const tokenSchema = z.object({ type: z.enum(["oauth", "api_token"]), token: z.st
 
 const envelopeSchema = z.object({
   success: z.boolean(),
-  errors: z.array(z.object({ code: z.number(), message: z.string() })).default([]),
+  // Some endpoints (the custom domains) answer `null` here when there are none.
+  errors: z.array(z.object({ code: z.number(), message: z.string() })).nullish(),
   result: z.unknown(),
 });
 const domainsSchema = z.array(z.object({ hostname: z.string(), service: z.string() }));

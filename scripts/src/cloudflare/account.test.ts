@@ -66,6 +66,11 @@ describe("signing in", () => {
 });
 
 describe("hostnameHolder", () => {
+  it("reads the answer Cloudflare gives for a free hostname, whose lists are null", async () => {
+    const answer = { success: true, errors: null, messages: null, result: [] };
+    expect(await account(answer).account.hostnameHolder()).toBeNull();
+  });
+
   it("is the Worker with that very hostname", async () => {
     const domain = (hostname: string) => ({ hostname, service: "example-beta", zone_id: "z" });
     const held = account(ok([domain("other.example.org"), domain("beta.example.org")]));
