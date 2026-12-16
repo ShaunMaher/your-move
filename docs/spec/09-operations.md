@@ -334,7 +334,7 @@ that work on both runtimes, plus SMTP for Node only.
 
   | Limit (Free) | This build | Headroom, and what would have to change |
   | --- | --- | --- |
-  | 10 ms CPU per HTTP request and per Cron Trigger run; an occasional overrun is tolerated | On the beta, 154 light requests (2026-12-16) took 0.65 ms at the median, 1.3 ms at P75, 97 ms at P99 and 133 ms at P99.9; none was refused. The slow ones were presumably each isolate's first, which then built the app and the OpenAPI document. Neither happens in a request since (above, 05 §Versioning): on a laptop, under workerd, the first request went from about 50 ms to about 5 ms | **The limit most at risk.** Measure the beta again; what is left is code that runs for the first time ("Measure first", below) |
+  | 10 ms CPU per HTTP request and per Cron Trigger run; an occasional overrun is tolerated | On the beta, 154 light requests took 0.65 ms at the median, 1.3 ms at P75, 97 ms at P99 and 133 ms at P99.9, and none was refused (Cloudflare's GraphQL analytics for the beta Worker, 2026-12-16). Hypothesis, not checked: the slow ones were each isolate's first, which then built the app and the OpenAPI document. Neither happens in a request since (above, 05 §Versioning): on a laptop, under workerd, the first request went from about 50 ms to about 5 ms | **The limit most at risk.** Measure the beta again; what is left is code that runs for the first time ("Measure first", below) |
   | 1 s to evaluate global scope | 42 ms at the beta's last deploy before the app's build moved there, which adds about 12 ms in Node on a laptop (90 to 102 ms); `wrangler deploy` prints the real figure | Ample |
   | Worker size 64 MiB uncompressed | 1.7 MiB (0.34 MiB gzipped) | Ample |
   | 20,000 static files of at most 25 MiB, 100 header rules | 23 files, the largest 1.7 MiB; 5 rules | Ample |
@@ -407,11 +407,20 @@ that work on both runtimes, plus SMTP for Node only.
     new one. So every request and scheduled run compares its variables, secrets and bindings with
     those the app was built from (a few microseconds), and on any difference builds the app again
     from its own before it answers. A rotated secret is never used after its replacement arrives.
-    That request pays for a build, and an info line says so, without names or values.
+    That request pays for a build, and logs the info line "the app was rebuilt: its configuration
+    changed", whose `changed` field is `settings` (a variable or secret) or `bindings`.
+  - A changed binding is recognised by its object. That a binding stays the same object from global
+    scope to every request is **proven only in local workerd**, by the contract suite. If it doesn't
+    hold on Cloudflare, two requests in a row differ in nothing but bindings; the app then stops
+    comparing bindings in that isolate, so the cost is one rebuild an isolate, not one a request.
+    What to look for in Workers Logs is that line with `changed: "bindings"` when no binding was
+    changed.
   - **A build that fails** (a bad configuration) never stops the Worker from starting. Every server
-    path answers the fixed `500`, each such request logs what is wrong, naming variables and never
-    values, scheduled runs fail, and static files are still served. The failure is kept: the build
-    does no I/O, so it is tried again only when the configuration changes.
+    path answers the fixed `500`, each such request logs what is wrong as §1 says (the variable and
+    the rule, never a secret's value), scheduled runs fail, and static files are still served. An
+    error the app doesn't recognise is logged as "startup failed" with its class only. Every failure
+    is kept, that one too: the build does no I/O, so trying again would end the same way. It is
+    built again only when the configuration changes or Cloudflare starts a new isolate.
 - Smart Placement enabled (03 §11).
 - R2 bucket binding `BLOBS` for `BlobStore` (uploaded/operator dictionaries). Private bucket, no
   public access, no `r2.dev` URL.

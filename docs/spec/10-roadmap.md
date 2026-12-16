@@ -705,7 +705,8 @@ limits, this build's headroom and the order to measure in are in 09 §3 "Free pl
   isolate. First measured on 2026-12-16 (P50 0.65 ms, P99 97 ms, 09 §3). Since then (alpha W2) the app is
   built at global scope and the OpenAPI document at build time; measure again after that deploy: the
   P99, the startup time `wrangler deploy` prints, and the first sign-in, move and preview. Check in
-  Workers Logs, too, that "the app was rebuilt" appears only after a change of settings or secrets.
+  Workers Logs, too, that "the app was rebuilt" appears only after a change of settings, secrets or
+  bindings (09 §3).
 - **Lazy expiry** of many overdue lobbies in one request, the one thing found to pass 50 D1 queries
   (09 §3): cap it per request on the Worker.
 - **The per-run caps** (2 nudges, 1 invite claim, 1 lobby expiry, 3 deletion steps, 8 seats at

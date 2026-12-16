@@ -6,7 +6,7 @@
 import type { Logger } from "@your-move/server";
 
 export interface HeldLogger extends Logger {
-  /** Writes the held lines, and every later one at once. */
+  /** Writes what is held. From then on nothing is held: lines are written as they are logged. */
   release(): void;
 }
 

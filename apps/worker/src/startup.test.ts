@@ -96,9 +96,39 @@ describe("startWorker", () => {
     ]);
   });
 
-  it("describes an unexpected error by its class only: its message may quote configuration", () => {
-    const { failures, workerFor } = setup({ ...ENV, APP_SECRET: "odd" });
-    expect(workerFor({ ...ENV, APP_SECRET: "odd" })).toBeNull();
-    expect(failures).toEqual([{ message: "startup failed", errorClass: "TypeError" }]);
+  it("describes an unexpected error by its class only, and keeps that failure too", () => {
+    const odd = { ...ENV, APP_SECRET: "odd" };
+    const { build, failures, workerFor } = setup(odd);
+    expect(workerFor(odd)).toBeNull();
+    expect(workerFor(odd)).toBeNull();
+    expect(build).toHaveBeenCalledTimes(1);
+    // The message may quote configuration.
+    const failure = { message: "startup failed", errorClass: "TypeError" };
+    expect(failures).toEqual([failure, failure]);
+  });
+
+  describe("where each request gets new binding objects", () => {
+    const fresh = (more: Env = {}): Env => ({ ...ENV, DB: { name: "database" }, ...more });
+
+    it("rebuilds once, then compares only names and text", () => {
+      const { build, workerFor } = setup();
+      const worker = workerFor(fresh());
+      for (let i = 0; i < 5; i++) expect(workerFor(fresh())).toBe(worker);
+      expect(build).toHaveBeenCalledTimes(2);
+      const rotated = fresh({ APP_SECRET: "secret-two" });
+      expect(workerFor(rotated)).not.toBe(worker);
+      expect(build).toHaveBeenLastCalledWith(rotated);
+      workerFor(fresh({ APP_SECRET: "secret-two" }));
+      expect(build).toHaveBeenCalledTimes(3);
+    });
+
+    it("doesn't take two real changes of a binding, with requests between them, for that", () => {
+      const { build, workerFor } = setup();
+      for (const env of [fresh(), fresh()]) {
+        const worker = workerFor(env);
+        expect(workerFor({ ...env })).toBe(worker);
+      }
+      expect(build).toHaveBeenCalledTimes(3);
+    });
   });
 });

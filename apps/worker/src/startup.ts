@@ -20,16 +20,26 @@ interface Attempt {
   readonly outcome: { readonly built: WorkerBuild } | { readonly failure: StartupFailure };
 }
 
-/** The same names and values: text by value, bindings by identity. A few microseconds. */
-function sameEnv(a: Env, b: Env): boolean {
+const isBinding = (value: unknown): boolean => typeof value === "object" && value !== null;
+
+/**
+ * How two configurations differ: in their names or text (`settings`), only in which objects their
+ * bindings are (`bindings`), or not at all. A few microseconds.
+ */
+function difference(a: Env, b: Env): "settings" | "bindings" | null {
   const names = Object.keys(b);
-  return names.length === Object.keys(a).length && names.every((name) => a[name] === b[name]);
+  if (names.length !== Object.keys(a).length) return "settings";
+  const changed = names.filter((name) => a[name] !== b[name]);
+  if (changed.length === 0) return null;
+  return changed.every((name) => isBinding(a[name]) && isBinding(b[name]))
+    ? "bindings"
+    : "settings";
 }
 
 /**
- * What may be logged of a failed build. ConfigError and the game and resource configuration errors
- * name variables, never values, and StartupError messages carry no values; anything else is
- * described by class only, since its message might quote configuration.
+ * What may be logged of a failed build (09 §1). ConfigError and the game and resource configuration
+ * errors name variables and never quote a secret, and StartupError messages carry no values;
+ * anything else is described by class only, since its message might quote one.
  */
 function describeFailure(error: unknown): StartupFailure {
   const safe =
@@ -46,8 +56,12 @@ function describeFailure(error: unknown): StartupFailure {
 /**
  * Builds with `env` now, never throwing, and returns what each request and scheduled run calls
  * with its own `env` for the app: null if it can't be built, which is reported each time (Workers
- * can't refuse to start). A failed build is kept too: it does no I/O, so only another configuration
- * would end differently.
+ * can't refuse to start). A failed build is kept too, whatever the error: it does no I/O, so only
+ * another configuration would end differently.
+ *
+ * A changed binding is known by its object, and that a binding stays one object from request to
+ * request is proven only in local workerd. Two requests in a row that differ in nothing else mean
+ * it doesn't here: from then on only names and text are compared, rather than rebuild every time.
  */
 export function startWorker(
   build: (env: Env) => WorkerBuild,
@@ -63,16 +77,23 @@ export function startWorker(
     }
   };
   let current = attempt(env);
+  let bindingsKeepIdentity = true;
+  let rebuiltForBindings = false;
   return (given) => {
-    const changed = !sameEnv(current.env, given);
-    if (changed) current = attempt(given);
+    let changed = difference(current.env, given);
+    if (changed === "bindings" && rebuiltForBindings) bindingsKeepIdentity = false;
+    if (changed === "bindings" && !bindingsKeepIdentity) changed = null;
+    rebuiltForBindings = changed === "bindings";
+    if (changed !== null) current = attempt(given);
     const { outcome } = current;
     if ("failure" in outcome) {
       report(outcome.failure);
       return null;
     }
     outcome.built.log.release();
-    if (changed) outcome.built.log.info("the app was rebuilt: its configuration changed");
+    if (changed !== null) {
+      outcome.built.log.info("the app was rebuilt: its configuration changed", { changed });
+    }
     return outcome.built;
   };
 }

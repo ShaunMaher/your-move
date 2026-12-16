@@ -23,6 +23,7 @@ const bundled: Bundled = {
   games,
   installed,
   dictionaryIndex,
+  // Declared `unknown` (bundled.d.ts); build.test.ts compares it with what the routes generate.
   openApiDocument: openApiDocument as OpenApiDocument,
 };
 
