@@ -64,15 +64,43 @@ describe("DictionaryProvider (03 §10)", () => {
     expect(calls).toStrictEqual([]);
   });
 
-  it("loads each dictionary once, even for concurrent first uses", async () => {
+  it("loads each dictionary once, and keeps it", async () => {
     const { calls, loadText } = loader();
     const provider = createDictionaryProvider({ index: INDEX, loadText });
-    const [a, b] = await Promise.all([provider.load("one"), provider.load("one")]);
-    const c = await provider.load("one");
+    const one = await provider.load("one");
+    expect(await provider.load("one")).toBe(one);
     await provider.load("two");
-    expect(a).toBe(b);
-    expect(a).toBe(c);
     expect(calls).toStrictEqual(["one", "two"]);
+  });
+
+  it("doesn't wait for another use's load that never finishes (W2-S-1)", async () => {
+    const texts = [new Promise<string>(() => undefined), Promise.resolve(TEXTS["one"]!)];
+    const loadText = () => texts.shift() ?? Promise.reject(new Error("a third load"));
+    const provider = createDictionaryProvider({ index: INDEX, loadText });
+    void provider.load("one");
+    const one = await provider.load("one");
+    expect(one?.has("cat")).toBe(true);
+    expect(await provider.load("one")).toBe(one);
+  });
+
+  it("uses the list of a load that finished first, whatever its own ended in", async () => {
+    let finish: (text: Promise<string>) => void = () => undefined;
+    const slow = () => new Promise<string>((resolve) => (finish = resolve));
+    for (const late of [
+      // Not checked again: this text would be refused.
+      () => Promise.resolve("another text"),
+      () => Promise.reject(new Error("asset unavailable")),
+    ]) {
+      const loads = [slow, () => Promise.resolve(TEXTS["one"]!)];
+      const provider = createDictionaryProvider({
+        index: INDEX,
+        loadText: () => loads.shift()?.() ?? Promise.reject(new Error("a third load")),
+      });
+      const first = provider.load("one");
+      const second = await provider.load("one");
+      finish(late());
+      expect(await first).toBe(second);
+    }
   });
 
   it("forgets a failed load, so the next use retries", async () => {

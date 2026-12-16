@@ -507,6 +507,11 @@ row updates that check the game's version without bumping it (02 §4, §5.2):
   list as a text module; the real startup time is recorded from the beta deployment, 10).
   Each built-in list is checked against its manifest's size and SHA-256 once per load, before
   first use.
+- **Only finished values are shared between requests.** On Workers, I/O belongs to the request that
+  started it, and if that request ends first its promises never settle, for anyone. So whatever the
+  core keeps between requests (a loaded word list, an email access token, derived keys) is kept once
+  it is finished, never as a pending promise. Simultaneous first uses each do the work, and a
+  request that ends early doesn't affect later ones.
 - **Served layout (alpha A2).** The dictionary build also writes `generated/served/`: the index
   (`index.json`) and each word list, with its `.gz` and `.br` copies, under its versioned, hashed
   name `<id>-v<version>.<first 16 hex digits of wordsSha256>.txt`. Clients download it at
