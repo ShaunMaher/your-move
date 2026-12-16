@@ -132,4 +132,4 @@ export {
   HealthResponseSchema,
   healthRoute,
 } from "./routes.js";
-export { SERVER_PATHS } from "./server-paths.js";
+export { isServerPath, SERVER_PATHS } from "./server-paths.js";

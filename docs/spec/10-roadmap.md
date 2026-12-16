@@ -686,27 +686,38 @@ frameworks the child-profile defaults target (Q20):
   legal position re-checked first: Australia's exclusion of online games from its social-media
   age rules turns on the service's primary purpose.
 
-## First Workers deployment (unscheduled)
+## First Workers deployment
 
-The proof of concept deploys to Docker (Q6), so no milestone above deploys to Cloudflare Workers;
-the Worker build is still built and tested in CI. The milestone that first deploys to Workers adds
-the CI deploy job (11 §9 stage 7, 09 §6): deploy `dist/worker` from the stage-3 artifact with
-`--no-bundle`; wrangler from a lockfile-pinned, `--ignore-scripts` install carried as an artifact;
-configuration generated from CI variables; no `pnpm install` in the job; `games:check-db` against
-D1 first, as a self-contained bundle built in stage 3 and carried in the artifact. The D1- and
-Workers-specific commands `pnpm cf:migrate` and `pnpm cf:deploy` arrive with it. It also
-re-measures what one Cron Trigger invocation of the sweep spends (subrequests, D1 queries, CPU)
-and sets the Worker's per-run caps from that (until then 2 nudges, 1 invite claim and 1 lobby
-expiry; 09 §3, alpha A6 review P-4, alpha A17), checks whether one expired lobby per run keeps up
-or the backlog needs a larger cap (alpha A17 review S-6), and measures `POST /api/v1/games` with
-several typed addresses and the onboarding claim (8 seats per request on the Worker), which 09 §3
-puts over the Free plan's per-invocation D1 query limit for more than one typed address: the
-Paid plan, or fewer statements per address (alpha A17 review S-5). On the Free plan the
-invitation push (alpha A20) needs an invocation of its own, since a create with one known invitee
-who has a device is 50 statements with it (52 when the invite-email cap stopped a send, 09 §3),
-at or over the limit: move it to the sweep or a queue (review A20-P-1, S-2, P2-1).
+Two environments on one Cloudflare account, which stays on the **Workers Free plan** (owner,
+2026-12-16): the aim is to see how far it goes.
 
-**Workers cost model (before the first Workers deployment).** Before choosing a plan, estimate
+**Tooling** (built, 2026-12): `pnpm cf:deploy`, `pnpm cf:migrate`, `pnpm cf:smoke` and
+`pnpm cf:config` (09 §3), the CI jobs `build:deployer`, `rehearse:deploy`, `deploy:beta` and
+`deploy:production` (09 §6, 11 §9 stage 7), and the operator's walk-through (docs/deploy.md "Cloudflare Workers").
+**beta** is deployed by hand once, then follows `main` (`DEPLOY_BETA`, set last: after that deploy
+and the look at Workers Logs; the deploy token's reach is accepted, findings.md F-29); **production** is deployed by hand from `v*` tags and isn't provisioned yet:
+the live instance stays on Docker (Q6), and moving its data is a slice of its own.
+
+**Measure on the beta**, then set the Worker's caps and make the changes that keep it on Free. The
+limits, this build's headroom and the order to measure in are in 09 §3 "Free plan limits":
+
+- **CPU** (10 ms a request), the limit most at risk, starting with the first request of a new
+  isolate. First candidate: build the OpenAPI document only when it is asked for, and the routes at
+  global scope.
+- **Lazy expiry** of many overdue lobbies in one request, the one thing found to pass 50 D1 queries
+  (09 §3): cap it per request on the Worker.
+- **The per-run caps** (2 nudges, 1 invite claim, 1 lobby expiry, 3 deletion steps, 8 seats at
+  onboarding, 6 lobbies a block) were set when every statement of a batch was counted as a query.
+  With a batch as one query there is room to raise them; check whether one expired lobby per run
+  keeps up (alpha A17 review S-6), and weigh it against CPU, which may bind first.
+- **Cron Triggers**: 5 per account. Running the deletion step in the sweep's run again would need 1
+  per environment rather than 2.
+- `POST /api/v1/games` with several typed addresses (alpha A17 review S-5) and its invitation push
+  (reviews A20-P-1, S-2, P2-1) fit in 50 queries after all: no change needed.
+- What Workers Logs really keep of a request (09 §5), and the real startup time
+  (`packages/dictionary/README.md`).
+
+**Workers cost model.** Estimate
 what the Workers Free plan carries, as games per month, from measurements rather than guesses:
 
 - **Usage per game, from the Docker deployment** (done: `pnpm ops:usage`, docs/deploy.md
@@ -723,5 +734,5 @@ what the Workers Free plan carries, as games per month, from measurements rather
 - **The model.** A short document (an ADR or 09 §3) that multiplies the two against each Free plan
   limit — requests per day, CPU per request, D1 rows read and written per day and storage, Durable
   Object requests and duration, Cron Trigger runs, R2 — and names the limit that binds first and
-  the games per month it allows, with the Paid plan ($5 a month) alongside. Email (Gmail) and push
+  the games per month it allows, and what would have to change to allow more. Email (Gmail) and push
   cost nothing on Cloudflare but have their own caps (08 §4); list them too.

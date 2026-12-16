@@ -1,0 +1,11 @@
+{
+  "name": "@your-move/cloudflare-deployer",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Wrangler alone, for `pnpm deploy --dev`: the lockfile-pinned copy the Workers deploy jobs carry as an artifact (docs/spec/11-engineering.md §9)",
+  "license": "BSD-2-Clause",
+  "type": "module",
+  "devDependencies": {
+    "wrangler": "catalog:"
+  }
+}

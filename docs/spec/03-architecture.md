@@ -45,7 +45,7 @@
 ├─ apps/
 │  ├─ web/                 React PWA (Vite); a client of the public API via @your-move/api-client
 │  ├─ worker/              Cloudflare entry: Worker fetch handler, Durable Object classes,
-│  │                       cron handler, wrangler.toml (template), D1 binding
+│  │                       cron handler, wrangler.example.toml, D1 binding
 │  └─ node/                Node entry: HTTP server, ws hub, SQLite, interval scheduler,
 │                          Dockerfile, docker-compose.tunnel.yml, docker-compose.caddy.yml (09 §4)
 ├─ packages/
@@ -456,8 +456,8 @@ row updates that check the game's version without bumping it (02 §4, §5.2):
   and finishing batches, at most a per-runtime number of steps per run, passing over a game whose
   step failed in the run, 09 §3; built for child profiles in alpha A33), then the adults whose
   children are all gone; alert when an account has waited more than a day (09 §5). On Workers
-  this step runs in a Cron Trigger invocation of its own (`7,22,37,52 * * * *`), since the others
-  take most of one invocation's statements (09 §3).
+  this step runs in a Cron Trigger invocation of its own (`7,22,37,52 * * * *`), so that neither
+  can use up the other's budget (09 §3).
 - Cancel **orphaned** `lobby`/`active` games — a game type or rules version no longer installed
   (only possible after a deploy with `--allow-orphans` / `ALLOW_ORPHAN_GAMES`, 02 §7.3) — with
   operator-cancel semantics, no ranking and `final_views` NULL.
@@ -475,11 +475,17 @@ row updates that check the game's version without bumping it (02 §4, §5.2):
   `apple-mobile-web-app-title` meta at startup from `/api/v1/config` (verify the iOS home-screen label
   on a real device in M2; if iOS ignores the runtime values, serve `index.html` through the server
   with the name injected).
-- **Cloudflare:** Workers Static Assets with `not_found_handling = "single-page-application"` and
-  `run_worker_first = ["/api/*", "/manifest.webmanifest", "/__dev/*"]`. Because static responses
+- **Cloudflare:** Workers Static Assets with `not_found_handling = "none"` and
+  `run_worker_first = ["/api/*", "/manifest.webmanifest", "/__dev/*"]`. A path that matches neither
+  an asset nor a server path reaches the Worker, which answers as Node does, before it builds the
+  app: the shell for any `GET` or `HEAD`, and a plain, uncached `404` for a missing file under
+  `/assets/` (which would otherwise be cached as the shell for a year, findings.md F-18) and for
+  other methods. Such a request counts toward the Free plan's daily requests; the service worker
+  answers the app's own navigations after the first visit. Because static responses
   bypass the Worker, the web build emits a **`_headers` file** carrying the security headers (08 §3)
-  and cache rules for all static paths. It is generated at build time; if Turnstile is enabled the
-  build must be run with `TURNSTILE_ENABLED=true` so the CSP includes its origin.
+  and cache rules for all static paths. It is generated at build time and is the same for every
+  https deployment (09 §3); if Turnstile is enabled the build must be run with
+  `TURNSTILE_ENABLED=true` so the CSP includes its origin.
 - **Node:** Hono `serveStatic` plus a middleware that applies the same header set (shared constant
   in `packages/server`, also used to generate `_headers`, so the two can't drift).
 - Cache: long-lived immutable for hashed assets; `no-cache` for `index.html`, `sw.js`,
@@ -498,7 +504,7 @@ row updates that check the game's version without bumping it (02 §4, §5.2):
   record the numbers (M1, in `packages/dictionary/README.md`: under 1 µs CPU per ENABLE lookup,
   about 3.5 MB resident, a one-time load of about 4 ms CPU of which the SHA-256 check of the
   list is about 2.5 ms, and no startup cost the local profiler can resolve from bundling the
-  list as a text module; the real startup time is recorded at the first Workers deployment).
+  list as a text module; the real startup time is recorded from the beta deployment, 10).
   Each built-in list is checked against its manifest's size and SHA-256 once per load, before
   first use.
 - **Served layout (alpha A2).** The dictionary build also writes `generated/served/`: the index
@@ -536,8 +542,8 @@ row updates that check the game's version without bumping it (02 §4, §5.2):
   (02 §2.1 rule 7). Dictionaries are its only kind in v1; their config (`DICTIONARIES_ENABLED`,
   `DICTIONARY_UPLOADS`, `DICTIONARIES_EXTRA`) is framework config (09 §1).
 - Upload validation is one streaming linear pass over a pre-sorted file. On Workers Free (10 ms
-  CPU) a multi-MB pass may exceed the limit. Measure in M6; if it does, document that uploads need
-  Workers Paid (or Docker).
+  CPU) a multi-MB pass may exceed the limit. Measure in M6; if it does, split the pass over several
+  requests, or document that uploads need Docker (the Workers account stays on Free, 09 §3).
 - Client: the dictionary a game uses is fetched lazily when that game is opened (and on the
   new-game screen for the selected one), as a hashed, brotli/gzip-compressed static asset
   (~400–500 kB for ENABLE), cached by the service worker. Previews degrade gracefully (score shown,

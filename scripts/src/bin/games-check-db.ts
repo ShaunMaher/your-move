@@ -3,10 +3,9 @@
  * [--installed <file>]`: refuses a deploy that would orphan live games (02 §7.3). Reads only
  * `generated/installed.json` and runs one fixed query; never imports game package code (08 §6).
  *
- * The CI job that deploys to Workers (with the first Workers deployment, 09 §6) runs it against D1
- * before `wrangler deploy`; the Node server makes the same check at startup.
+ * `pnpm cf:deploy` (cloudflare.ts) makes the same check itself before it changes anything, and so
+ * does the Node server at startup; this command asks the question on its own.
  */
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -20,7 +19,8 @@ import {
   type LiveGame,
 } from "@your-move/server";
 
-import { isMissingGamesTable, parseD1Output } from "../games/check-db.js";
+import { wranglerProcess } from "../cloudflare/wrangler.js";
+import { describeOrphan, isMissingGamesTable, parseD1Output } from "../games/check-db.js";
 import { fail, ROOT_DIR, run } from "./cli.js";
 
 const COMMAND = "games:check-db";
@@ -41,28 +41,14 @@ function querySqlite(file: string): LiveGame[] | null {
 }
 
 function queryD1(database: string, local: boolean): LiveGame[] | null {
-  try {
-    // wrangler comes from PATH, or WRANGLER_BIN; nothing is installed here.
-    const stdout = execFileSync(
-      process.env["WRANGLER_BIN"] ?? "wrangler",
-      [
-        "d1",
-        "execute",
-        database,
-        local ? "--local" : "--remote",
-        "--json",
-        "--command",
-        LIVE_GAMES_QUERY,
-      ],
-      { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] },
-    );
-    return parseD1Output(stdout);
-  } catch (error) {
-    const { stdout } = error as { stdout?: unknown };
-    const output = `${typeof stdout === "string" ? stdout : ""}\n${String(error)}`;
-    if (isMissingGamesTable(output)) return null;
-    throw error;
-  }
+  const wrangler = wranglerProcess(ROOT_DIR, process.env);
+  const result = wrangler([
+    ...["d1", "execute", database, local ? "--local" : "--remote"],
+    ...["--json", "--command", LIVE_GAMES_QUERY],
+  ]);
+  if (result.ok) return parseD1Output(result.stdout);
+  if (isMissingGamesTable(result.output)) return null;
+  throw new Error(`wrangler d1 execute failed:\n${result.output.trim()}`);
 }
 
 run(COMMAND, () => {
@@ -95,13 +81,7 @@ run(COMMAND, () => {
       `${COMMAND}: --allow-orphans: ${String(orphans.length)} live game(s) will be cancelled by the sweep`,
     );
   } else {
-    fail(
-      COMMAND,
-      orphans.map(
-        (orphan) =>
-          `game ${orphan.id} (${orphan.gameType} v${String(orphan.gameVersion)}): ${orphan.reason}`,
-      ),
-    );
+    fail(COMMAND, orphans.map(describeOrphan));
   }
   return Promise.resolve();
 });

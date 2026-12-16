@@ -5,3 +5,12 @@
  * so the web build can import it on its own (`@your-move/shared/server-paths`).
  */
 export const SERVER_PATHS = ["/api/*", "/manifest.webmanifest", "/__dev/*"] as const;
+
+/** Whether a URL path is one of {@link SERVER_PATHS}; `/prefix/*` covers `/prefix` itself. */
+export function isServerPath(pathname: string): boolean {
+  return SERVER_PATHS.some((pattern) =>
+    pattern.endsWith("/*")
+      ? pathname === pattern.slice(0, -2) || pathname.startsWith(pattern.slice(0, -1))
+      : pathname === pattern,
+  );
+}

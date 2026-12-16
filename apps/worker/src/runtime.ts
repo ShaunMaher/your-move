@@ -1,7 +1,7 @@
 /**
  * The Worker's app and sweep with its per-invocation budgets (docs/spec/09-operations.md §3):
- * what one request or one Cron Trigger invocation may do, inside the Free plan's per-invocation D1
- * query limit. Re-measured at the first Workers deployment (10).
+ * what one request or one Cron Trigger invocation may do, inside the Free plan's 50 D1 queries
+ * per invocation.
  */
 import {
   createApp,
@@ -13,33 +13,32 @@ import {
 
 /**
  * What one Cron Trigger invocation does at most (03 §7, §8; 09 §3 has the arithmetic): one overdue
- * lobby expired (at most 4 statements and one per typed address), one email-invite seat claimed
- * (5), up to 100 expired join links deleted (1), up to 100 expired pairing codes deleted (1) and 2
- * email nudges (10 each, and up to 5 per run), 37 for a two-seat game.
+ * lobby expired, one email-invite seat claimed, up to 100 expired join links and 100 expired pairing
+ * codes deleted and 2 email nudges, at most 28 D1 queries. These and the caps below were set when
+ * every statement of a batch was counted as a query; a batch counts as one, so they leave room,
+ * and stay until the beta deployment has been measured (10).
  */
 const WORKER_NUDGES_PER_RUN = 2;
 const WORKER_CLAIMS_PER_RUN = 1;
 const WORKER_LOBBIES_PER_RUN = 1;
-/** Expired join links deleted per run: one statement however many (09 §3). */
+/** Expired join links deleted per run: one query however many (09 §3). */
 const WORKER_JOIN_LINKS_PER_RUN = 100;
-/** Expired pairing codes one Worker sweep run deletes: one statement, like the join links (09 §3). */
+/** Expired pairing codes one Worker sweep run deletes: one query, like the join links (09 §3). */
 const WORKER_PAIRING_CODES_PER_RUN = 100;
 /**
- * Email-invite seats the request completing onboarding claims at most (06 §6.4): 4 statements
- * each, so 8 keep the request at about 36 (09 §3); the sweep claims the rest.
+ * Email-invite seats the request completing onboarding claims at most (06 §6.4): 29 queries with
+ * all 8 (09 §3); the sweep claims the rest.
  */
 const WORKER_ONBOARDING_CLAIMS = 8;
 /**
- * Lobbies one block changes at most (05 §Blocks): about 6 statements each, so 6 keep the request at
- * about 44 (09 §3); a repeat changes any left.
+ * Lobbies one block changes at most (05 §Blocks): 2 queries each, 19 for the request (09 §3);
+ * a repeat changes any left.
  */
 const WORKER_BLOCK_LOBBIES = 6;
 /**
- * Account deletion (04 §Account deletion, 09 §3): a request does step 1 only (mark, sign out), so
- * its statements stay those of the mark; the game steps and the finishing batches run in a Cron
- * Trigger invocation of their own (`DELETION_CRON`), 3 steps a run: at most 4 for the list and the
- * stalled alert, 1 read per account visited and about 14 per step (a game's load, its transition
- * and its push; an account's finishing batch is fewer), about 49 in all.
+ * Account deletion (04 §Account deletion, 09 §3): a request does step 1 only (mark, sign out); the
+ * game steps and the finishing batches run in a Cron Trigger invocation of their own
+ * (`DELETION_CRON`), 3 steps a run, at most 24 queries.
  */
 const WORKER_DELETION_STEPS = 0;
 const WORKER_DELETION_STEPS_PER_RUN = 3;

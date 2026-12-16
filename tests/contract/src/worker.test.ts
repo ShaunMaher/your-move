@@ -6,6 +6,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { smoke } from "@your-move/scripts/smoke";
 import { normaliseAddress } from "@your-move/server";
 import { d1Repositories } from "@your-move/worker/d1";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -119,10 +120,9 @@ describe("Worker static assets (generated _headers)", () => {
     ).dictionaries[0];
     const name = `${manifest?.id ?? ""}-v${String(manifest?.version)}.${manifest?.wordsSha256.slice(0, 16) ?? ""}.txt`;
     expect((await send(`/assets/dictionaries/${name}`)).status).toBe(200);
-    // Neither is published under /assets/ (a missing path there gets the SPA's answer).
+    // Neither is published under /assets/.
     for (const path of [`/assets/dictionaries/${name}.gz`, "/assets/dictionaries/index.json"]) {
-      const response = await send(path, { headers: { "Sec-Fetch-Mode": "cors" } });
-      expect(response.headers.get("Content-Type"), path).toMatch(/^text\/html/u);
+      expect((await send(path)).status, path).toBe(404);
     }
     expect(readdirSync(new URL("dist/assets/assets/dictionaries/", WORKER_DIR)).sort()).toEqual([
       name,
@@ -152,6 +152,37 @@ describe("Worker static assets (generated _headers)", () => {
     expectSecurityHeaders(response);
   });
 
+  // findings.md F-18: the shell under an /assets/ name would be cached as immutable.
+  it.each(["GET", "HEAD"])(
+    "answers 404 to %s of a missing hashed asset, navigation or not",
+    async (method) => {
+      for (const mode of ["cors", "navigate"]) {
+        const response = await send("/assets/index-gone.js", {
+          method,
+          headers: { "Sec-Fetch-Mode": mode },
+        });
+        expect(response.status).toBe(404);
+        expect(response.headers.get("Cache-Control")).toBe("no-store");
+        expect(await response.text()).not.toMatch(/<html/iu);
+        expectSecurityHeaders(response);
+      }
+    },
+  );
+
+  it("revalidates the shell of an app route by its ETag", async () => {
+    const first = await send("/g/some-game");
+    const etag = first.headers.get("ETag") ?? "";
+    expect(etag).not.toBe("");
+    const second = await send("/g/other-game", { headers: { "If-None-Match": etag } });
+    expect(second.status).toBe(304);
+  });
+
+  it("answers only GET and HEAD for app routes", async () => {
+    const response = await send("/g/some-game", { method: "POST" });
+    expect(response.status).toBe(404);
+    expectSecurityHeaders(response);
+  });
+
   it("never serves the shell for server paths", async () => {
     for (const path of ["/api/nope", "/__dev/emails"]) {
       const response = await send(path);
@@ -165,6 +196,24 @@ describe("Worker static assets (generated _headers)", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toBe("application/manifest+json");
     expectSecurityHeaders(response);
+  });
+});
+
+describe("the check after a deploy (09 §6)", () => {
+  it("passes against this build", async () => {
+    const lines: string[] = [];
+    await smoke({
+      origin: CONTRACT_VARS.PUBLIC_URL,
+      buildId: readFileSync(new URL("dist/assets/build-id.txt", WORKER_DIR), "utf8").trim(),
+      rounds: 1,
+      fetch: (input, init) =>
+        send(new URL(input instanceof Request ? input.url : input).pathname, {
+          headers: Object.fromEntries(new Headers(init?.headers)),
+        }),
+      sleep: () => Promise.reject(new Error("a check failed")),
+      log: (line) => lines.push(line),
+    });
+    expect(lines).toEqual([expect.stringMatching(/^smoke check: 7 paths/u)]);
   });
 });
 
