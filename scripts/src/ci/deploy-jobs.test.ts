@@ -3,9 +3,7 @@
  * by docs/spec/11-engineering.md §9 and 08 §6. This keeps the jobs to it.
  */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
@@ -132,28 +130,26 @@ describe("what the deploy jobs run is made without game code (08 §6)", () => {
 });
 
 describe("deploy:beta from a pipeline that finishes late", () => {
-  /** Runs the job's own script with stand-ins for git and node; `tip` is what git prints. */
+  /**
+   * Runs the job's own script with stand-ins for git and node; `tip` is what git prints. They are
+   * shell functions, not programs on PATH: CI's TMPDIR is mounted noexec, where the shell passes
+   * over a program it can't run and finds the real one.
+   */
   const deploys = (tip: string) => {
-    const directory = mkdtempSync(join(tmpdir(), "deploy-job-"));
-    try {
-      const stand = (name: string, body: string) => {
-        writeFileSync(join(directory, name), `#!/bin/sh\n${body}\n`, { mode: 0o755 });
-      };
-      stand("git", `printf '%s' '${tip}'`);
-      stand("node", "echo deployed");
-      const script = (pipeline["deploy:beta"]?.script ?? []).join("\n");
-      const { status, stdout } = spawnSync("sh", ["-e", "-c", script], {
-        encoding: "utf8",
-        env: {
-          PATH: `${directory}:${process.env["PATH"] ?? ""}`,
-          CI_DEFAULT_BRANCH: "main",
-          CI_COMMIT_SHA: "abc",
-        },
-      });
-      return { status, deployed: stdout.includes("deployed") };
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-    }
+    const script = [
+      `git() { printf '%s' '${tip}'; }`,
+      "node() { echo deployed; }",
+      ...(pipeline["deploy:beta"]?.script ?? []),
+    ].join("\n");
+    const { status, stdout } = spawnSync("sh", ["-e", "-c", script], {
+      encoding: "utf8",
+      env: {
+        PATH: process.env["PATH"] ?? "",
+        CI_DEFAULT_BRANCH: "main",
+        CI_COMMIT_SHA: "abc",
+      },
+    });
+    return { status, deployed: stdout.includes("deployed") };
   };
 
   it("deploys only the tip of main", () => {
