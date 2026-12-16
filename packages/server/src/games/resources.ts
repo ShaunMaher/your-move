@@ -71,7 +71,7 @@ export class DictionaryUnavailableError extends Error {
 
 /**
  * Wraps a runtime's `loadText` with the 10 M3 contract's timeout: a load that takes too long
- * fails, and so leaves the provider's cache (it keeps only pending and successful loads).
+ * fails, and the provider keeps nothing of it (it keeps only finished lists).
  */
 function timed(
   load: BuiltinDictionaries["loadText"],
