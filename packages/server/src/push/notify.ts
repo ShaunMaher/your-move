@@ -386,6 +386,8 @@ async function deliver(
       sent: MAX_PUSHES_PER_TRANSITION,
     });
   }
+  // Once for the whole batch; if the keys are bad, each send says so itself.
+  await push.verifyKeys().catch(() => undefined);
   const delivered: string[] = [];
   const gone: string[] = [];
   await Promise.all(

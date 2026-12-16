@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { normaliseAddress } from "../accounts/email.js";
 import { parseConfig } from "../config/parse.js";
@@ -48,6 +48,16 @@ const GOOD_ID_TOKEN = jwt({
 });
 const GOOD_SCOPE = `openid https://www.googleapis.com/auth/userinfo.email ${GMAIL_SEND_SCOPE}`;
 
+function goodToken(token: string): Response {
+  return Response.json({
+    access_token: token,
+    expires_in: 3600,
+    scope: GOOD_SCOPE,
+    token_type: "Bearer",
+    id_token: GOOD_ID_TOKEN,
+  });
+}
+
 interface Call {
   url: string;
   headers: Headers;
@@ -57,8 +67,8 @@ interface Call {
 /** A fake Google: token endpoint and `messages.send`, scripted per test. */
 function fakeGoogle(
   script: {
-    token?: (call: number) => Response;
-    send?: (call: number) => Response;
+    token?: (call: number) => Response | Promise<Response>;
+    send?: (call: number) => Response | Promise<Response>;
   } = {},
 ) {
   const calls: Call[] = [];
@@ -76,16 +86,7 @@ function fakeGoogle(
     };
     calls.push(call);
     if (url === "https://oauth2.googleapis.com/token") {
-      const response =
-        script.token?.(tokens++) ??
-        Response.json({
-          access_token: FAKE.access,
-          expires_in: 3600,
-          scope: GOOD_SCOPE,
-          token_type: "Bearer",
-          id_token: GOOD_ID_TOKEN,
-        });
-      return Promise.resolve(response);
+      return Promise.resolve(script.token?.(tokens++) ?? goodToken(FAKE.access));
     }
     if (url === "https://gmail.googleapis.com/gmail/v1/users/me/messages/send") {
       return Promise.resolve(script.send?.(sends++) ?? Response.json({ id: "m1" }));
@@ -187,11 +188,43 @@ describe("gmail sender", () => {
     expect(tokens()).toHaveLength(2);
   });
 
-  it("shares one refresh between concurrent sends", async () => {
-    const { sender, tokens, sends } = setup();
-    await Promise.all([sender.send(message), sender.send(message), sender.send(message)]);
-    expect(tokens()).toHaveLength(1);
-    expect(sends()).toHaveLength(3);
+  it("doesn't wait for another send's refresh that never finishes (W2-S-2)", async () => {
+    const { sender, tokens, sends } = setup({
+      token: (call) => (call === 0 ? new Promise<Response>(() => undefined) : goodToken("second")),
+    });
+    void sender.send(message);
+    await sender.send(message);
+    await sender.send(message);
+    expect(tokens()).toHaveLength(2);
+    expect(sends().map((call) => call.headers.get("authorization"))).toEqual([
+      "Bearer second",
+      "Bearer second",
+    ]);
+  });
+
+  it("on 401 keeps a token another send has fetched meanwhile", async () => {
+    let refuse: (response: Response) => void = () => undefined;
+    const { sender, tokens, sends, advance } = setup({
+      token: (call) => goodToken(`token-${String(call)}`),
+      send: (call) =>
+        call === 0
+          ? new Promise<Response>((resolve) => (refuse = resolve))
+          : Response.json({ id: "m" }),
+    });
+    const refused = sender.send(message);
+    await vi.waitFor(() => {
+      expect(sends()).toHaveLength(1);
+    });
+    advance(3600_000);
+    await sender.send(message);
+    refuse(new Response("{}", { status: 401 }));
+    await refused;
+    expect(tokens()).toHaveLength(2);
+    expect(sends().map((call) => call.headers.get("authorization"))).toEqual([
+      "Bearer token-0",
+      "Bearer token-1",
+      "Bearer token-1",
+    ]);
   });
 
   it("on 401 drops the token, refreshes once and retries once", async () => {

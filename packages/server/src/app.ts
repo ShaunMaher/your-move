@@ -15,7 +15,7 @@ import { matchedRoutes } from "hono/route";
 import { registerAuthRoutes } from "./auth/routes.js";
 import { readSessionCookie } from "./auth/session.js";
 import { isLocalDev } from "./config/local-dev.js";
-import { deriveSubkeys, type Subkeys } from "./crypto/subkeys.js";
+import { deriveSubkeys } from "./crypto/subkeys.js";
 import { registerUnsubscribeRoutes } from "./email/unsubscribe-routes.js";
 import { registerFeedbackRoutes } from "./feedback/routes.js";
 import { EngineFault } from "./games/engine-fault.js";
@@ -34,6 +34,7 @@ import { apiBodyLimit, requestRules } from "./http/request-rules.js";
 import { API_CACHE_CONTROL, securityHeadersMiddleware } from "./http/security-headers.js";
 import type { AppEnv, Platform } from "./platform.js";
 import { registerPushRoutes } from "./push/routes.js";
+import { settledOnce } from "./settled.js";
 
 export type { AppEnv, Platform } from "./platform.js";
 export type { InstalledGame } from "./games/registry.js";
@@ -281,8 +282,7 @@ export function createApp(options: AppOptions): App {
     }),
   );
 
-  let subkeys: Promise<Subkeys> | null = null;
-  const keys = (): Promise<Subkeys> => (subkeys ??= deriveSubkeys(config.appSecret));
+  const keys = settledOnce(() => deriveSubkeys(config.appSecret));
   const random = options.random ?? cryptoRandom;
   const deletion = accountDeletion({ platform, registry, random });
   registerAuthRoutes(app, {
