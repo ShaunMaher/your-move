@@ -83,8 +83,8 @@ Toolchain: `mise install` (Node, pnpm and the scanners pinned in `mise.toml` and
 - Ops: `docker build -f apps/node/Dockerfile .` · `pnpm sbom:app` (CycloneDX SBOMs of what each
   deployment ships)
 - Cloudflare Workers (09 §3; docs/deploy.md "Cloudflare Workers"): `pnpm cf:deploy` (after
-  `pnpm build`: orphan check, migrations, deploy, smoke check; `--dry-run` rehearses it without
-  Cloudflare) · `pnpm cf:migrate` · `pnpm cf:smoke` · `pnpm cf:config --out <file>` ·
+  `pnpm build`: ownership checks, orphan check, migrations, deploy, smoke check; `--dry-run`
+  rehearses it without Cloudflare) · `pnpm cf:migrate` · `pnpm cf:smoke` · `pnpm cf:config --out <file>` ·
   `pnpm cf:bundle` (what the CI deploy jobs run)
 - Not built yet, with the milestone that adds it: `pnpm admin:*` (Admin API client, 09 §1.2; M3)
 
