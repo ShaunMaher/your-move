@@ -859,8 +859,9 @@ games still use is caught at **deploy and run time**:
 
 - `pnpm games:check-db` lists every `lobby`/`active` game whose `game_type` isn't installed or whose
   `game_version` isn't exported by the installed package. It reads **only** `generated/installed.json`
-  (the build stage's artifact) and runs one fixed query; it never imports game package code. The
-  Cloudflare deploy job (09 §6) runs it against D1 before `wrangler deploy` and stops on any hit.
+  (the build stage's artifact) and runs one fixed query; it never imports game package code. 
+  `pnpm cf:deploy`, and so the Cloudflare deploy jobs (09 §3, §6), makes the same check against D1
+  before it changes anything and stops on any hit; a database with no `games` table yet passes.
   The Node server runs the same check at startup, in this order: read and validate the whole
   configuration, secrets (`*_FILE`) included, so a bad configuration refuses before anything
   touches the database → single-instance lock (03 §5.3) → migrations (04 §Migrations) → orphan

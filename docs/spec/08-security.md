@@ -370,16 +370,24 @@ provider with a larger quota.
 - **Runners**: the instance's shared runners (amd64 and arm64) aren't protected, so MR jobs and
   `main` jobs share hosts. Jobs therefore run unprivileged: no Docker-in-Docker, images built with
   rootless BuildKit (or kaniko) natively per architecture; secrets exist only in the `release`,
-  `renovate` and `production` environments (protected + environment-scoped variables, above). Accepted risk (findings.md): code from an MR job could
+  `renovate`, `beta` and `production` environments (protected + environment-scoped variables, above). Accepted risk (findings.md): code from an MR job could
   try to persist on a shared runner host; protected runners for release jobs are an owner-side
   improvement if the instance gains more runners.
 - Cloudflare deploy credentials: `CLOUDFLARE_API_TOKEN` is a **protected + masked** GitLab variable
-  scoped to a `production` environment, so only jobs on protected refs that declare it receive it.
-  The token is scoped to one account with only Workers Scripts:Edit and D1:Edit. **No dependency
-  or game-package code runs while it is in the environment**: the deploy job uses the stage-3
-  artifact, doesn't run `pnpm install`, doesn't run `pnpm games:verify`, and its orphan check
-  (`pnpm games:check-db`, 02 §7.3) reads only the plain-data `generated/installed.json` plus one
-  fixed D1 query — it never imports a game package's engine or manifest.
+  scoped to the `beta` environment, and another to `production`, so only jobs on protected refs that
+  declare the environment receive it. Each token is scoped to one account with only Workers
+  Scripts:Edit and D1:Edit. Cloudflare can't narrow that to one Worker or database, so **either
+  token can change both environments** and every other Worker of the account: the two tokens can be
+  revoked apart, but don't separate the environments (findings.md F-29). **No dependency install and
+  no game-package code runs while it is in the environment**: the deploy jobs use the build jobs'
+  artifacts, don't run `pnpm install`, don't run `pnpm games:verify`, and their orphan check
+  (02 §7.3) reads only the plain-data `generated/installed.json` plus one fixed D1 query; it never
+  imports a game package's engine or manifest, which the bundler's input list is checked for. The
+  code that does run with the token is the bundled deploy command and wrangler, from the lockfile,
+  installed without running any package's scripts.
+- **App secrets on Workers** are set by the operator with the first deploy and are never in CI
+  (09 §3). The deploy command keeps the token, the secrets, and the deployment's ids, hostname and
+  settings out of its output, since a public project's job logs are public.
 
 ## 7. Security process
 

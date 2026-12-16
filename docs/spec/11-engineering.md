@@ -234,7 +234,8 @@ in order:
    when a game is installed. The publish jobs need every shard.
 3. **build** — `pnpm games:verify --fast`, web app, Node server build (`apps/node/dist`), Worker
    bundle, then `pnpm games:check-inputs` (the bundler-input closure check, 02 §7.3; the whole
-   sequence is `pnpm build`), `generated/installed.json` kept as an artifact for the deploy job, Docker image per
+   sequence is `pnpm build`), `generated/installed.json` kept as an artifact for the deploy jobs, what those run
+   (`build:deployer`, stage 7), Docker image per
    architecture built natively with kaniko (or rootless BuildKit, where the runner grants user
    namespaces; `linux/amd64` job tagged `arch-amd64`, `linux/arm64` job tagged `arch-arm64`).
    CycloneDX SBOMs of what each deployment ships (`pnpm sbom:app`: the production dependencies
@@ -249,19 +250,24 @@ in order:
    `changeset publish` to the GitLab package registry; per-arch images pushed and joined into a
    multi-arch manifest with `crane`; digests recorded in the release notes (from M1); then a **smoke job**
    pulls the new image by digest as a `services:` container and checks `/api/health` (09 §6).
-7. **deploy** (manual, `production` environment, 09 §6). The stage exists from M0; the Cloudflare
-   deploy job arrives with the first Workers deployment (10), built to these constraints: it
-   reuses the stage-3 artifact and deploys `dist/worker` with `--no-bundle`; wrangler comes from a
-   lockfile-pinned, `--ignore-scripts` install carried as an artifact (e.g. `pnpm deploy --prod`
-   of a small deployer package), never fetched in the job; its configuration is generated from CI
-   variables; it runs no `pnpm install`; it runs `games:check-db` from `installed.json` only, as a
-   self-contained bundle built in stage 3 and carried in the same artifact, and never runs
-   `games:verify` or imports game package code while holding deploy credentials (08 §6).
+7. **deploy** (`main` to the `beta` environment, automatic; `v*` tags to `production`, manual;
+   09 §6). `deploy:beta` and `deploy:production` need every gate the publish jobs need and are held
+   to these constraints by a test (`scripts/src/ci/deploy-jobs.test.ts`): they reuse the stage-3
+   artifact and deploy `dist/worker` with `--no-bundle`; they run no `pnpm install`, restore no
+   cache and start from a fresh clone; they never run `games:verify` or import game package code
+   while holding deploy credentials (08 §6). What they run comes from **`build:deployer`**, a stage-3
+   job in every pipeline (`pnpm cf:bundle`): the deployment commands, the `games:check-db` logic
+   included, as one self-contained file, which the build refuses if a game package is in it; and
+   wrangler from the lockfile, as `pnpm deploy --ignore-scripts` of a small deployer package
+   (`packages/cloudflare-deployer`; a development dependency there, with `--dev`, since a deploy tool
+   is never shipped and some of its own dependencies' licences aren't on the list for what is, §6).
+   The same job rehearses a deployment with the result and made-up settings (`--dry-run`, 09 §3), so
+   a broken deploy fails on the merge request. The configuration is generated from CI variables.
 
 **Environments on GitLab CE.** Our GitLab is Community Edition, which has no protected
 environments. Every secret is a variable that is both **protected** (only `main`, which only
 Maintainers can push or merge to, and protected `v*` tags receive it) and **scoped to one
-environment** (`release`, `renovate` or `production`), so only the jobs on protected refs that
+environment** (`release`, `renovate`, `beta` or `production`), so only the jobs on protected refs that
 declare that environment get it (08 §6).
 
 Stages 1–5 run on every MR; that's what "green on an MR" means. Each gate is shown to fail by
