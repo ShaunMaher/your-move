@@ -91,5 +91,6 @@ describe("the test hooks stay out of framework and runtime code (02 §6)", () =>
       ),
     );
     expect(reads).toEqual([]);
-  });
+    // Parses every source file: over 5 s on the shared runner when the game shards run beside it.
+  }, 60_000);
 });

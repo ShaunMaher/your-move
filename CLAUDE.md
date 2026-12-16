@@ -82,9 +82,11 @@ Toolchain: `mise install` (Node, pnpm and the scanners pinned in `mise.toml` and
 - Releases: `pnpm changeset` · `pnpm renovate:sync` (game-package rule in `renovate.json`)
 - Ops: `docker build -f apps/node/Dockerfile .` · `pnpm sbom:app` (CycloneDX SBOMs of what each
   deployment ships)
-- Not built yet, with the milestone that adds them: `pnpm cf:migrate` and `pnpm cf:deploy` (both
-  D1/Workers-specific: the first Workers deployment, 10) · `pnpm admin:*` (Admin API client,
-  09 §1.2; M3)
+- Cloudflare Workers (09 §3; docs/deploy.md "Cloudflare Workers"): `pnpm cf:deploy` (after
+  `pnpm build`: ownership checks, orphan check, migrations, deploy, smoke check; `--dry-run`
+  rehearses it without Cloudflare) · `pnpm cf:migrate` · `pnpm cf:smoke` · `pnpm cf:config --out <file>` ·
+  `pnpm cf:bundle` (what the CI deploy jobs run)
+- Not built yet, with the milestone that adds it: `pnpm admin:*` (Admin API client, 09 §1.2; M3)
 
 Commits follow Conventional Commits (11 §7); published packages need a changeset.
 

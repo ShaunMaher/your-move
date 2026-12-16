@@ -1,11 +1,11 @@
 # The pipeline (docs/spec/11-engineering.md §9, 09 §6, 08 §6).
 #
 # validate, test, build, e2e and security run on every merge request; publish runs only on main
-# and v* tags. The deploy stage stays in the list: the Cloudflare deploy job arrives with the first
-# Workers deployment (09 §6). Every job is unprivileged (no Docker-in-Docker). Secrets live only in
-# variables that are both protected and scoped to one environment (release, renovate, production):
-# our GitLab is Community Edition, which has no protected environments, so only jobs on protected
-# refs that declare the environment receive them.
+# and v* tags; deploy puts the Worker on Cloudflare, beta from main and production by hand from v*
+# tags (09 §6). Every job is unprivileged (no Docker-in-Docker). Secrets live only in variables that
+# are both protected and scoped to one environment (release, renovate, beta, production): our GitLab
+# is Community Edition, which has no protected environments, so only jobs on protected refs that
+# declare the environment receive them.
 #
 # Tools are verified, never piped into a shell: scripts/ci/install-mise.sh checks the mise release
 # against a committed SHA-256 on every run, and mise installs pnpm and the scanners with
@@ -390,6 +390,55 @@ build:app:
       - packages/*/dist/
       - games/*/dist/
 
+# What the deploy jobs run, so that they install nothing while they hold the deploy token (08 §6,
+# 11 §9): the deployment commands in one file and wrangler from the lockfile. A game package's code
+# must not get the chance to change them, so this job runs none: it installs without any package's
+# scripts (`prepare` would import the games), starts from a fresh clone, and uses neither the caches
+# nor the artifacts of the jobs that do run game code.
+build:deployer:
+  stage: build
+  extends: [.pnpm, .every-pipeline]
+  needs: [{ job: validate, artifacts: false }]
+  cache: []
+  variables:
+    GIT_STRATEGY: clone
+  before_script:
+    - scripts/ci/install-mise.sh pnpm
+    - export PATH="$MISE_DATA_DIR/bin:$MISE_DATA_DIR/shims:$PATH"
+    - *store-in-project
+    - pnpm install --frozen-lockfile --ignore-scripts
+  script:
+    - pnpm cf:bundle
+  artifacts:
+    expire_in: 1 week
+    paths: [scripts/dist/deploy/]
+
+# The deploy without Cloudflare, on every merge request too: made-up settings, the orphan check and
+# the migrations on a new local database, the built Worker started and checked on this runner, and
+# wrangler stopped just before it would upload. Like the deploy jobs it installs nothing. It runs
+# the build, game code included, so it keeps no artifact: what the deploy jobs fetch is
+# build:deployer's, untouched by this.
+rehearse:deploy:
+  stage: build
+  extends: .every-pipeline
+  image: $NODE_IMAGE
+  needs: ["build:app", "build:deployer"]
+  variables:
+    CLOUDFLARE_ACCOUNT_ID: "00000000000000000000000000000000"
+    WORKER_NAME: rehearsal
+    D1_DATABASE: rehearsal
+    D1_DATABASE_ID: 00000000-0000-4000-8000-000000000000
+    PUBLIC_URL: https://rehearsal.example.org
+    OPERATOR_CONTACT: ops@example.org
+    EMAIL_PROVIDER: gmail
+    EMAIL_FROM: no-reply@example.org
+    GMAIL_SENDER: no-reply@example.org
+    WRANGLER_BIN: $CI_PROJECT_DIR/scripts/dist/deploy/wrangler/node_modules/wrangler/bin/wrangler.js
+  script:
+    # workerd runs the rehearsal's local database and Worker.
+    - grep -qw sse4_2 /proc/cpuinfo || { echo "runner lacks SSE4.2 (x86-64-v2), which workerd needs - see docs/deploy.md CI runners"; exit 1; }
+    - node scripts/dist/deploy/cloudflare.mjs deploy --dry-run
+
 # Native per-architecture image builds with kaniko: no daemon, no privileges, no user namespaces.
 # Merge requests build without keeping the image; main and tags keep the tarball for the publish
 # job and write its SBOM from the image itself. `--cleanup` removes the built image's filesystem
@@ -534,7 +583,7 @@ security:no-secrets-on-mr:
   needs: []
   parallel:
     matrix:
-      - ENV: [release, renovate, production]
+      - ENV: [release, renovate, beta, production]
   environment:
     name: $ENV
     action: access
@@ -545,7 +594,7 @@ security:no-secrets-on-mr:
         exit 1
       fi
       exposed=0
-      for name in RELEASE_DEPLOY_TOKEN RELEASE_DEPLOY_USER RELEASE_REGISTRY_TOKEN RELEASE_REGISTRY_USER RENOVATE_TOKEN GITHUB_COM_TOKEN CLOUDFLARE_API_TOKEN D1_DATABASE; do
+      for name in RELEASE_DEPLOY_TOKEN RELEASE_DEPLOY_USER RELEASE_REGISTRY_TOKEN RELEASE_REGISTRY_USER RENOVATE_TOKEN GITHUB_COM_TOKEN CLOUDFLARE_API_TOKEN CLOUDFLARE_ACCOUNT_ID D1_DATABASE D1_DATABASE_ID; do
         if [ -n "$(printenv "$name" || true)" ]; then echo "$ENV: $name is set"; exposed=1; else echo "$ENV: $name is not set"; fi
       done
       exit "$exposed"
@@ -685,6 +734,81 @@ publish:smoke:
     OPERATOR_CONTACT: ops@smoke.invalid
   script:
     - for i in $(seq 1 30); do curl -fsS http://app:8080/api/health && exit 0; sleep 2; done; exit 1
+
+# --- 7. deploy (Cloudflare Workers; beta and production environments) --------------------------
+
+# The Workers deployment (09 §6, 11 §9, 08 §6). While the deploy token is here, the job installs
+# nothing, uses no cache, and runs only its own commands and wrangler, both built by build:deployer;
+# `cloudflare.mjs deploy` checks that the hostname, the Worker and the database are this
+# deployment's, checks for orphaned games, applies the migrations, deploys the prebuilt Worker and
+# checks what the hostname then serves; it names every variable that is missing. The flags that take
+# over something else's hostname or Worker are for a person, never for these jobs. Every gate must
+# have passed, but only the two build jobs' artifacts are fetched.
+.deploy:
+  stage: deploy
+  image: $NODE_IMAGE
+  interruptible: false
+  timeout: 30 minutes
+  variables:
+    # A fresh clone, so nothing another pipeline left on the runner can end up in a deploy. It
+    # supplies the migrations and wrangler.example.toml.
+    GIT_STRATEGY: clone
+    WRANGLER_BIN: $CI_PROJECT_DIR/scripts/dist/deploy/wrangler/node_modules/wrangler/bin/wrangler.js
+  needs:
+    - { job: validate, artifacts: false }
+    - { job: test, artifacts: false }
+    - { job: "test:games", artifacts: false }
+    - { job: "test:timing", artifacts: false }
+    - { job: "build:app", artifacts: true }
+    - { job: "build:deployer", artifacts: true }
+    - { job: "rehearse:deploy", artifacts: false }
+    - { job: e2e, artifacts: false }
+    - { job: "security:secrets", artifacts: false }
+    - { job: "security:dependencies", artifacts: false }
+
+# beta follows main. It exists only once DEPLOY_BETA is "true": an unscoped variable, because
+# `rules` are evaluated before a job has an environment.
+deploy:beta:
+  extends: .deploy
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH && $DEPLOY_BETA == "true"
+  environment:
+    name: beta
+    deployment_tier: staging
+  resource_group: workers-beta
+  # 75: main has moved on, so a newer pipeline deploys instead.
+  allow_failure:
+    exit_codes: 75
+  script:
+    # An older pipeline that finishes late must not replace what a newer one deployed. The resource
+    # group runs one deploy at a time, so this can't change under a newer deploy.
+    - |
+      tip="$(git ls-remote origin "refs/heads/$CI_DEFAULT_BRANCH" | cut -f1)"
+      if [ -z "$tip" ]; then echo "can't read the tip of $CI_DEFAULT_BRANCH"; exit 1; fi
+      if [ "$tip" != "$CI_COMMIT_SHA" ]; then
+        echo "$CI_DEFAULT_BRANCH has moved on from $CI_COMMIT_SHA: its newest pipeline deploys beta, not this one"
+        exit 75
+      fi
+    - node scripts/dist/deploy/cloudflare.mjs deploy
+
+# production is deployed by hand, from a protected v* tag. Rolling back is running an older tag's
+# job again: migrations are additive, so older code runs on a newer schema (04 §Migrations).
+deploy:production:
+  extends: .deploy
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule"
+      when: never
+    - if: $CI_COMMIT_TAG =~ /^v/ && $CI_COMMIT_REF_PROTECTED == "true"
+      when: manual
+      allow_failure: true
+  environment:
+    name: production
+    deployment_tier: production
+  resource_group: workers-production
+  script:
+    - node scripts/dist/deploy/cloudflare.mjs deploy
 
 # --- Scheduled ---------------------------------------------------------------------------------
 

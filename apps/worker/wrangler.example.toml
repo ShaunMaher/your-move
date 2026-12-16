@@ -1,12 +1,13 @@
 # Cloudflare Worker configuration (docs/spec/09-operations.md §3). No account-specific ids here:
-# copy to wrangler.toml (git-ignored) or pass --config, and set secrets with `wrangler secret put`.
+# `pnpm cf:deploy` makes each deployment's configuration from this file and the deployment's settings
+# (scripts/src/cloudflare/config.ts; docs/deploy.md "Cloudflare Workers"), so what is set here holds
+# everywhere. Everything here works on the Workers Free plan; keep it so (09 §3).
 # `pnpm dev:worker` uses this file as is, with config/local-dev.env.
 name = "your-move"
 main = "src/index.ts"
 compatibility_date = "2026-11-01"
 
-# Serve the app only on the configured custom domain. Enable workers_dev only while testing
-# without a custom domain.
+# Serve the app only on the deployment's custom domain, never on extra origins.
 workers_dev = false
 preview_urls = false
 
@@ -17,14 +18,14 @@ mode = "smart"
 # Built by scripts/prepare-assets.ts: the SPA plus the generated _headers file.
 directory = "./dist/assets"
 binding = "ASSETS"
-not_found_handling = "single-page-application"
+# A path that matches no asset goes to the Worker, which answers with the shell, or 404 under
+# /assets/ (src/shell.ts).
+not_found_handling = "none"
 # Server-handled paths (packages/server SERVER_PATHS, 03 §9).
 run_worker_first = ["/api/*", "/manifest.webmanifest", "/__dev/*"]
 
-# The database (04, 09 §3). Set database_id to your D1 database's id in your copy; the
-# placeholder works only locally (`pnpm dev:worker`, the contract tests). Apply the shared
-# migrations with `wrangler d1 migrations apply DB --config <your copy>` before deploying (the
-# first Workers deployment adds `pnpm cf:migrate` for this, 10).
+# The database (04, 09 §3). The placeholder id works only locally (`pnpm dev:worker`, the contract
+# tests). `pnpm cf:deploy` applies the shared migrations before it deploys.
 [[d1_databases]]
 binding = "DB"
 database_name = "your-move"
@@ -36,5 +37,20 @@ migrations_dir = "../../packages/server/migrations"
 # src/scheduled.ts must match the second entry).
 [triggers]
 crons = ["*/15 * * * *", "7,22,37,52 * * * *"]
+
+# Workers Logs keep the app's own log lines only (09 §5). Cloudflare's invocation logs would record
+# each request's URL and headers (raw paths, the unsubscribe link's `t=` token, client addresses), so
+# they are off; query strings are dropped from any URL that is logged all the same.
+[observability]
+enabled = true
+redact_query_string = true
+
+[observability.logs]
+enabled = true
+invocation_logs = false
+
+# Off whatever the default becomes: a trace would hold each request's URL.
+[observability.traces]
+enabled = false
 
 # Added by later milestones: Durable Object USER_CHANNEL (M3) and the R2 bucket BLOBS (M6).

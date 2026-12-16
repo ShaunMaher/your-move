@@ -247,129 +247,181 @@ that work on both runtimes, plus SMTP for Node only.
 - Worker with: Static Assets (built SPA), D1 binding `DB`, Durable Object binding `USER_CHANNEL`
   (SQLite-backed DO class, declared in migrations), Cron Triggers `*/15 * * * *` (the sweep) and
   `7,22,37,52 * * * *` (its account-deletion step on its own, below; alpha A33).
-- The Cron Trigger runs the sweep (03 §8). One invocation has a bounded budget of D1 queries and
-  subrequests, so a Worker run expires at most 1 overdue lobby, claims at most 1 email-invite seat,
-  deletes at most 100 expired join links and 100 expired pairing codes and sends at most 2 email
-  nudges (Node: 100 of each, and 1,000 join links and pairing codes); the rest wait 15 minutes for
-  the next one
-  (alpha A17 halved the nudges from A6's 4 to make room). The arithmetic, counting every
-  statement of a batch as a query (the conservative reading): the lobby step's list (1), and per
-  lobby its load (2) and the expiry transition (1, plus one per row with a typed address: 1 for a
-  two-seat game) — 5; the claim step's list (1), and per seat the game's load (2), the block
-  lookup (1) and the claim (1) — 5; the nudge step's instance-wide cap read (2 statements), due list
-  (1) and, when capped, the once-per-window alert counter (2) — at most 5, the join-link step's one
-  delete (1, alpha A18), the pairing-code step's one delete (1, alpha A34), and per nudge the
-  recipient's cap read (2), the claim (1), counting both caps (4), the game's players (1), their
-  users (1) and the last move (1) — 10. So a run is at most 5 + 5 + 1 + 1 + 25 = 37 statements for
-  two-seat games (43 with a full eight-seat lobby); a claimed `normal` invitation's push (alpha
-  A20) adds the subscriptions (1) and, for a claimant with a device, the daily counter (2), the
-  delivery marks (1) and the deletions (1) — 42 (48), inside the Workers Free plan's per-invocation
-  D1 query limit (50 at the time of writing; check the current Cloudflare limits). A lost race
-  retries a lobby's expiry or a claim from its load, at most three more times (03 §5.2), which
-  can add up to 24 in the worst case; that needs a concurrent request on the same lobby in that moment,
-  and a run that goes over fails and is picked up by the next. **Workers residual (review
-  A17-S-6):** expiring one overdue lobby per run (96 a day) can fall behind if more lobbies than
-  that fall due in a day; lazy expiry (03 §8) still expires each one the moment anyone involved
-  comes back, and nothing accepts or starts an overdue lobby, so the backlog only delays clearing
-  typed addresses (F-16's residual); re-measure at the first Workers deployment (10).
-  Each nudge also makes one provider subrequest (the `gmail` provider one more per run for its
-  token). A run with a failed step or a failed nudge ends the invocation as failed (not retried),
-  so it shows in the trigger's history. Re-measure the per-invocation cost at the first Workers
-  deployment (10).
-- **Requests that do several statements per address (alpha A17 review S-5).** Counted the same
-  conservative way (every statement of a batch, the session's refresh included):
-  - `POST /api/v1/games` with `n` typed addresses: 25 statements plus 17 per address (the caps,
-    the lookups, the per-pair counts, the inbound cap's one read of live invitations, alpha A20
-    review S-1, the two tiers of invite-email caps, and the seat and `invites` row in the insert).
-    One address (every two-seat game, so every words game) is 42–45 in the request, inside the
-    Free plan's 50; two or more addresses are over it (59 for two, up to 144 for seven), and so is
-    any create that lazily expires the creator's overdue lobbies (up to 20 of them, 03 §8). Its
-    background task runs in the same invocation, in this order (review A20-S-2, P-1): 2 for the
-    instance cap's alert and day stop when the cap stopped an email, then the sends, then 1 to
-    record `sent_at`, and only then the invitation push (alpha A20, when a `normal` invitation with
-    a user was seated and push is configured): the read of the game (2), the subscriptions (1),
-    and for invitees with a device the daily counter (2 each), the delivery marks (1) and the
-    deletions (1). One known invitee with a device is therefore 42 + 1 (`sent_at`) + 7 (the push)
-    = 50 statements, or 52 with the alert's 2 when the instance cap stopped an email: **at or over
-    the Free plan's 50**. Because the push comes last, the F-20 stop and `sent_at` have landed by
-    about statement 48, inside the limit, and a statement over it is one of the push's
-    (review A20-P2-1). A
-    pick seated as an invitation adds the two shared invite-email counters (4), and a request with
-    such a pick but no typed address the suppression and past-opponent reads and the instance
-    cap's stop marker (4). Those **need the Paid plan, or the invitation push in an invocation of
-    its own** (10, First Workers deployment).
-  - The `PATCH /api/v1/me` that completes onboarding: 4 statements plus 4 per claimed seat (the
-    game's load, the block lookup, the claim), so the Worker claims at most 8 there (36) and leaves
-    the rest to the sweep; a claim that loses a race and retries adds 4 per attempt (at most 3).
-    The claimant's invitation push in the background normally costs only its subscriptions read
-    (1): a just-onboarded user has no subscription yet (06 §6.4), so the counter, marks and
-    deletions are not a normal-case cost.
-    Node claims up to 50 per request.
-  - `POST /api/v1/blocks` (alpha A23): about 9 statements (the session, the write limit, who may
-    be blocked, the block with the past-opponent deletion and the `inert` update in one batch, the
-    list of shared lobbies) plus about 6 per lobby it changes (the game's load, 3, and the Remove
-    or Decline transition, 2–3 for a two-seat lobby, more when a decline ends a lobby with typed
-    addresses), so the Worker changes at most 6 lobbies per call: about 45 when nothing races.
-    Each lost race retries a lobby from its load (about 6 more, at most three times), so the worst
-    case, every lobby losing every race, is about 150, three times the Free plan's 50 (review
-    A23-S-8). It
-    fails safe: the block and the `inert` update are written first, in one batch; a request that
-    runs out of statements leaves only some lobby effects unwritten, which the lobby's next Start or
-    Accept writes (02 §4 step 1) and a repeat of the block retries, idempotently. Node changes up
-    to 50 lobbies per call.
+- **The account stays on the Workers Free plan** (owner, 2026-12-16): the aim is to see how far it
+  goes. The committed configuration uses no Paid-only setting (`[limits]`, for example), and a limit
+  a request may pass is met by changing the request, not the plan. "Free plan limits" below has the
+  limits, this build's headroom and what would have to change.
+- **How D1 queries are counted.** The Free plan allows 50 D1 queries per Worker invocation (Paid:
+  1,000), and Cloudflare's D1 limits page says a `db.batch()` call counts as **one** query against
+  that limit, not one per statement (checked 2026-12-16; earlier versions of this section counted
+  every statement). The figures below count that way. Those marked _measured_ come from the Node
+  integration tests with the Worker's caps, counting the driver's calls (2026-12-16); the rest are
+  added up from the code. The background work of a request (`waitUntil`) shares its invocation.
+- The Cron Trigger runs the sweep (03 §8). One invocation has a bounded budget of D1 queries,
+  subrequests and CPU, so a Worker run expires at most 1 overdue lobby, claims at most 1
+  email-invite seat, deletes at most 100 expired join links and 100 expired pairing codes and sends
+  at most 2 email nudges (Node: 100 of each, and 1,000 join links and pairing codes); the rest wait
+  15 minutes for the next one. The caps date from the count by statement and are kept until the
+  beta deployment has been measured (10). At most **28 queries** a run: the lobby step 3 (the list,
+  the game's load, which is one batch, and the expiry); the claim step 4 (the list, the load, the
+  block lookup, the claim) and 4 more for the claimed invitation's push; the nudge step 3 (the cap
+  read, the due list, the once-per-window alert) and 6 per nudge; the join-link and pairing-code
+  steps 1 each. A run with nothing to do is 8 with the deletion step (_measured_). A lost race
+  retries a lobby's expiry or a claim from its load, at most three more times (03 §5.2),
+  2 or 3 queries each; that needs a concurrent request on the same lobby in that moment. **Workers
+  residual (review A17-S-6):** expiring one overdue lobby per run (96 a day) can fall behind if more
+  lobbies than that fall due in a day; lazy expiry (03 §8) still expires each one the moment anyone
+  involved comes back, and nothing accepts or starts an overdue lobby, so the backlog only delays
+  clearing typed addresses (F-16's residual); the larger query budget leaves room for a higher cap,
+  decided from the beta's measurements (10). Each nudge also makes one provider subrequest (the
+  `gmail` provider one more per run for its token). A run with a failed step or a failed nudge ends
+  the invocation as failed (not retried), so it shows in the trigger's history.
+- **Requests that do several queries per address, seat or lobby:**
+  - `POST /api/v1/games` (_measured_): 21 queries with one typed address, and 2 more per further
+    address, whose caps, counts and inserts share batches; the invitation push adds 4, however many
+    invitees have a device. Seven known invitees with devices are therefore about 37, and 39 when
+    the instance's invite-email cap stops a send, **inside the Free plan's 50**; the push needs no
+    invocation of its own. The background task's order stays (review A20-S-2, P-1): the instance
+    cap's alert and day stop, the sends, `sent_at`, and only then the push.
+  - **Lazy expiry is what can pass 50** (_measured_): a create, `GET /api/v1/games` and a managing
+    adult's list of a child's games first expire up to 20 of that person's overdue lobbies (03 §8),
+    3 queries each. With 20 due, the list took 63 queries and a create 81; a list passes 50 at about
+    16 overdue lobbies, a create at about 10. It needs someone with that many lobbies left to
+    expire since their last visit. Each expiry commits by itself, so a request that fails there
+    leaves fewer for the next one, and the sweep takes one a run. Staying on Free: cap the lazy
+    expiries per request on the Worker and leave the rest to the next read (10).
+  - The `PATCH /api/v1/me` that completes onboarding: 29 queries with the 8 seats the Worker claims
+    at most (_measured_); a claim that loses a race adds 3 per attempt (at most 3). The rest are the
+    sweep's. Node claims up to 50 per request.
+  - `POST /api/v1/blocks` (alpha A23): at most 19: 7 for the request and 2 per lobby it changes
+    (the game's load, and the Remove or Decline), at most 6 lobbies per call on the Worker. Each
+    lost race adds 2, at most three times a lobby, so only a block whose every lobby
+    keeps losing races passes 50 (review A23-S-8). It fails safe: the block and the `inert` update
+    are written first, in one batch; a request that runs out leaves only some lobby effects
+    unwritten, which the lobby's next Start or Accept writes (02 §4 step 1) and a repeat of the
+    block retries, idempotently. A lobby with a child costs more, about 9 (each step loads the game
+    and reads its household, 3, before the change, and a last look changes nothing), so 6 of them
+    would be about 61; a child's lobbies stay within one household until A35's links, and a block
+    within a household is refused, so measure it with A35 (review A36-S-5). Node changes up to 50
+    lobbies per call.
   - Account deletion (`DELETE /api/v1/household/children/:id`, and `DELETE /api/v1/me` with an
-    adult's children deleted first; alpha A33, review A33-P-2), counted the same way. Steps 2–5
-    (04 §Account deletion) are taken in **steps**: one game's departure, or one account's
-    finishing batch. **The Worker's requests do step 1 only** (mark and sign out) and leave every
-    step to the sweep: deleting a child is about 11 statements (the session, 1–2; the write
-    limit, 2; the ownership read, 1; the mark with the sessions, tokens and pairing codes, one
-    batch of 4; the notice's cap, 2, and its alert, 2, when the cap stopped it), and with the
-    setting off the guard's session read and `managesChildren`, 2, more: at most 17.
-    `DELETE /api/v1/me` is about 23 with children (the session, 2; the code's verification, about
-    10; the adult's mark, 4; the children read, 1; their mark, 4; the confirmation's caps, 2) and
-    about 28 without (the deletion batch, 9, instead of the children's mark), 2 more when the caps
-    alert. **Node** takes up to 50 steps in the request and 100 a sweep run.
+    adult's children deleted first; alpha A33, review A33-P-2). Steps 2–5 (04 §Account deletion) are
+    taken in **steps**: one game's departure, or one account's finishing batch. **The Worker's
+    requests do step 1 only** (mark and sign out), at most 7 and 9 queries (_measured_), and leave
+    every step to the sweep. **Node** takes up to 50 steps in the request and 100 a sweep run.
   - **The Worker's deletion run** is a Cron Trigger invocation of its own
-    (`7,22,37,52 * * * *`, between the sweep's runs), because the sweep's other steps already
-    take up to 48 of the 50: it takes at most **3 steps**. Its statements: the list of pending
-    accounts (1); per account visited, at most 3, its games or children read (1); per step, a game's
-    departure, at most 14 for a two-seat game or an eight-seat lobby (the game's load, 3; its
-    Cancel, Leave or Decline, up to 11 for eight seats; or its Resign or Decline in a game under
-    way, about 6, and that transition's push, 4), a child's finishing batch (7), an adult's
-    deletion batch (9) or the mark of a child left unmarked (4); and the stalled check (1, and 2
-    for its alert once a UTC day): at most 1 + 3 + 3 × 14 + 3 = **49**. A resign that ends a game
-    of more than two seats writes two past-opponent rows per pair who acted, as it does in any
-    request, and a lost race reloads and retries a game (about 10 more, at most three times); a
-    run that goes over fails, and the next one resumes, every step being idempotent. The pushes
-    make one subrequest per device of the other players (at most 40 a transition): three game
-    steps can pass the Free plan's 50 subrequests only with more than about 16 devices among
+    (`7,22,37,52 * * * *`, between the sweep's runs), at most **3 steps**: the list of pending
+    accounts (1); per account visited, at most 3, its games or children read (1); per step, at most
+    6 (a game's load, 1; its transition, 1; that transition's push, 4; an account's batch is fewer);
+    and the stalled check (2 with its alert): at most **24 queries**. It was split off under the
+    count by statement; with this one it would fit in the sweep's run, which would free one of the
+    account's five Cron Triggers (below). A lost race reloads and retries a game (at most three
+    times); a run that goes over fails, and the next one resumes, every step being idempotent. The
+    pushes make one subrequest per device of the other players (at most 40 a transition): three
+    game steps can pass the Free plan's 50 subrequests only with more than about 16 devices among
     them, and a push that can't be sent is logged and changes nothing else. Within a run a game
     whose step failed or kept losing races is passed over, so one game that always fails costs a
     step a run, not the whole budget; an account waiting more than a day raises
     `account_deletion_stalled` (§5). Until then the account stays marked: unlisted, unable to
-    sign in, its children paused (04 §Account deletion). Re-measure at the first Workers
-    deployment (10).
-- `POST /api/v1/feedback` (alpha A28): about 10 statements (the session, 1, and its refresh when
-  due, 1; the sender's three limits in one batch, 6; the instance-wide cap in a batch of its own,
-  2, run only once the sender's limits passed; the insert, 1), inside the Free plan's 50.
+    sign in, its children paused (04 §Account deletion).
+  - Every other route took at most 18 queries in the integration tests, except a rematch, which
+    expires overdue lobbies and then creates a game as above (34 _measured_).
 - Web Push (alpha A8) runs in the `waitUntil` of the request whose transition it reports: one
-  subrequest per subscription, at most 40 per transition (inside the Free plan's 50 subrequests
-  per invocation), and four D1 statements however many devices (the subscriptions, the names,
-  the delivery marks and the deletions). Re-measure with the rest at the first Workers
-  deployment.
-- `apps/worker/wrangler.example.toml` is committed with no account-specific IDs; operators copy it to
-  `wrangler.toml` (git-ignored) or pass `--config`. CI generates its config from non-secret CI
-  variables (D1 database id, route/custom domain).
-- The example sets `workers_dev = false` and `preview_urls = false` (with a comment: enable
-  `workers_dev` only while testing without a custom domain), so the app isn't served on extra
-  origins.
+  subrequest per subscription, at most 40 per transition (inside the Free plan's 50 external
+  subrequests per invocation), and four D1 queries however many devices.
+- **Free plan limits** (Cloudflare's documentation, checked 2026-12-16; check again before relying on
+  one) **and this build:**
+
+  | Limit (Free) | This build | Headroom, and what would have to change |
+  | --- | --- | --- |
+  | 10 ms CPU per HTTP request and per Cron Trigger run; an occasional overrun is tolerated | Not measured on Cloudflare yet. In Node on a laptop the first request of a new isolate takes about 55 ms, 20 of them building the OpenAPI document; later requests 1–6 ms | **The limit most at risk.** Build the OpenAPI document only when it is asked for; build routes and schemas at global scope, which has its own limit (next row); then whatever the beta shows |
+  | 1 s to evaluate global scope | about 90 ms in Node on a laptop; `wrangler deploy` prints the real figure | Ample; work moved there from the first request fits |
+  | Worker size 64 MiB uncompressed | 1.7 MiB (0.34 MiB gzipped) | Ample |
+  | 20,000 static files of at most 25 MiB, 100 header rules | 23 files, the largest 1.7 MiB; 5 rules | Ample |
+  | 5 Cron Triggers **per account** | 2 per environment | **Tight**: beta and production use 4 and leave 1 for the account's other Workers. Run the deletion step inside the sweep's run (it fits, above) to need 1 each |
+  | 50 D1 queries per invocation | at most 39 in normal use | Passed only by lazy expiry of many lobbies (above): cap it per request |
+  | 50 external subrequests per invocation | at most 40 pushes a transition, plus Gmail's 2 | Enough, but for the deletion run's case above: a lower device cap |
+  | 100,000 requests a day per account | Static files are free; API requests, the manifest and, since a missing file reaches the Worker, app routes opened directly count | `pnpm ops:usage` estimates it per game (10, cost model) |
+  | D1: 500 MB a database, 5 GB and 10 databases an account; 5 million rows read and 100,000 written a day | 1 database per environment | Rows per request aren't measured yet (10, cost model); index writes count as rows written |
+  | Workers Logs: 500 MB and 7 days | about one 300-byte line a request, so at most some 30 MB at 100,000 requests | Ample |
+  | 64 variables and secrets a Worker, 5 KB each | the deploy command refuses more | Ample unless every `LIMIT_*` is set |
+
+  **Measure first on the beta**, in this order of expected CPU: the first request of an isolate
+  (above); the first move or preview that loads a word list (reading the 1.7 MB file and its
+  SHA-256, about 4 ms on a laptop); sign-in and code verification, and any request that sends email
+  or pushes (HKDF, HMAC and, per device, ECDH, AES-GCM and an ES256 signature); moves and previews
+  in the words game (rules checks) and in games with long records; the deletion and sweep runs.
+- **Environments.** `beta` and `production` are separate Workers, each with its own D1 database,
+  custom domain, secrets and settings, in one account. Beta follows `main`; production is deployed
+  by hand from `v*` tags (§6).
+- **Configuration.** `apps/worker/wrangler.example.toml` is committed with no account-specific ids
+  and holds everything every deployment shares (compatibility date, crons, asset routing,
+  placement, observability). `pnpm cf:deploy` generates each deployment's configuration from it and
+  the deployment's settings, into a temporary file removed afterwards, and replaces only the Worker's
+  name, the account, the paths, the custom domain, the database, the variables and the list of
+  required secrets (a test keeps it to that). The settings are the non-secret variables of §1 plus
+  `CLOUDFLARE_ACCOUNT_ID`, `WORKER_NAME`, `D1_DATABASE` (the database's name) and `D1_DATABASE_ID`,
+  from a file (`--settings`) or the environment. The custom domain is `PUBLIC_URL`'s host, which
+  must be https with no port or path, so the two can't differ. Every setting is checked before
+  anything runs, the app's own by the server's configuration parser; a problem names the variable,
+  never its value, and a secret given as a setting is refused. Two things the parser can't know are
+  checked with them: the dictionaries named must be in the build, and the email provider must be one
+  that sends from Workers (only `gmail` so far: any other would deploy and send nothing). A game's
+  own settings are checked only by the game, so the rehearsal (below) runs the built Worker.
+- `workers_dev` and `preview_urls` are off, so the app isn't served on extra origins.
+- **One build serves every environment.** The only part of the build that depends on the deployment
+  is the static `_headers` file: HSTS, sent when `PUBLIC_URL` is https, and Turnstile's origin in
+  the CSP. Every Workers deployment is https and Turnstile isn't built yet, so the file is the same
+  for all; `pnpm cf:deploy` compares it with what a deployment needs and refuses another (the one
+  `pnpm dev:worker` leaves behind). The build ends by writing `build-id.txt` among the static files:
+  a hash of the Worker and of every other static file, which says nothing but which build it is.
+  `pnpm cf:deploy` recomputes it, so a half-replaced build is refused, and the smoke check (§6)
+  looks for it. Names, limits and games are read from the configuration at
+  runtime (03 §9).
 - Smart Placement enabled (03 §11).
 - R2 bucket binding `BLOBS` for `BlobStore` (uploaded/operator dictionaries). Private bucket, no
   public access, no `r2.dev` URL.
-- Commands: `pnpm cf:migrate` (D1 migrations), `pnpm cf:deploy`, `wrangler secret put APP_SECRET` etc.
-- Target: fits the Workers Free plan for small groups of friends (10 ms CPU/request — which is why
-  dictionary lookup must not parse per request, 03 §10). The Paid plan ($5/mo) lifts CPU and
-  request limits. Record measured CPU per endpoint and free-tier headroom after M3.
+- **Commands** (docs/deploy.md "Cloudflare Workers"), all non-interactive, signed in by
+  `CLOUDFLARE_API_TOKEN` or the operator's `wrangler login`:
+  - `pnpm cf:deploy` checks the build and the settings, then that it would change only what is this
+    deployment's (next item), runs the orphan check against D1 (02 §7.3; `--allow-orphans` is the
+    only override), applies the migrations, deploys `dist/worker` with `--no-bundle`, and runs the
+    smoke check. `--dry-run` rehearses it without Cloudflare: the database steps on a new local
+    database, then the built Worker run on this machine with the settings and stand-in secrets and
+    put through the smoke check, and nothing uploaded.
+  - **Before every deploy changes anything**, not only the first, it asks Cloudflare whose the
+    things are that it would write to, because wrangler, with nobody there to ask, replaces what it
+    finds. Each is refused, before the orphan check and the migrations, unless the operator says
+    otherwise with a flag of its own, which CI never passes:
+    - the **hostname** must be this Worker's custom domain, or neither another Worker's nor
+      resolving to anything (`--take-over-hostname`). A wildcard DNS record makes every name in its
+      zone resolve, so there a first deploy needs the flag; docs/deploy.md says how to tell;
+    - an existing **Worker** of that name must bind this deployment's database
+      (`--replace-worker`);
+    - the **database** the id belongs to must be called `D1_DATABASE`, and must hold the app's
+      tables or none of its own. There is no flag for this one, and `pnpm cf:migrate` checks it too.
+
+    Wrangler has no command for the first, so these are read-only requests to Cloudflare's API, with
+    the credential `wrangler auth token` gives: that covers an API token and a `wrangler login`
+    alike, without reading wrangler's own files.
+  - `pnpm cf:migrate` applies the migrations alone; `pnpm cf:smoke` checks what the hostname serves;
+    `pnpm cf:config --out <file>` writes the configuration for other wrangler commands, outside the
+    repository.
+  - **Secrets** go up with a deploy (`--secrets-dir`, one 0600 file per secret, named as the Docker
+    secrets are), through wrangler's standard input: never on a command line, in a named file of the
+    command's own or in output. A deploy without them keeps the Worker's. Every secret the settings
+    need must be on the Worker already or come with the deploy, which is refused otherwise, before
+    anything changes; so a Worker's **first** deploy brings them all. CI never holds them.
+  - **Output.** A public project's job logs are public, and wrangler prints the account's name, its
+    owner's address and what was changed in the dashboard. So **in CI** only lines of a fixed form are
+    shown: the migrations' names, the upload's size, the startup time, the version id, and the
+    message and code of an API error. Elsewhere all of it is shown. In both, the account and database
+    ids, the hostname, every variable's value (as it is and as JSON writes it) and any email address
+    are taken out.
+- **Rollback** is deploying an older build again (§6). Migrations are never undone, so they stay
+  **additive**: the code of any release that may be rolled back to must run on the newer schema. A
+  change that can't be additive is spread over releases (add, move over, remove later).
+- Dictionary lookup must not parse per request (03 §10), because of the 10 ms of CPU.
 
 ## 4. Docker deployment
 
@@ -398,8 +450,8 @@ that work on both runtimes, plus SMTP for Node only.
 - Image name and labels come from build args — no product name baked in.
 - Backups: documented options — nightly `sqlite3 /data/app.sqlite ".backup ..."` sidecar, or
   Litestream to S3-compatible storage. Recommended retention 30 days (deleted accounts disappear from
-  backups within that window; stated on the privacy page). Cloudflare: D1 Time Travel (30 days on
-  paid plans) — same statement.
+  backups within that window; stated on the privacy page). Cloudflare: D1 Time Travel (7 days on
+  the Free plan, 30 on Paid) — same statement.
 - **Networks**: the app's port is **never** published to the host. Two networks:
   - `front` (`internal: true`), shared only by the app and Caddy or `cloudflared`, so nothing else
     can reach the app's port (otherwise `X-Forwarded-For`/`CF-Connecting-IP` could be spoofed by
@@ -430,16 +482,21 @@ that work on both runtimes, plus SMTP for Node only.
   `input` or `received`. `route` is the route **pattern** (`/api/v1/games/:id`), never the raw path. Never
   log OTPs, tokens, cookies, the `Authorization` header, request bodies, emails in any form other
   than the HMAC `emailId`, or game secrets. Edge logs must exclude `Authorization` too: the Caddy
-  compose's log config drops it, and on Workers the operator checks that Workers Logs/Logpush don't
-  record request headers (to be verified in M3, when tokens arrive). They must also leave out the
+  compose's log config drops it, and on Workers the invocation logs are off (below). They must also leave out the
   query string of `/api/v1/email/unsubscribe` (its `t=` token turns nudges off or suppresses an
   address, and never expires, 05 §Email links): the app logs the route pattern only, Caddy's log
-  config and the tunnel/edge logs drop or redact it, and on Workers the operator checks that the
-  logged URL fields don't keep it.
+  config and the tunnel/edge logs drop or redact it, and on Workers the invocation logs are off.
 - Validation and module errors are logged by code and path only, never with input values
   (e.g. strip Zod's `received`). Unhandled exceptions log the error class, message and stack, and
   the client gets `500 INTERNAL` with no detail (05 §Errors).
-- Cloudflare: Workers Logs (retention per Cloudflare plan). Docker: stdout (operator's log
+- Cloudflare: Workers Logs, the app's own lines only (`[observability]` in
+  `wrangler.example.toml`). Cloudflare's **invocation logs are off**: they record each request's full
+  URL and its headers, so they would keep raw paths, client addresses and the unsubscribe link's
+  `t=` token, which Cloudflare's own redaction of sensitive-looking parameter names doesn't cover.
+  Traces, which would hold URLs too, are set off explicitly. `redact_query_string` is on as well, for
+  any URL attached to a line. Whether Cloudflare attaches a request's raw path to the app's own lines
+  isn't documented, so it is looked at once by hand before CI deploys (docs/deploy.md). Retention is Cloudflare's: 7
+  days on the Free plan. No Logpush (it would need the same care). Docker: stdout (operator's log
   retention). The privacy page states both.
 - No third-party error tracking by default. A `/api/health` endpoint for uptime checks.
 
@@ -447,17 +504,32 @@ that work on both runtimes, plus SMTP for Node only.
 
 The pipeline, its stages and the quality gates are defined in 11 §9. Deployment specifics:
 
-- **Cloudflare deploy** arrives with the first Workers deployment (10 §First Workers
-  deployment); until then the deploy stage has no job. It will be a manual job in the `production`
-  environment, default branch and tags only: `pnpm games:check-db` against D1 (02 §7.3;
-  `--allow-orphans` is the only override), reading only `generated/installed.json` from the
-  stage-3 artifact (`games:check-db` runs as a self-contained bundle built in stage 3 and carried
-  in the same artifact, since the job installs nothing), then `wrangler d1 migrations apply`, then
-  `wrangler deploy --no-bundle` of `dist/worker` from the already-built artifact. wrangler comes
-  from a lockfile-pinned,
-  `--ignore-scripts` install carried as an artifact, its configuration is generated from CI
-  variables, and the job never runs `pnpm install` or `games:verify` or imports any game package
-  (credentials per 08 §6).
+- **Cloudflare deploy** (the jobs' constraints are in 11 §9 stage 7, their credentials in 08 §6). An
+  environment's **first deploy is by hand** (§3), from the operator's machine; CI deploys it from
+  then on:
+  - `deploy:beta` deploys every pipeline of `main` whose gates are all green to the `beta`
+    environment. It exists only while the project variable `DEPLOY_BETA` is `true`: the off switch, set
+    last, after the first deploy by hand and the look at Workers Logs (§5), so `main` stays green
+    until then. CI then holds a token that reaches the whole Cloudflare account, an accepted risk
+    (08 §6, findings.md F-29); an operator who doesn't want that keeps deploying by hand, or gives the
+    environment a Cloudflare account of its own. One deploy runs at a time (`resource_group`), and a job
+    whose commit is no longer the tip of `main` stops without deploying, shown as a warning, so an
+    older pipeline never replaces a newer one's deploy.
+  - `deploy:production` is a manual job on protected `v*` tags, in the `production` environment. It
+    never holds up the pipeline, and until that environment is set up it fails naming what is
+    missing. **Rollback** is running an older tag's job again (§3, additive migrations), while that
+    pipeline's build artifacts exist: they expire after a week unless GitLab keeps the latest
+    ones of each ref; otherwise run the tag's build jobs again first.
+  - Both run one command, the bundled `pnpm cf:deploy` (§3), with none of its flags: whose the
+    hostname, the Worker and the database are; orphan check, reading only `generated/installed.json`; migrations; deploy of the already-built `dist/worker`; smoke check.
+  - **Smoke check**, after every deploy, repeated for up to about 5 minutes while a new version or
+    hostname reaches Cloudflare's locations, until three rounds in a row pass, since a location may
+    still answer with the version before (which a change of settings alone doesn't show):
+    `/build-id.txt` is this build's (§3), `/` is the shell,
+    `/api/health` and `/api/v1/config` answer, `/api/v1/me` refuses an unknown session with `401`
+    (which reads the database), the manifest has its name, a missing `/assets/` file is `404`, and
+    every answer carries the security headers. A failure fails the job; the new version stays live.
+  - App secrets are never in CI: the operator's first deploy sets them, and later deploys keep them.
 - **Docker images** for `linux/amd64` and `linux/arm64` are built natively on the matching shared
   runner (tags `arch-amd64`, `arch-arm64`) with kaniko (or rootless BuildKit), assembled into a multi-arch
   manifest, and — on `main` and tags only, in the `release` environment with the release registry
