@@ -39,10 +39,14 @@ export default {
     },
     {
       name: "not-to-unresolvable",
-      comment: "Every import must resolve (run `pnpm games:generate` first for generated/).",
+      comment:
+        "Every import must resolve (run `pnpm games:generate` first for generated/). Except modules workerd provides, and the dictionaries' index, which only the dictionary build writes: the Worker's bundling fails without it.",
       severity: "error",
       from: {},
-      to: { couldNotResolve: true },
+      to: {
+        couldNotResolve: true,
+        pathNot: ["^cloudflare:", "^@your-move/dictionary/served-index[.]json$"],
+      },
     },
 
     // Game packages: the testkit's ruleset, one rule set for every games/<id>.
@@ -83,7 +87,12 @@ export default {
       comment: "No Cloudflare- or Node-specific packages in the core (03 §1).",
       severity: "error",
       from: { path: "^packages/(server|shared)/src/" },
-      to: { path: "(^|/)node_modules/(@cloudflare/|wrangler/|@hono/node-server/|better-sqlite3/)" },
+      to: {
+        path: [
+          "(^|/)node_modules/(@cloudflare/|wrangler/|@hono/node-server/|better-sqlite3/)",
+          "^cloudflare:",
+        ],
+      },
     },
     {
       name: "core-storage-through-repositories",

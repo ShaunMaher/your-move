@@ -78,8 +78,8 @@ faggoting and faggotings) was removed by owner decision.
 - `served/`: what the runtimes publish (words §9.4, 03 §10): `index.json` again, and each
   `words.txt` (with its `.gz` and `.br` copies) under its versioned, hashed `servedFileName`,
   `<id>-v<version>.<16 hex digits of wordsSha256>.txt`. The Node build copies it to
-  `apps/node/dist/dictionaries`, the Worker build into its static assets; clients download each
-  list at `servedPath(manifest)`, `/assets/dictionaries/<name>`.
+  `apps/node/dist/dictionaries`, the Worker build into its static assets, and the Worker bundles the
+  index (`@your-move/dictionary/served-index.json`); clients download each list at `servedPath(manifest)`, `/assets/dictionaries/<name>`.
 
 Tests elsewhere in the workspace that need a real list (the words engine's property tests) build
 one in memory, writing nothing, with `buildBuiltin(id)` from `@your-move/dictionary/builder`.

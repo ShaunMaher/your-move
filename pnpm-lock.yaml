@@ -520,6 +520,12 @@ importers:
 
   apps/worker:
     dependencies:
+      '@your-move/api-client':
+        specifier: workspace:*
+        version: link:../../packages/api-client
+      '@your-move/dictionary':
+        specifier: workspace:*
+        version: link:../../packages/dictionary
       '@your-move/server':
         specifier: workspace:*
         version: link:../../packages/server
@@ -533,9 +539,6 @@ importers:
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.6
-      '@your-move/dictionary':
-        specifier: workspace:*
-        version: link:../../packages/dictionary
       '@your-move/web':
         specifier: workspace:*
         version: link:../web

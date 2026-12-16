@@ -40,8 +40,9 @@ cpSync(webDist, assets, { recursive: true });
 // The built-in dictionaries (words §9.4). The word lists, by their versioned, hashed names, go
 // under /assets/ (immutable): clients download them and the Worker reads them through the assets
 // binding. Cloudflare compresses static assets itself, so the .gz and .br copies would only take
-// space. The unversioned index goes outside /assets/, where Cloudflare's default revalidates it;
-// only the Worker reads it (A2 review S-8).
+// space. The unversioned index goes outside /assets/, where Cloudflare's default revalidates it
+// (A2 review S-8); the Worker bundles its own copy, and `pnpm cf:deploy` checks the settings
+// against this one.
 const lists = new URL("assets/dictionaries/", assets);
 mkdirSync(lists, { recursive: true });
 for (const name of readdirSync(dictionaries).filter((file) => file.endsWith(".txt"))) {
