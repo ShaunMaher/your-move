@@ -418,26 +418,145 @@ trusts to name the client. Data lives in the named volumes `data` and
 
 ## Cloudflare Workers
 
-Copy [`apps/worker/wrangler.example.toml`](../apps/worker/wrangler.example.toml) to
-`apps/worker/wrangler.toml` (git-ignored) and set secrets with `wrangler secret put`. The build
-(`pnpm build`) copies the web app into `apps/worker/dist/assets` together with a `_headers` file
-generated from the same security-header definition the Node server uses; set `PUBLIC_URL` (and
-`TURNSTILE_ENABLED=true` if you use Turnstile) when building so the static headers match.
+The app runs on Workers with a D1 database, on the Workers **Free** plan (09 §3 has its limits and
+this build's headroom). Each environment (`beta`, `production`) is a Worker, a D1 database and a
+hostname of its own. You set one up and deploy it the first time from your own machine; CI deploys
+it from then on.
 
-The database is the D1 binding `DB`: set its `database_id` in your copy, and apply the shared
-migrations (`packages/server/migrations`, the same files the Node server applies) before each
-deploy with `wrangler d1 migrations apply DB --remote --config apps/worker/wrangler.toml`, then
-check for orphaned games with `pnpm games:check-db --d1 <database>`. The example configuration's
-Cron Trigger (`*/15 * * * *`) runs the sweep (03 §8); keep it in your copy, or no email nudges go
-out. One invocation has a small budget of subrequests and D1 queries, so the Worker sends at most
-4 nudges per run (09 §3, which has the arithmetic against the per-invocation D1 query limit); a run with a failed step or nudge shows as a failed invocation in the
-trigger's history. Check that Workers Logs and Logpush don't keep the query string of
-`/api/v1/email/unsubscribe` (09 §5).
+`<…>` marks what you fill in. Keep the real ids and hostnames out of the repository.
 
-There is no CI deploy job for Workers yet. It arrives with the first Workers deployment
-(09 §6, 10), built to deploy the build artifact (`dist/worker`, `--no-bundle`) with a
-lockfile-pinned wrangler and configuration generated from CI variables, without installing
-anything or running game code while the deploy token is present.
+### Setting up an environment
+
+You need the hostname's domain in the same Cloudflare account (an active zone), Node and pnpm
+(`mise install`, `pnpm install`), and wrangler signed in: `pnpm --filter @your-move/worker exec
+wrangler login`, or a `CLOUDFLARE_API_TOKEN` in the environment.
+
+1. **Check the account.** It may have 5 Cron Triggers on the Free plan, over all its Workers, and each
+   environment uses 2. Without 2 to spare the deploy fails at that step, with the Worker already
+   live but no sweep.
+2. **The database.** It prints the `database_id` you need below:
+
+   ```sh
+   pnpm --filter @your-move/worker exec wrangler d1 create your-move-beta
+   ```
+
+3. **The settings**, in a file outside the repository, one `NAME=value` a line. It takes the
+   non-secret variables of [`.env.example`](../.env.example) that apply to Workers, and four that
+   say where to deploy. A wrong, missing or unknown name is refused before anything happens.
+
+   ```sh
+   CLOUDFLARE_ACCOUNT_ID=<account id>
+   WORKER_NAME=your-move-beta
+   D1_DATABASE=your-move-beta
+   D1_DATABASE_ID=<database id>
+   PUBLIC_URL=https://<hostname>
+   OPERATOR_CONTACT=<address>
+   EMAIL_PROVIDER=gmail
+   EMAIL_FROM='"Your Games" <no-reply@example.org>'
+   GMAIL_SENDER=no-reply@example.org
+   VAPID_SUBJECT=mailto:<address>
+   PRIVACY_RETENTION=<how long logs and backups are kept: 7 days each on the Free plan>
+   ```
+
+   The custom domain is `PUBLIC_URL`'s host. Put values holding double quotes in single quotes, as
+   above. Give each instance a Gmail sender of its own: the daily quota is the sender's, and each
+   instance counts only its own mail ("Email through Gmail").
+
+4. **The secrets**, one file each in a directory outside the repository, readable only by you. The
+   names are the Docker secrets' names. Use new values, never another environment's:
+
+   ```sh
+   umask 077
+   mkdir -p <secrets dir>
+   openssl rand -base64 32 > <secrets dir>/app_secret   # never rotate it (above)
+   pnpm gen:vapid --out <secrets dir>                   # vapid_public_key, vapid_private_key
+   # gmail_client_id, gmail_client_secret, gmail_refresh_token: "Email through Gmail" above
+   chmod 0600 <secrets dir>/*
+   ```
+
+   Keep a copy somewhere safe: Cloudflare never shows a secret again.
+
+5. **Build and rehearse.** The rehearsal checks the settings and secrets, runs the orphan check and
+   the migrations on a new local database, and stops before uploading anything:
+
+   ```sh
+   pnpm build
+   pnpm cf:deploy --settings <settings file> --secrets-dir <secrets dir> --dry-run
+   ```
+
+   Build with `PUBLIC_URL` and `TURNSTILE_ENABLED` unset. The one build serves every environment;
+   `pnpm dev:worker` replaces part of it, and `cf:deploy` then asks you to build again.
+
+6. **The first deploy:**
+
+   ```sh
+   pnpm cf:deploy --settings <settings file> --secrets-dir <secrets dir>
+   ```
+
+   It refuses to go on if the hostname already resolves, because it would replace that DNS record,
+   and with it whatever is served there (a tunnel, for example). Pass `--take-over-hostname` only when
+   that is what you want. It ends with the smoke check, which waits up to about 5 minutes for a new
+   hostname and its certificate. If only that fails, run `pnpm cf:smoke --settings <settings file>`
+   later: the deploy itself is done.
+
+7. **Check what can't be checked from here:** sign in with an emailed code, play a move on two phones,
+   and look at the Worker's logs in the dashboard. They must show only the app's own JSON lines, with
+   no request headers and no query string, above all after opening an unsubscribe link (09 §5). Note
+   the "Worker Startup Time" the deploy printed.
+
+### Later deploys, by hand or by CI
+
+`pnpm cf:deploy --settings <settings file>` deploys the current build. It keeps the Worker's secrets;
+give `--secrets-dir` again, with only the files that changed, to replace some. It stops before
+changing anything if live games would lose their engine (`--allow-orphans` lets the sweep cancel
+them). `pnpm cf:migrate` applies the migrations alone. For any other wrangler command, write the
+configuration out with `pnpm cf:config --settings <settings file> --out <file>` and pass it as
+`--config`.
+
+**CI** does the same with the settings as project variables, so set these up per environment, and
+only then switch the beta on:
+
+| Variable                                                                                         | Environment                 | Protected | Masked |
+| ------------------------------------------------------------------------------------------------ | --------------------------- | --------- | ------ |
+| `ENV_SCOPE_CANARY` = `beta` (below; **before** merging a change that adds the environment)       | `beta`                      | no        | no     |
+| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `D1_DATABASE`, `D1_DATABASE_ID`                 | `beta`, `production` (each) | yes       | yes    |
+| `WORKER_NAME`, `PUBLIC_URL`, `OPERATOR_CONTACT`, `EMAIL_PROVIDER`, `EMAIL_FROM`                  | `beta`, `production` (each) | yes       | no     |
+| `GMAIL_SENDER`, `VAPID_SUBJECT`, `PRIVACY_RETENTION` and any other setting in your settings file | `beta`, `production` (each) | yes       | no     |
+| `DEPLOY_BETA` = `true` (**last**: it makes `deploy:beta` exist)                                  | All (`*`)                   | no        | no     |
+
+Turn off _Expand variable reference_ for all of them, and write `EMAIL_FROM` without the single
+quotes the file needs. `DEPLOY_BETA` can't be scoped to `beta`: GitLab decides whether a job exists
+before the job has an environment. GitLab can mask a variable only from 8 characters of a limited
+set; if it refuses `D1_DATABASE`, leave that one unmasked: it is only a name, and wrangler prints it.
+
+- **The API token**: in the Cloudflare dashboard, _My Profile_, _API Tokens_, a custom token with
+  exactly **Account · Workers Scripts · Edit** and **Account · D1 · Edit**, limited under _Account
+  Resources_ to the one account. Make one per environment. It can still change every Worker and
+  database of that account (findings.md F-29). To rotate it, create a new one, update the variable
+  and revoke the old one.
+- **`deploy:beta`** runs on every pipeline of `main` once all its gates are green. If `main` has moved
+  on meanwhile it stops with a warning and leaves the deploy to the newer pipeline. Keep the project
+  setting _Prevent outdated deployment jobs_ on as well.
+- **`deploy:production`** is started by hand on a `v*` tag's pipeline. Until `production` has its
+  variables it fails and names them.
+- The smoke check fails the job if the hostname doesn't serve the new build; the new version stays
+  live, so look at once. Roll back if it is broken.
+
+### Rolling back
+
+Run an older tag's `deploy:production` job again (for the beta, revert on `main`, or check out the
+older commit and deploy it by hand). It deploys that build's code and leaves the database as it is.
+That works because migrations only ever add (09 §3), so a change that isn't additive has to be
+spread over several releases. Two limits:
+
+- The job needs its pipeline's build artifacts, which expire after a week unless the project setting
+  _Keep artifacts from most recent successful jobs_ is on (it keeps each tag's). Otherwise run the
+  tag's `build:app` and `build:deployer` again first.
+- The orphan check runs again: an older build that lacks a game installed since would orphan its live
+  games, and stops.
+
+To undo damage to the data itself, D1's Time Travel restores the database to any minute of the last 7
+days (30 on Paid): `wrangler d1 time-travel restore <database>`. It also undoes every move since.
 
 ## CI runners
 
@@ -539,7 +658,10 @@ environment**:
 | `GITHUB_COM_TOKEN`                                | `renovate`   | Renovate's lookups of GitHub releases (mise tools, mise itself): a read-only token for public repositories |
 | `RELEASE_DEPLOY_USER`, `RELEASE_DEPLOY_TOKEN`     | `release`    | `publish:packages`: a deploy token; it needs only `write_package_registry`                                 |
 | `RELEASE_REGISTRY_USER`, `RELEASE_REGISTRY_TOKEN` | `release`    | `publish:image`: a Maintainer-role project access token for the container registry only (below)            |
-| `CLOUDFLARE_API_TOKEN`, `D1_DATABASE`             | `production` | the Workers deploy job, once it exists                                                                     |
+| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`   | `beta`       | `deploy:beta`: the token, and the account it deploys to ("Cloudflare Workers" above)                       |
+| `D1_DATABASE`, `D1_DATABASE_ID`                   | `beta`       | `deploy:beta`: the database's name and id                                                                  |
+| `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`   | `production` | `deploy:production`, once the environment is set up                                                        |
+| `D1_DATABASE`, `D1_DATABASE_ID`                   | `production` | `deploy:production`, as for `beta`                                                                         |
 
 **The release registry token** (`RELEASE_REGISTRY_TOKEN`, with the token's bot user name in
 `RELEASE_REGISTRY_USER`) is a project access token with the **Maintainer** role and only the
@@ -574,9 +696,10 @@ test (`scripts/src/ci/no-secrets-on-mr.test.ts`), so add a new secret to both.
 
 So that check can't pass just because a job never received its environment's variables, each
 environment also has an **`ENV_SCOPE_CANARY`** variable: **not** protected, not secret, scoped to
-that environment, with the environment's name as its value (`release`, `renovate`,
+that environment, with the environment's name as its value (`release`, `renovate`, `beta`,
 `production`). Each job first requires `ENV_SCOPE_CANARY` to equal its environment's name, and
-fails otherwise. Keep all three; add one for any new environment.
+fails otherwise, on every merge request. Keep all four; add one for any new environment **before**
+the change that adds it to the job is pushed.
 
 The project setting **"Use separate caches for protected branches" must stay on**: it keeps caches
 written by merge-request pipelines out of the pipelines that hold the release credentials.
