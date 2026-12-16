@@ -3,7 +3,8 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 
 import { buildOpenApiDocument, renderApiArtifacts } from "../api/generate.js";
-import { formatAs, ROOT_DIR, run } from "./cli.js";
+import { formatAs } from "../format.js";
+import { ROOT_DIR, run } from "./cli.js";
 
 run("api:generate", async () => {
   const artifacts = await renderApiArtifacts(await buildOpenApiDocument());

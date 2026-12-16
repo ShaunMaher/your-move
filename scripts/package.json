@@ -6,7 +6,8 @@
   "license": "BSD-2-Clause",
   "type": "module",
   "exports": {
-    "./instance": "./src/instance/define.ts"
+    "./instance": "./src/instance/define.ts",
+    "./smoke": "./src/cloudflare/smoke.ts"
   },
   "devDependencies": {
     "@types/node": "catalog:",
@@ -15,6 +16,7 @@
     "@your-move/server": "workspace:*",
     "@your-move/testkit": "workspace:*",
     "dependency-cruiser": "catalog:",
+    "esbuild": "catalog:",
     "eslint": "catalog:",
     "fast-check": "catalog:",
     "openapi-typescript": "catalog:",

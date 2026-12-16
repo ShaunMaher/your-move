@@ -2,9 +2,10 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+import { formatAs } from "../format.js";
 import { loadInstanceConfig } from "../games/load.js";
 import { withGameRule } from "../renovate/sync.js";
-import { formatAs, ROOT_DIR, run } from "./cli.js";
+import { ROOT_DIR, run } from "./cli.js";
 
 run("renovate:sync", async () => {
   const file = join(ROOT_DIR, "renovate.json");

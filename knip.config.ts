@@ -27,6 +27,8 @@ const config: KnipConfig = {
         "@your-move/game-words",
       ],
     },
+    // Holds nothing but wrangler, for `pnpm cf:bundle` to carry to the CI deploy jobs (11 §9).
+    "packages/cloudflare-deployer": { ignoreDependencies: ["wrangler"] },
     "apps/node": {
       project: ["src/**/*.ts", "scripts/**/*.ts"],
       // Build-order dependencies: the build copies the web app's and the dictionaries' output

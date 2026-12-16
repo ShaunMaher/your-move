@@ -6,6 +6,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
+import { smoke } from "@your-move/scripts/smoke";
 import { normaliseAddress } from "@your-move/server";
 import { d1Repositories } from "@your-move/worker/d1";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -195,6 +196,23 @@ describe("Worker static assets (generated _headers)", () => {
     expect(response.status).toBe(200);
     expect(response.headers.get("Content-Type")).toBe("application/manifest+json");
     expectSecurityHeaders(response);
+  });
+});
+
+describe("the check after a deploy (09 §6)", () => {
+  it("passes against this build, in one round", async () => {
+    const lines: string[] = [];
+    await smoke({
+      origin: CONTRACT_VARS.PUBLIC_URL,
+      serviceWorker: readFileSync(new URL("dist/assets/sw.js", WORKER_DIR), "utf8"),
+      fetch: (input, init) =>
+        send(new URL(input instanceof Request ? input.url : input).pathname, {
+          headers: Object.fromEntries(new Headers(init?.headers)),
+        }),
+      sleep: () => Promise.reject(new Error("a check failed")),
+      log: (line) => lines.push(line),
+    });
+    expect(lines).toEqual([expect.stringMatching(/^smoke check: 7 paths/u)]);
   });
 });
 
