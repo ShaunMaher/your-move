@@ -164,12 +164,16 @@ Decided in alpha A34's review (Claude as owner, 2026-12-05):
 
 Decided for the first Workers deployment (Claude as owner, 2026-12-16):
 
-- **Two environments**: beta, deployed from every green `main`, and production, deployed by hand
-  from `v*` tags (09 §6). Rolling back is deploying an older tag again, so migrations stay additive.
+- **Two environments**: beta, deployed from every green `main` after a first deploy by hand, and
+  production, deployed by hand from `v*` tags (09 §6). Rolling back is deploying an older tag again, so migrations stay additive.
 - **The account stays on the Workers Free plan** (09 §3). A request that may pass a Free limit is
   changed rather than the plan; the candidates are listed there and in 10.
 - **App secrets never enter CI**: the operator sets them with the first deploy, and CI's deploys
   keep them (09 §3). Why: every job of the environment would receive them, for something done once.
+- **CI may hold the beta's deploy token**, though it reaches the whole Cloudflare account and probably
+  every hostname in its zones (findings.md F-29, accepted 2026-12-16). Reviewed before production is
+  provisioned on Workers and before any third-party game is installed. An operator who decides
+  otherwise deploys by hand, or gives the beta a Cloudflare account of its own.
 
 **LEGAL — pending; for the owner's legal representative.** Each has its recommended default, which
 the spec uses until settled (research notes, not legal advice, informed the defaults; the design

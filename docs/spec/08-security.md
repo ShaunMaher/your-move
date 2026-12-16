@@ -377,17 +377,24 @@ provider with a larger quota.
   scoped to the `beta` environment, and another to `production`, so only jobs on protected refs that
   declare the environment receive it. Each token is scoped to one account with only Workers
   Scripts:Edit and D1:Edit. Cloudflare can't narrow that to one Worker or database, so **either
-  token can change both environments** and every other Worker of the account: the two tokens can be
-  revoked apart, but don't separate the environments (findings.md F-29). **No dependency install and
+  token can change both environments** and every other Worker and database of the account, and
+  probably route any hostname in the account's zones to a Worker, one that serves a Docker instance
+  included: the two tokens can be revoked apart, but don't separate the environments. Accepted for
+  the beta (findings.md F-29): the tokens expire within a year, and an operator who doesn't accept it
+  deploys by hand or uses a separate Cloudflare account. The deploy command's checks of whose the
+  hostname, the Worker and the database are (09 §3) stop mistakes, not a stolen token. **No dependency install and
   no game-package code runs while it is in the environment**: the deploy jobs use the build jobs'
   artifacts, don't run `pnpm install`, don't run `pnpm games:verify`, and their orphan check
   (02 §7.3) reads only the plain-data `generated/installed.json` plus one fixed D1 query; it never
   imports a game package's engine or manifest, which the bundler's input list is checked for. The
   code that does run with the token is the bundled deploy command and wrangler, from the lockfile,
-  installed without running any package's scripts.
+  built by a job that installs without running any package's scripts, uses no cache and runs no game
+  code either, so a game package can't alter them.
 - **App secrets on Workers** are set by the operator with the first deploy and are never in CI
   (09 §3). The deploy command keeps the token, the secrets, and the deployment's ids, hostname and
-  settings out of its output, since a public project's job logs are public.
+  settings out of its output, and in CI, where job logs are public, shows only lines of wrangler's
+  that have a fixed, harmless form (09 §3): wrangler itself prints the account's name, its owner's
+  address and settings changed in the dashboard.
 
 ## 7. Security process
 

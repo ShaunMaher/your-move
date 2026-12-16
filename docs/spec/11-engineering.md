@@ -251,8 +251,8 @@ in order:
    multi-arch manifest with `crane`; digests recorded in the release notes (from M1); then a **smoke job**
    pulls the new image by digest as a `services:` container and checks `/api/health` (09 §6).
 7. **deploy** (`main` to the `beta` environment, automatic; `v*` tags to `production`, manual;
-   09 §6). `deploy:beta` and `deploy:production` need every gate the publish jobs need and are held
-   to these constraints by a test (`scripts/src/ci/deploy-jobs.test.ts`): they reuse the stage-3
+   09 §6). `deploy:beta` and `deploy:production` need every job `main` runs before the publish stage
+   (the container images aside) and are held to these constraints by a test (`scripts/src/ci/deploy-jobs.test.ts`): they pass none of the flags that override a check; they reuse the stage-3
    artifact and deploy `dist/worker` with `--no-bundle`; they run no `pnpm install`, restore no
    cache and start from a fresh clone; they never run `games:verify` or import game package code
    while holding deploy credentials (08 §6). What they run comes from **`build:deployer`**, a stage-3
@@ -261,8 +261,10 @@ in order:
    wrangler from the lockfile, as `pnpm deploy --ignore-scripts` of a small deployer package
    (`packages/cloudflare-deployer`; a development dependency there, with `--dev`, since a deploy tool
    is never shipped and some of its own dependencies' licences aren't on the list for what is, §6).
-   The same job rehearses a deployment with the result and made-up settings (`--dry-run`, 09 §3), so
-   a broken deploy fails on the merge request. The configuration is generated from CI variables.
+   That job runs no game code (08 §6): it starts from a fresh clone, installs with
+   `--ignore-scripts`, and uses no cache and no other job's artifacts. A later one,
+   **`rehearse:deploy`**, which keeps no artifact, rehearses a deployment with the result and made-up
+   settings (`--dry-run`, 09 §3), so a broken deploy fails on the merge request. The configuration is generated from CI variables.
 
 **Environments on GitLab CE.** Our GitLab is Community Edition, which has no protected
 environments. Every secret is a variable that is both **protected** (only `main`, which only

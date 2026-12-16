@@ -262,13 +262,13 @@ that work on both runtimes, plus SMTP for Node only.
   email-invite seat, deletes at most 100 expired join links and 100 expired pairing codes and sends
   at most 2 email nudges (Node: 100 of each, and 1,000 join links and pairing codes); the rest wait
   15 minutes for the next one. The caps date from the count by statement and are kept until the
-  beta deployment has been measured (10). At most **30 queries** a run: the lobby step 4 (the list,
-  1; the game's load, 2; the expiry, 1); the claim step 5 (the list, 1; the load, 2; the block
-  lookup, 1; the claim, 1) and 4 more for the claimed invitation's push; the nudge step 3 (the cap
+  beta deployment has been measured (10). At most **28 queries** a run: the lobby step 3 (the list,
+  the game's load, which is one batch, and the expiry); the claim step 4 (the list, the load, the
+  block lookup, the claim) and 4 more for the claimed invitation's push; the nudge step 3 (the cap
   read, the due list, the once-per-window alert) and 6 per nudge; the join-link and pairing-code
   steps 1 each. A run with nothing to do is 8 with the deletion step (_measured_). A lost race
-  retries a lobby's expiry or a claim from its load, at most three more times (03 §5.2), 3–4
-  queries each; that needs a concurrent request on the same lobby in that moment. **Workers
+  retries a lobby's expiry or a claim from its load, at most three more times (03 §5.2),
+  2 or 3 queries each; that needs a concurrent request on the same lobby in that moment. **Workers
   residual (review A17-S-6):** expiring one overdue lobby per run (96 a day) can fall behind if more
   lobbies than that fall due in a day; lazy expiry (03 §8) still expires each one the moment anyone
   involved comes back, and nothing accepts or starts an overdue lobby, so the backlog only delays
@@ -291,15 +291,19 @@ that work on both runtimes, plus SMTP for Node only.
     leaves fewer for the next one, and the sweep takes one a run. Staying on Free: cap the lazy
     expiries per request on the Worker and leave the rest to the next read (10).
   - The `PATCH /api/v1/me` that completes onboarding: 29 queries with the 8 seats the Worker claims
-    at most (_measured_); a claim that loses a race adds 4 per attempt (at most 3). The rest are the
+    at most (_measured_); a claim that loses a race adds 3 per attempt (at most 3). The rest are the
     sweep's. Node claims up to 50 per request.
-  - `POST /api/v1/blocks` (alpha A23): at most about 25: some 7 for the request and 3 per lobby it
-    changes (the game's load, 2, and the Remove or Decline, 1), at most 6 lobbies per call on the
-    Worker. Each lost race adds 3, at most three times a lobby, so only a block whose every lobby
+  - `POST /api/v1/blocks` (alpha A23): at most 19: 7 for the request and 2 per lobby it changes
+    (the game's load, and the Remove or Decline), at most 6 lobbies per call on the Worker. Each
+    lost race adds 2, at most three times a lobby, so only a block whose every lobby
     keeps losing races passes 50 (review A23-S-8). It fails safe: the block and the `inert` update
     are written first, in one batch; a request that runs out leaves only some lobby effects
     unwritten, which the lobby's next Start or Accept writes (02 §4 step 1) and a repeat of the
-    block retries, idempotently. Node changes up to 50 lobbies per call.
+    block retries, idempotently. A lobby with a child costs more, about 9 (each step loads the game
+    and reads its household, 3, before the change, and a last look changes nothing), so 6 of them
+    would be about 61; a child's lobbies stay within one household until A35's links, and a block
+    within a household is refused, so measure it with A35 (review A36-S-5). Node changes up to 50
+    lobbies per call.
   - Account deletion (`DELETE /api/v1/household/children/:id`, and `DELETE /api/v1/me` with an
     adult's children deleted first; alpha A33, review A33-P-2). Steps 2–5 (04 §Account deletion) are
     taken in **steps**: one game's departure, or one account's finishing batch. **The Worker's
@@ -308,8 +312,8 @@ that work on both runtimes, plus SMTP for Node only.
   - **The Worker's deletion run** is a Cron Trigger invocation of its own
     (`7,22,37,52 * * * *`, between the sweep's runs), at most **3 steps**: the list of pending
     accounts (1); per account visited, at most 3, its games or children read (1); per step, at most
-    7 (a game's load, 2; its transition, 1; that transition's push, 4; an account's batch is fewer);
-    and the stalled check (2 with its alert): at most **27 queries**. It was split off under the
+    6 (a game's load, 1; its transition, 1; that transition's push, 4; an account's batch is fewer);
+    and the stalled check (2 with its alert): at most **24 queries**. It was split off under the
     count by statement; with this one it would fit in the sweep's run, which would free one of the
     account's five Cron Triggers (below). A lost race reloads and retries a game (at most three
     times); a run that goes over fails, and the next one resumes, every step being idempotent. The
@@ -360,35 +364,60 @@ that work on both runtimes, plus SMTP for Node only.
   from a file (`--settings`) or the environment. The custom domain is `PUBLIC_URL`'s host, which
   must be https with no port or path, so the two can't differ. Every setting is checked before
   anything runs, the app's own by the server's configuration parser; a problem names the variable,
-  never its value, and a secret given as a setting is refused.
+  never its value, and a secret given as a setting is refused. Two things the parser can't know are
+  checked with them: the dictionaries named must be in the build, and the email provider must be one
+  that sends from Workers (only `gmail` so far: any other would deploy and send nothing). A game's
+  own settings are checked only by the game, so the rehearsal (below) runs the built Worker.
 - `workers_dev` and `preview_urls` are off, so the app isn't served on extra origins.
 - **One build serves every environment.** The only part of the build that depends on the deployment
   is the static `_headers` file: HSTS, sent when `PUBLIC_URL` is https, and Turnstile's origin in
   the CSP. Every Workers deployment is https and Turnstile isn't built yet, so the file is the same
   for all; `pnpm cf:deploy` compares it with what a deployment needs and refuses another (the one
-  `pnpm dev:worker` leaves behind). Names, limits and games are read from the configuration at
+  `pnpm dev:worker` leaves behind). The build ends by writing `build-id.txt` among the static files:
+  a hash of the Worker and of every other static file, which says nothing but which build it is.
+  `pnpm cf:deploy` recomputes it, so a half-replaced build is refused, and the smoke check (§6)
+  looks for it. Names, limits and games are read from the configuration at
   runtime (03 §9).
 - Smart Placement enabled (03 §11).
 - R2 bucket binding `BLOBS` for `BlobStore` (uploaded/operator dictionaries). Private bucket, no
   public access, no `r2.dev` URL.
 - **Commands** (docs/deploy.md "Cloudflare Workers"), all non-interactive, signed in by
   `CLOUDFLARE_API_TOKEN` or the operator's `wrangler login`:
-  - `pnpm cf:deploy` checks the build's headers and the settings, looks whether the Worker exists,
-    runs the orphan check against D1 (02 §7.3; `--allow-orphans` is the only override), applies the
-    migrations, deploys `dist/worker` with `--no-bundle`, and runs the smoke check. `--dry-run`
-    rehearses it on a new local database and stops before the upload.
+  - `pnpm cf:deploy` checks the build and the settings, then that it would change only what is this
+    deployment's (next item), runs the orphan check against D1 (02 §7.3; `--allow-orphans` is the
+    only override), applies the migrations, deploys `dist/worker` with `--no-bundle`, and runs the
+    smoke check. `--dry-run` rehearses it without Cloudflare: the database steps on a new local
+    database, then the built Worker run on this machine with the settings and stand-in secrets and
+    put through the smoke check, and nothing uploaded.
+  - **Before every deploy changes anything**, not only the first, it asks Cloudflare whose the
+    things are that it would write to, because wrangler, with nobody there to ask, replaces what it
+    finds. Each is refused, before the orphan check and the migrations, unless the operator says
+    otherwise with a flag of its own, which CI never passes:
+    - the **hostname** must be this Worker's custom domain, or neither another Worker's nor
+      resolving to anything (`--take-over-hostname`). A wildcard DNS record makes every name in its
+      zone resolve, so there a first deploy needs the flag; docs/deploy.md says how to tell;
+    - an existing **Worker** of that name must bind this deployment's database
+      (`--replace-worker`);
+    - the **database** the id belongs to must be called `D1_DATABASE`, and must hold the app's
+      tables or none of its own. There is no flag for this one, and `pnpm cf:migrate` checks it too.
+
+    Wrangler has no command for the first, so these are read-only requests to Cloudflare's API, with
+    the credential `wrangler auth token` gives: that covers an API token and a `wrangler login`
+    alike, without reading wrangler's own files.
   - `pnpm cf:migrate` applies the migrations alone; `pnpm cf:smoke` checks what the hostname serves;
     `pnpm cf:config --out <file>` writes the configuration for other wrangler commands, outside the
     repository.
   - **Secrets** go up with a deploy (`--secrets-dir`, one 0600 file per secret, named as the Docker
     secrets are), through wrangler's standard input: never on a command line, in a named file of the
-    command's own or in output. A deploy without them keeps the Worker's. A Worker's **first**
-    deploy must bring every secret its settings need, since a secret can't be set before the Worker
-    exists, and is refused otherwise, before anything changes; CI never holds them.
-  - A first deploy is refused when its hostname already resolves, unless `--take-over-hostname` is
-    given: wrangler, when nobody is there to ask, replaces the DNS record or Worker it finds.
-  - wrangler's output is shown with the account and database ids, the hostname and every variable's
-    value taken out, because a public project's job logs are public.
+    command's own or in output. A deploy without them keeps the Worker's. Every secret the settings
+    need must be on the Worker already or come with the deploy, which is refused otherwise, before
+    anything changes; so a Worker's **first** deploy brings them all. CI never holds them.
+  - **Output.** A public project's job logs are public, and wrangler prints the account's name, its
+    owner's address and what was changed in the dashboard. So **in CI** only lines of a fixed form are
+    shown: the migrations' names, the upload's size, the startup time, the version id, and the
+    message and code of an API error. Elsewhere all of it is shown. In both, the account and database
+    ids, the hostname, every variable's value (as it is and as JSON writes it) and any email address
+    are taken out.
 - **Rollback** is deploying an older build again (§6). Migrations are never undone, so they stay
   **additive**: the code of any release that may be rolled back to must run on the newer schema. A
   change that can't be additive is spread over releases (add, move over, remove later).
@@ -464,7 +493,9 @@ that work on both runtimes, plus SMTP for Node only.
   `wrangler.example.toml`). Cloudflare's **invocation logs are off**: they record each request's full
   URL and its headers, so they would keep raw paths, client addresses and the unsubscribe link's
   `t=` token, which Cloudflare's own redaction of sensitive-looking parameter names doesn't cover.
-  `redact_query_string` is on as well, for any URL attached to a line. Retention is Cloudflare's: 7
+  Traces, which would hold URLs too, are set off explicitly. `redact_query_string` is on as well, for
+  any URL attached to a line. Whether Cloudflare attaches a request's raw path to the app's own lines
+  isn't documented, so it is looked at once by hand before CI deploys (docs/deploy.md). Retention is Cloudflare's: 7
   days on the Free plan. No Logpush (it would need the same care). Docker: stdout (operator's log
   retention). The privacy page states both.
 - No third-party error tracking by default. A `/api/health` endpoint for uptime checks.
@@ -473,10 +504,15 @@ that work on both runtimes, plus SMTP for Node only.
 
 The pipeline, its stages and the quality gates are defined in 11 §9. Deployment specifics:
 
-- **Cloudflare deploy** (the jobs' constraints are in 11 §9 stage 7, their credentials in 08 §6):
+- **Cloudflare deploy** (the jobs' constraints are in 11 §9 stage 7, their credentials in 08 §6). An
+  environment's **first deploy is by hand** (§3), from the operator's machine; CI deploys it from
+  then on:
   - `deploy:beta` deploys every pipeline of `main` whose gates are all green to the `beta`
-    environment. It exists only while the project variable `DEPLOY_BETA` is `true`, so `main` stays
-    green until the environment is set up. One deploy runs at a time (`resource_group`), and a job
+    environment. It exists only while the project variable `DEPLOY_BETA` is `true`: the off switch, set
+    last, after the first deploy by hand and the look at Workers Logs (§5), so `main` stays green
+    until then. CI then holds a token that reaches the whole Cloudflare account, an accepted risk
+    (08 §6, findings.md F-29); an operator who doesn't want that keeps deploying by hand, or gives the
+    environment a Cloudflare account of its own. One deploy runs at a time (`resource_group`), and a job
     whose commit is no longer the tip of `main` stops without deploying, shown as a warning, so an
     older pipeline never replaces a newer one's deploy.
   - `deploy:production` is a manual job on protected `v*` tags, in the `production` environment. It
@@ -484,10 +520,12 @@ The pipeline, its stages and the quality gates are defined in 11 §9. Deployment
     missing. **Rollback** is running an older tag's job again (§3, additive migrations), while that
     pipeline's build artifacts exist: they expire after a week unless GitLab keeps the latest
     ones of each ref; otherwise run the tag's build jobs again first.
-  - Both run one command, the bundled `pnpm cf:deploy` (§3): orphan check, reading only
-    `generated/installed.json`; migrations; deploy of the already-built `dist/worker`; smoke check.
+  - Both run one command, the bundled `pnpm cf:deploy` (§3), with none of its flags: whose the
+    hostname, the Worker and the database are; orphan check, reading only `generated/installed.json`; migrations; deploy of the already-built `dist/worker`; smoke check.
   - **Smoke check**, after every deploy, repeated for up to about 5 minutes while a new version or
-    hostname reaches Cloudflare's locations: `/sw.js` is this build's, `/` is the shell,
+    hostname reaches Cloudflare's locations, until three rounds in a row pass, since a location may
+    still answer with the version before (which a change of settings alone doesn't show):
+    `/build-id.txt` is this build's (§3), `/` is the shell,
     `/api/health` and `/api/v1/config` answer, `/api/v1/me` refuses an unknown session with `401`
     (which reads the database), the manifest has its name, a missing `/assets/` file is `404`, and
     every answer carries the security headers. A failure fails the job; the new version stays live.

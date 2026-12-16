@@ -692,9 +692,10 @@ Two environments on one Cloudflare account, which stays on the **Workers Free pl
 2026-12-16): the aim is to see how far it goes.
 
 **Tooling** (built, 2026-12): `pnpm cf:deploy`, `pnpm cf:migrate`, `pnpm cf:smoke` and
-`pnpm cf:config` (09 §3), the CI jobs `build:deployer`, `deploy:beta` and `deploy:production`
-(09 §6, 11 §9 stage 7), and the operator's walk-through (docs/deploy.md "Cloudflare Workers").
-**beta** follows `main`; **production** is deployed by hand from `v*` tags and isn't provisioned yet:
+`pnpm cf:config` (09 §3), the CI jobs `build:deployer`, `rehearse:deploy`, `deploy:beta` and
+`deploy:production` (09 §6, 11 §9 stage 7), and the operator's walk-through (docs/deploy.md "Cloudflare Workers").
+**beta** is deployed by hand once, then follows `main` (`DEPLOY_BETA`, set last: after that deploy
+and the look at Workers Logs; the deploy token's reach is accepted, findings.md F-29); **production** is deployed by hand from `v*` tags and isn't provisioned yet:
 the live instance stays on Docker (Q6), and moving its data is a slice of its own.
 
 **Measure on the beta**, then set the Worker's caps and make the changes that keep it on Free. The
