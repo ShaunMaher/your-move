@@ -121,7 +121,7 @@ benchmark: `pnpm --filter @your-move/dictionary bench` (`src/builder/bench.ts`, 
 So bundling ENABLE adds no startup cost the local profiler can resolve, a lookup costs under a
 microsecond, and the one-time check costs a few milliseconds in the first request that needs the
 dictionary, all inside the Workers Free CPU limit of 10 ms per request. Cloudflare reports the
-real startup time on the first deployment (10 §First Workers deployment); record it there.
+real startup time with each deploy (10 §First Workers deployment); record it here from the beta.
 
 The startup numbers come from two minimal Workers outside the repository, one importing
 `generated/enable/words.txt` as a text module and calling `createWordList` at the top level, the

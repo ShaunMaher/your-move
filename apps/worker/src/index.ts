@@ -1,8 +1,8 @@
 /**
  * The Cloudflare Worker entry (docs/spec/03-architecture.md §9, 09 §3). Workers Static Assets
  * serve the SPA with the generated `_headers`; this Worker runs first only for the server paths
- * (`run_worker_first` in wrangler.example.toml) and serves the core app. Its Cron Trigger runs the
- * core's sweep (03 §8).
+ * (`run_worker_first` in wrangler.example.toml), which the core app serves, and last for paths that
+ * match no asset (shell.ts). Its Cron Triggers run the core's sweep (03 §8).
  */
 import {
   ConfigError,
@@ -11,6 +11,7 @@ import {
   createJsonLogger,
   GameConfigError,
   installedSchema,
+  isServerPath,
   parseConfig,
   registryMismatches,
   resolveClientIp,
@@ -23,6 +24,7 @@ import { d1Repositories } from "./d1.js";
 import { assetDictionaries } from "./dictionaries.js";
 import { type Built, workerRuntime } from "./runtime.js";
 import { runScheduled } from "./scheduled.js";
+import { serveUnmatched } from "./shell.js";
 
 /** A startup problem whose message carries no configuration value (safe to log in full). */
 class StartupError extends Error {
@@ -117,6 +119,9 @@ async function ready(env: Readonly<Record<string, unknown>>): Promise<Built | nu
 
 export default {
   async fetch(request, env, ctx) {
+    if (!isServerPath(new URL(request.url).pathname)) {
+      return serveUnmatched(request, env["ASSETS"] as Fetcher, String(env["PUBLIC_URL"]));
+    }
     const worker = await ready(env);
     if (worker === null) {
       // Startup failed before the app existed: deliberately outside the request log and the

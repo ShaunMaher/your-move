@@ -145,4 +145,5 @@ export {
   ResourceConfigError,
 } from "./games/resources.js";
 export { parseIndex, servedFileName, type DictionaryManifest } from "@your-move/dictionary";
+export { isServerPath } from "@your-move/shared";
 export { createJsonLogger, type LogFields, type Logger } from "./log.js";
