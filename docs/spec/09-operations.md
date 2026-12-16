@@ -334,8 +334,8 @@ that work on both runtimes, plus SMTP for Node only.
 
   | Limit (Free) | This build | Headroom, and what would have to change |
   | --- | --- | --- |
-  | 10 ms CPU per HTTP request and per Cron Trigger run; an occasional overrun is tolerated | Not measured on Cloudflare yet. In Node on a laptop the first request of a new isolate takes about 55 ms, 20 of them building the OpenAPI document; later requests 1–6 ms | **The limit most at risk.** Build the OpenAPI document only when it is asked for; build routes and schemas at global scope, which has its own limit (next row); then whatever the beta shows |
-  | 1 s to evaluate global scope | about 90 ms in Node on a laptop; `wrangler deploy` prints the real figure | Ample; work moved there from the first request fits |
+  | 10 ms CPU per HTTP request and per Cron Trigger run; an occasional overrun is tolerated | On the beta, 154 light requests (2026-12-16) took 0.65 ms at the median, 1.3 ms at P75, 97 ms at P99 and 133 ms at P99.9; none was refused. The slow ones were presumably each isolate's first, which then built the app and the OpenAPI document. Neither happens in a request since (above, 05 §Versioning): on a laptop, under workerd, the first request went from about 50 ms to about 5 ms | **The limit most at risk.** Measure the beta again; what is left is code that runs for the first time ("Measure first", below) |
+  | 1 s to evaluate global scope | 42 ms at the beta's last deploy before the app's build moved there, which adds about 12 ms in Node on a laptop (90 to 102 ms); `wrangler deploy` prints the real figure | Ample |
   | Worker size 64 MiB uncompressed | 1.7 MiB (0.34 MiB gzipped) | Ample |
   | 20,000 static files of at most 25 MiB, 100 header rules | 23 files, the largest 1.7 MiB; 5 rules | Ample |
   | 5 Cron Triggers **per account** | 2 per environment | **Tight**: beta and production use 4 and leave 1 for the account's other Workers. Run the deletion step inside the sweep's run (it fits, above) to need 1 each |
@@ -346,11 +346,26 @@ that work on both runtimes, plus SMTP for Node only.
   | Workers Logs: 500 MB and 7 days | about one 300-byte line a request, so at most some 30 MB at 100,000 requests | Ample |
   | 64 variables and secrets a Worker, 5 KB each | the deploy command refuses more | Ample unless every `LIMIT_*` is set |
 
-  **Measure first on the beta**, in this order of expected CPU: the first request of an isolate
-  (above); the first move or preview that loads a word list (reading the 1.7 MB file and its
-  SHA-256, about 4 ms on a laptop); sign-in and code verification, and any request that sends email
-  or pushes (HKDF, HMAC and, per device, ECDH, AES-GCM and an ES256 signature); moves and previews
-  in the words game (rules checks) and in games with long records; the deletion and sweep runs.
+  **Measure first on the beta**, in this order of expected CPU. The figures are the main thread's
+  CPU in Node on a laptop, without the database's, for the Worker's build (2026-12-17): relative
+  sizes, not what Cloudflare will count.
+
+  | Request | First of its isolate | Repeated |
+  | --- | --- | --- |
+  | Create a words game | 14–19 ms | 4–6 ms |
+  | Play a word, loading the word list | 16–17 ms | 3–6 ms, after a preview |
+  | Preview a word, loading the word list | 11–15 ms | 1–3 ms |
+  | Ask for a sign-in code | 11–13 ms | 2–3 ms |
+  | Your games, or one game | 6–9 ms | 2–5 ms |
+  | Check a sign-in code (a wrong one), after asking for one | 2–3 ms | 1–2 ms |
+  | The OpenAPI document | 3–4 ms | 2–3 ms |
+  | `/api/health`, the configuration | 2–3 ms | under 1 ms |
+
+  Loading the word list (reading the 1.7 MB file and its SHA-256) is about 4 ms of a first move or
+  preview. The rest of a first request is spread over code that V8 compiles and validators and
+  queries that are prepared when first used, with no single part to remove. Not in the table: sending
+  email and pushes (per device, ECDH, AES-GCM and an ES256 signature), games with long records, and
+  the deletion and sweep runs.
 - **Environments.** `beta` and `production` are separate Workers, each with its own D1 database,
   custom domain, secrets and settings, in one account. Beta follows `main`; production is deployed
   by hand from `v*` tags (§6).
@@ -378,6 +393,25 @@ that work on both runtimes, plus SMTP for Node only.
   `pnpm cf:deploy` recomputes it, so a half-replaced build is refused, and the smoke check (§6)
   looks for it. Names, limits and games are read from the configuration at
   runtime (03 §9).
+- **The app is built at global scope**, when an isolate starts, so no request pays for it: the
+  configuration is parsed, the games checked against it, the routes registered and sorted into their
+  matcher. What a request needs less often isn't built there either: the OpenAPI document comes with
+  the bundle (05 §Versioning).
+  - Workers gives global scope the variables, the secrets and the bindings (`env` from
+    `cloudflare:workers`) but refuses I/O, timers and random values there, and its clock reads 1970.
+    So the build uses none of them, in the core, in the runtime or in a game's `checkConfig`; the
+    dictionaries' index is in the bundle (03 §10); and lines logged while building are held until the
+    first request, which writes them with the real time.
+  - **The configuration is the request's.** Cloudflare may keep an isolate when only a variable, a
+    secret or a binding changes: global scope then keeps the old value and each request is given the
+    new one. So every request and scheduled run compares its variables, secrets and bindings with
+    those the app was built from (a few microseconds), and on any difference builds the app again
+    from its own before it answers. A rotated secret is never used after its replacement arrives.
+    That request pays for a build, and an info line says so, without names or values.
+  - **A build that fails** (a bad configuration) never stops the Worker from starting. Every server
+    path answers the fixed `500`, each such request logs what is wrong, naming variables and never
+    values, scheduled runs fail, and static files are still served. The failure is kept: the build
+    does no I/O, so it is tried again only when the configuration changes.
 - Smart Placement enabled (03 §11).
 - R2 bucket binding `BLOBS` for `BlobStore` (uploaded/operator dictionaries). Private bucket, no
   public access, no `r2.dev` URL.

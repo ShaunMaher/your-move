@@ -185,7 +185,9 @@ Enforced by the generic test kit (§6) where possible:
    modules never read framework resource config. Cross-checks between the two (e.g. the words
    default dictionary must be enabled and compatible) go through `checkConfig(config, catalog)`,
    which the framework calls at startup with the metadata of every enabled built-in and operator
-   resource; an error stops startup and names the module key.
+   resource; an error stops startup and names the module key. `checkConfig` is as pure as the
+   engines: on Workers it runs outside any request, where I/O, timers and random values are refused
+   (09 §3).
 9. **Exit reasons**: `onResign` receives `reason`. `"decline"` is used for a seat leaving before
    its first action (§4): the module removes the seat exactly as for a resignation, but its record
    and `describe` text say the player *declined* (e.g. [{seat:2}, " declined the game"]), never
