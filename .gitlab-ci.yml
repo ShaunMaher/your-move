@@ -391,14 +391,38 @@ build:app:
       - games/*/dist/
 
 # What the deploy jobs run, so that they install nothing while they hold the deploy token (08 §6,
-# 11 §9): the deployment commands in one file and wrangler from the lockfile, installed without
-# running any package's scripts. Built and rehearsed on every merge request too: the rehearsal
-# checks made-up settings, runs the orphan check and the migrations on a new local database and
-# stops wrangler just before it would upload. It needs no token and calls nothing of Cloudflare's.
+# 11 §9): the deployment commands in one file and wrangler from the lockfile. A game package's code
+# must not get the chance to change them, so this job runs none: it installs without any package's
+# scripts (`prepare` would import the games), starts from a fresh clone, and uses neither the caches
+# nor the artifacts of the jobs that do run game code.
 build:deployer:
   stage: build
   extends: [.pnpm, .every-pipeline]
-  needs: [validate, build:app]
+  needs: [{ job: validate, artifacts: false }]
+  cache: []
+  variables:
+    GIT_STRATEGY: clone
+  before_script:
+    - scripts/ci/install-mise.sh pnpm
+    - export PATH="$MISE_DATA_DIR/bin:$MISE_DATA_DIR/shims:$PATH"
+    - *store-in-project
+    - pnpm install --frozen-lockfile --ignore-scripts
+  script:
+    - pnpm cf:bundle
+  artifacts:
+    expire_in: 1 week
+    paths: [scripts/dist/deploy/]
+
+# The deploy without Cloudflare, on every merge request too: made-up settings, the orphan check and
+# the migrations on a new local database, the built Worker started and checked on this runner, and
+# wrangler stopped just before it would upload. Like the deploy jobs it installs nothing. It runs
+# the build, game code included, so it keeps no artifact: what the deploy jobs fetch is
+# build:deployer's, untouched by this.
+rehearse:deploy:
+  stage: build
+  extends: .every-pipeline
+  image: $NODE_IMAGE
+  needs: ["build:app", "build:deployer"]
   variables:
     CLOUDFLARE_ACCOUNT_ID: "00000000000000000000000000000000"
     WORKER_NAME: rehearsal
@@ -406,17 +430,14 @@ build:deployer:
     D1_DATABASE_ID: 00000000-0000-4000-8000-000000000000
     PUBLIC_URL: https://rehearsal.example.org
     OPERATOR_CONTACT: ops@example.org
-    EMAIL_PROVIDER: resend
+    EMAIL_PROVIDER: gmail
     EMAIL_FROM: no-reply@example.org
+    GMAIL_SENDER: no-reply@example.org
     WRANGLER_BIN: $CI_PROJECT_DIR/scripts/dist/deploy/wrangler/node_modules/wrangler/bin/wrangler.js
   script:
-    # workerd runs the rehearsal's local database.
+    # workerd runs the rehearsal's local database and Worker.
     - grep -qw sse4_2 /proc/cpuinfo || { echo "runner lacks SSE4.2 (x86-64-v2), which workerd needs - see docs/deploy.md CI runners"; exit 1; }
-    - pnpm cf:bundle
     - node scripts/dist/deploy/cloudflare.mjs deploy --dry-run
-  artifacts:
-    expire_in: 1 week
-    paths: [scripts/dist/deploy/]
 
 # Native per-architecture image builds with kaniko: no daemon, no privileges, no user namespaces.
 # Merge requests build without keeping the image; main and tags keep the tarball for the publish
@@ -718,9 +739,11 @@ publish:smoke:
 
 # The Workers deployment (09 §6, 11 §9, 08 §6). While the deploy token is here, the job installs
 # nothing, uses no cache, and runs only its own commands and wrangler, both built by build:deployer;
-# `cloudflare.mjs deploy` checks for orphaned games, applies the migrations, deploys the prebuilt
-# Worker and checks what the hostname then serves; it names every variable that is missing. Every gate must have passed, but only the two
-# build jobs' artifacts are fetched.
+# `cloudflare.mjs deploy` checks that the hostname, the Worker and the database are this
+# deployment's, checks for orphaned games, applies the migrations, deploys the prebuilt Worker and
+# checks what the hostname then serves; it names every variable that is missing. The flags that take
+# over something else's hostname or Worker are for a person, never for these jobs. Every gate must
+# have passed, but only the two build jobs' artifacts are fetched.
 .deploy:
   stage: deploy
   image: $NODE_IMAGE
@@ -738,6 +761,7 @@ publish:smoke:
     - { job: "test:timing", artifacts: false }
     - { job: "build:app", artifacts: true }
     - { job: "build:deployer", artifacts: true }
+    - { job: "rehearse:deploy", artifacts: false }
     - { job: e2e, artifacts: false }
     - { job: "security:secrets", artifacts: false }
     - { job: "security:dependencies", artifacts: false }
