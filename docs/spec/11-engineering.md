@@ -125,6 +125,8 @@ in CI from the first commit. Changing a standard needs an ADR (§10).
   Cloudflare- or Node-specific modules (03 principle 1).
 - `generated/` → imported only by `apps/worker`, `apps/node` (server registry) and `apps/web`
   (client import map).
+- `cloudflare:*` (workerd's own modules, which give any importer every secret) → imported only by
+  `apps/worker`.
 - `packages/sdk` → no dependencies; `zod` and `react` are peer dependencies only (02 §7.4); only the
   `@your-move/sdk/client` entry point may import React.
 - `apps/web` → the API only through `@your-move/api-client`; no `packages/server` imports.
