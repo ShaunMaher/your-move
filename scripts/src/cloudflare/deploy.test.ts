@@ -212,8 +212,8 @@ describe("runDeploy (09 §6)", () => {
     const settings = testSettings({ DICTIONARIES_ENABLED: "enable, enabel" });
     const { steps, error } = await deploy({}, {}, {}, { settings });
     expect(steps).toEqual([]);
-    expect(error).toContain('DICTIONARIES_ENABLED: "enabel" is not a built-in dictionary');
-    expect(error).not.toContain('"enable"');
+    expect(error).toContain("DICTIONARIES_ENABLED: entry 2 is not a built-in dictionary");
+    expect(error).not.toContain("enabel");
   });
 });
 

@@ -8,7 +8,8 @@
   "sideEffects": false,
   "exports": {
     ".": "./src/index.ts",
-    "./builder": "./src/builder/files.ts"
+    "./builder": "./src/builder/files.ts",
+    "./served-index.json": "./generated/served/index.json"
   },
   "scripts": {
     "build": "tsx src/builder/cli.ts",

@@ -9,6 +9,7 @@
 import { fromBase64Url } from "../base64.js";
 import type { AppConfig } from "../config/parse.js";
 import type { Logger } from "../log.js";
+import { settledOnce } from "../settled.js";
 import { type EphemeralKeys, encryptPushMessage, freshEphemeralKeys } from "./encrypt.js";
 import { parseEndpoint } from "./endpoint.js";
 import { importVapidKeys, type VapidConfig, VapidKeyError, vapidAuthorization } from "./vapid.js";
@@ -45,7 +46,10 @@ export interface PushSender {
   readonly enabled: boolean;
   /** Sends one message to one subscription. Never throws. */
   send(target: PushTarget, message: PushMessage): Promise<PushOutcome>;
-  /** Checks the configured key pair (startup on Node); throws {@link VapidKeyError}. */
+  /**
+   * Checks the configured key pair and keeps it for the sends: at startup on Node, and before a
+   * batch of sends, which would otherwise each check it. Throws {@link VapidKeyError}.
+   */
   verifyKeys(): Promise<void>;
 }
 
@@ -67,9 +71,8 @@ export interface WebPushSenderOptions {
 
 export function createWebPushSender(options: WebPushSenderOptions): PushSender {
   const { log } = options;
-  let keys: ReturnType<typeof importVapidKeys> | null = null;
+  const vapidKeys = settledOnce(() => importVapidKeys(options.vapid));
   let alerted = false;
-  const vapidKeys = () => (keys ??= importVapidKeys(options.vapid));
   const ephemeral = options.ephemeral ?? freshEphemeralKeys;
 
   async function post(target: PushTarget, message: PushMessage): Promise<PushOutcome> {
@@ -111,7 +114,6 @@ export function createWebPushSender(options: WebPushSenderOptions): PushSender {
         return await post(target, message);
       } catch (error) {
         if (error instanceof VapidKeyError) {
-          keys = null;
           if (!alerted) {
             alerted = true;
             log.error("push not sent: the VAPID keys are invalid", { alert: "push_keys_invalid" });
@@ -124,7 +126,7 @@ export function createWebPushSender(options: WebPushSenderOptions): PushSender {
       }
     },
     async verifyKeys() {
-      await importVapidKeys(options.vapid);
+      await vapidKeys();
     },
   };
 }

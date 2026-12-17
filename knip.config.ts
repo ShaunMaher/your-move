@@ -37,9 +37,8 @@ const config: KnipConfig = {
     },
     "apps/worker": {
       project: ["src/**/*.ts", "scripts/**/*.ts"],
-      // Build-order dependencies: the build copies the web app's and the dictionaries' output
-      // (pnpm builds them first).
-      ignoreDependencies: ["@your-move/web", "@your-move/dictionary"],
+      // A build-order dependency: the build copies the web app's output (pnpm builds it first).
+      ignoreDependencies: ["@your-move/web"],
     },
     "apps/web": {
       // The build's own code (vite.config.ts and vite-plugin/, which import @your-move/shared for

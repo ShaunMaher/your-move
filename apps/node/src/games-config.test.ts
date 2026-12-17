@@ -43,7 +43,8 @@ describe("game configuration at startup", () => {
   it("refuses DICTIONARIES_ENABLED naming a dictionary this build doesn't have", () => {
     const error = refusal({ DICTIONARIES_ENABLED: "enable,missing" });
     expect(error).toBeInstanceOf(ResourceConfigError);
-    expect(error.message).toContain("DICTIONARIES_ENABLED");
+    expect(error.message).toContain("DICTIONARIES_ENABLED: entry 2 ");
+    expect(error.message).not.toContain("missing");
   });
 
   it("accepts a module's own valid keys", () => {

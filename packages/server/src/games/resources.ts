@@ -71,7 +71,7 @@ export class DictionaryUnavailableError extends Error {
 
 /**
  * Wraps a runtime's `loadText` with the 10 M3 contract's timeout: a load that takes too long
- * fails, and so leaves the provider's cache (it keeps only pending and successful loads).
+ * fails, and the provider keeps nothing of it (it keeps only finished lists).
  */
 function timed(
   load: BuiltinDictionaries["loadText"],
@@ -122,10 +122,10 @@ function remembered<T>(
 export function createResourceProvider(options: ResourceProviderOptions): ResourceProvider {
   const { index } = options.dictionaries;
   const known = new Set(index.dictionaries.map((manifest) => manifest.id));
-  for (const id of options.enabled ?? []) {
+  for (const [index, id] of (options.enabled ?? []).entries()) {
     if (!known.has(id)) {
       throw new ResourceConfigError(
-        `DICTIONARIES_ENABLED: "${id}" is not a built-in dictionary of this build`,
+        `DICTIONARIES_ENABLED: entry ${String(index + 1)} is not a built-in dictionary of this build`,
       );
     }
   }

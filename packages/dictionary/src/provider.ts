@@ -10,6 +10,9 @@
  * reads the entire body inside the load, never a stream consumed later), it gives up after a
  * timeout, and the runtime caches its failures briefly so an unavailable asset isn't refetched on
  * every request. This provider forgets a failed load, so the next use after that retries.
+ *
+ * Only a finished list is shared between requests, never a pending load: on Workers a load belongs
+ * to the request that started it, and never finishes if that request ends first (03 §10).
  */
 import type { ResourceMeta } from "@your-move/sdk";
 
@@ -42,10 +45,13 @@ export class DictionaryMismatchError extends Error {
 export function createDictionaryProvider(options: DictionaryProviderOptions): DictionaryProvider {
   const manifests = new Map(options.index.dictionaries.map((manifest) => [manifest.id, manifest]));
   const catalog = Object.freeze(options.index.dictionaries.map(toResourceMeta));
-  const loaded = new Map<string, Promise<WordList>>();
+  const loaded = new Map<string, WordList>();
 
   const loadOne = async (manifest: DictionaryManifest): Promise<WordList> => {
     const text = await options.loadText(manifest);
+    // Simultaneous first uses each fetch the list; the later ones needn't check it again.
+    const ready = loaded.get(manifest.id);
+    if (ready !== undefined) return ready;
     // Verified once per load, before first use: a stale list of the same size would otherwise
     // answer lookups wrongly. The cost (a few milliseconds per isolate or process) is in
     // packages/dictionary/README.md.
@@ -57,17 +63,21 @@ export function createDictionaryProvider(options: DictionaryProviderOptions): Di
 
   return {
     catalog: () => catalog,
-    load(id) {
+    async load(id) {
       const manifest = manifests.get(id);
-      if (manifest === undefined) return Promise.resolve(undefined);
-      let pending = loaded.get(id);
-      if (pending === undefined) {
-        // Concurrent first uses share one load; a failed load is forgotten so the next use retries.
-        pending = loadOne(manifest);
-        loaded.set(id, pending);
-        pending.catch(() => loaded.delete(id));
+      if (manifest === undefined) return undefined;
+      const ready = loaded.get(id);
+      if (ready !== undefined) return ready;
+      try {
+        const list = await loadOne(manifest);
+        loaded.set(id, list);
+        return list;
+      } catch (error) {
+        // A load that started at the same time may have succeeded.
+        const other = loaded.get(id);
+        if (other === undefined) throw error;
+        return other;
       }
-      return pending;
     },
   };
 }

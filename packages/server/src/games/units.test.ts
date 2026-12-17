@@ -170,10 +170,14 @@ describe("the resource provider", () => {
     expect(() =>
       createResourceProvider({
         dictionaries: { index, loadText: () => Promise.resolve("") },
-        enabled: ["three"],
+        enabled: ["one", "three"],
         now: () => 0,
       }),
-    ).toThrow(ResourceConfigError);
+    ).toThrow(
+      new ResourceConfigError(
+        "DICTIONARIES_ENABLED: entry 2 is not a built-in dictionary of this build",
+      ),
+    );
   });
 
   it("times a load out, and remembers a failure briefly before trying again", async () => {

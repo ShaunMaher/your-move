@@ -8,12 +8,13 @@
  * Cron Trigger invocation of their own ({@link createDeletionSweep}), since the other steps
  * already take most of one invocation's D1 statements (09 §3).
  */
-import { deriveSubkeys, type Subkeys } from "../crypto/subkeys.js";
+import { deriveSubkeys } from "../crypto/subkeys.js";
 import { instanceGames } from "../games/instance.js";
 import { cryptoRandom, type RandomFactory } from "../games/random.js";
 import type { InstalledGame } from "../games/registry.js";
 import { accountDeletion } from "../household/deletion.js";
 import type { Platform } from "../platform.js";
+import { settledOnce } from "../settled.js";
 import { type ClaimReport, claimPendingInvites } from "./claims.js";
 import { expireOverdueLobbiesStep } from "./lobbies.js";
 import { type NudgeReport, sendDueNudges } from "./nudges.js";
@@ -74,8 +75,7 @@ export function createSweep(options: SweepOptions): Sweep {
     registry,
     random: options.random ?? cryptoRandom,
   });
-  let subkeys: Promise<Subkeys> | null = null;
-  const keys = (): Promise<Subkeys> => (subkeys ??= deriveSubkeys(platform.config.appSecret));
+  const keys = settledOnce(() => deriveSubkeys(platform.config.appSecret));
 
   async function step<T>(name: string, run: () => Promise<T>): Promise<T | null> {
     try {

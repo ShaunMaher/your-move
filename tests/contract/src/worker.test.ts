@@ -376,3 +376,52 @@ describe("Worker deletion Cron Trigger (03 §8, 09 §3, alpha A33)", () => {
     expect((await repos.games.load(gameId))?.game.status).toBe("cancelled");
   });
 });
+
+describe("the app's build at global scope (09 §3)", () => {
+  /** What the Worker logged, as text: a logged object's fields included. */
+  const logged = (from: TestHarness): string[] =>
+    from.getLogs().map(({ message }) => (typeof message === "string" ? message : String(message)));
+
+  it("serves requests with the app built at startup, never rebuilding it", async () => {
+    expect((await send("/api/health")).status).toBe(200);
+    // Every request of this file reached one Worker, whose log the harness keeps.
+    const lines = logged(harness);
+    expect(lines.some((line) => line.includes('"route":"/api/health"'))).toBe(true);
+    expect(lines.filter((line) => line.includes("rebuilt"))).toEqual([]);
+  });
+
+  it("answers 500 and logs which variable is wrong, never a value, when it can't be built", async () => {
+    const broken = createTestHarness({
+      root: fileURLToPath(WORKER_DIR),
+      workers: [
+        {
+          configPath: "wrangler.example.toml",
+          prebuiltWorkerDir: "dist/worker",
+          vars: { ...CONTRACT_VARS, MIN_AGE: "a-value-never-logged" },
+          secrets: CONTRACT_SECRETS,
+        },
+      ],
+    });
+    try {
+      await broken.listen();
+      for (const path of ["/api/health", "/manifest.webmanifest"]) {
+        const refused = await broken.fetch(path);
+        expect(refused.status).toBe(500);
+        expect(refused.headers.get("Cache-Control")).toBe("no-store");
+        expect(await refused.json()).toEqual({
+          error: { code: "INTERNAL", message: "Something went wrong." },
+        });
+      }
+      // Static files don't need the app.
+      expect((await broken.fetch("/")).status).toBe(200);
+      const lines = logged(broken);
+      expect(lines.filter((line) => line.includes("MIN_AGE"))).toHaveLength(2);
+      const values = ["a-value-never-logged", ...Object.values(CONTRACT_SECRETS)];
+      for (const line of lines) {
+        for (const value of values) expect(line).not.toContain(value);
+      }
+    } finally {
+      await broken.close();
+    }
+  }, 60_000);
+});

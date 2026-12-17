@@ -2,15 +2,15 @@ import { createRoute, z } from "@hono/zod-openapi";
 import type { AnyGameDefinition } from "@your-move/sdk";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import { createApp, type InstalledGame } from "./app.js";
-import { parseConfig } from "./config/parse.js";
+import { createApp, type InstalledGame, openApiDocument } from "./app.js";
+import { type Env, parseConfig } from "./config/parse.js";
 import { ApiError } from "./http/api-error.js";
 import { loggedIssues } from "./http/error-log.js";
 import { securityHeaders } from "./http/security-headers.js";
 import { createJsonLogger } from "./log.js";
-import { PROD_ENV, TEST_VAPID, testPlatform } from "./test-support.js";
+import { LOCAL_ENV, PROD_ENV, TEST_VAPID, testPlatform } from "./test-support.js";
 
 function setup(env = PROD_ENV) {
   const platform = testPlatform(env);
@@ -185,6 +185,37 @@ describe("GET /api/v1/openapi.json", () => {
       "/api/v1/players/recent",
       "/api/v1/push/subscriptions",
     ]);
+  });
+
+  it("is built by the first request for it, not at startup, and kept", async () => {
+    const { app } = setup();
+    const generate = vi.spyOn(app, "getOpenAPI31Document");
+    await app.request("/api/v1/health");
+    expect(generate).not.toHaveBeenCalled();
+    const first = await (await app.request("/api/v1/openapi.json")).text();
+    expect(generate).toHaveBeenCalledTimes(1);
+    expect(await (await app.request("/api/v1/openapi.json")).text()).toBe(first);
+    expect(generate).toHaveBeenCalledTimes(1);
+  });
+
+  it("depends on no configuration but the name, so one generated document fits every instance", async () => {
+    const text = async (env: Env) => (await setup(env).app.request("/api/v1/openapi.json")).text();
+    const named = { APP_NAME: "Family Games" };
+    expect(await text({ ...PROD_ENV, ...named, MIN_AGE: "16", CHILD_PROFILES: "true" })).toBe(
+      await text({ ...LOCAL_ENV, ...named }),
+    );
+  });
+
+  it("serves a document generated earlier under this instance's name", async () => {
+    const platform = testPlatform({ ...PROD_ENV, APP_NAME: "Family Games" });
+    const options = { platform, games: [], onboardingClaims: 8, blockLobbies: 6, deletionSteps: 6 };
+    const openApi = openApiDocument(createApp(options), "Another Name");
+    const app = createApp({ ...options, openApiDocument: openApi });
+    const generate = vi.spyOn(app, "getOpenAPI31Document");
+    const served = await (await app.request("/api/v1/openapi.json")).text();
+    expect(generate).not.toHaveBeenCalled();
+    expect(served).toBe(JSON.stringify(openApiDocument(app, "Family Games")));
+    expect(openApi.info.title).toBe("Another Name API");
   });
 });
 

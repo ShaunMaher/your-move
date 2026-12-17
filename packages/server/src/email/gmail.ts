@@ -127,7 +127,6 @@ export function createGmailEmailSender(options: GmailOptions): GmailEmailSender 
   const from = parseMailbox(config.from);
   if (from === null) throw new Error("EMAIL_FROM is not a valid mailbox");
   let cached: { token: string; expiresAt: number } | null = null;
-  let refreshing: Promise<string> | null = null;
 
   /** Posts without following redirects (`error` is unsupported on Workers); a redirect is a failure. */
   async function post(url: string, init: RequestInit): Promise<Response> {
@@ -205,15 +204,13 @@ export function createGmailEmailSender(options: GmailOptions): GmailEmailSender 
     return cached.token;
   }
 
-  function accessToken(): Promise<string> {
-    if (cached !== null && options.now().getTime() < cached.expiresAt) {
-      return Promise.resolve(cached.token);
-    }
-    // One refresh at a time: concurrent sends share it.
-    refreshing ??= refresh().finally(() => {
-      refreshing = null;
-    });
-    return refreshing;
+  /**
+   * The cached token, or a new one. Only a finished token is shared: sends that start together each
+   * refresh, and one whose request ends early never holds up the others (03 §10).
+   */
+  async function accessToken(): Promise<string> {
+    if (cached !== null && options.now().getTime() < cached.expiresAt) return cached.token;
+    return refresh();
   }
 
   async function sendRaw(raw: string, token: string): Promise<Response> {
@@ -239,10 +236,12 @@ export function createGmailEmailSender(options: GmailOptions): GmailEmailSender 
             ? {}
             : { listUnsubscribe: message.listUnsubscribe }),
         });
-        let response = await sendRaw(raw, await accessToken());
+        const token = await accessToken();
+        let response = await sendRaw(raw, token);
         if (response.status === 401) {
-          // The cached token was revoked or expired early: one fresh one, then give up.
-          cached = null;
+          // The token was revoked or expired early: another one, then give up. Another send may
+          // have replaced the cached one already.
+          if (cached?.token === token) cached = null;
           await discard(response);
           response = await sendRaw(raw, await accessToken());
         }

@@ -1,9 +1,9 @@
 /** The Worker passes its own budgets to the core (09 §3; alpha A17 review R2-7). */
-import type { Platform } from "@your-move/server";
+import type { OpenApiDocument, Platform } from "@your-move/server";
 import { describe, expect, it, vi } from "vitest";
 
 const { createApp, createSweep, createDeletionSweep } = vi.hoisted(() => ({
-  createApp: vi.fn(() => ({})),
+  createApp: vi.fn(() => ({ router: { match: () => undefined } })),
   createSweep: vi.fn(() => () => Promise.resolve(null)),
   createDeletionSweep: vi.fn(() => () => Promise.resolve(null)),
 }));
@@ -14,7 +14,8 @@ const { workerRuntime } = await import("./runtime.js");
 describe("workerRuntime", () => {
   it("claims at most 8 seats at onboarding, runs 1 lobby, 1 claim and 2 nudges a sweep, and deletions apart (alpha A33)", () => {
     const platform = {} as Platform;
-    workerRuntime(platform, []);
+    const openApiDocument = {} as OpenApiDocument;
+    workerRuntime(platform, [], openApiDocument);
     expect(createApp).toHaveBeenCalledWith({
       platform,
       games: [],
@@ -22,6 +23,7 @@ describe("workerRuntime", () => {
       blockLobbies: 6,
       // A request's deletion does step 1 only (09 §3).
       deletionSteps: 0,
+      openApiDocument,
     });
     expect(createSweep).toHaveBeenCalledWith({
       platform,

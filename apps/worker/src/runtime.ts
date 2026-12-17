@@ -8,6 +8,7 @@ import {
   createDeletionSweep,
   createSweep,
   type InstalledGame,
+  type OpenApiDocument,
   type Platform,
 } from "@your-move/server";
 
@@ -51,15 +52,24 @@ export interface Built {
 }
 
 /** The core app and sweeps over the Worker's platform, with the Worker's budgets. */
-export function workerRuntime(platform: Platform, games: readonly InstalledGame[]): Built {
+export function workerRuntime(
+  platform: Platform,
+  games: readonly InstalledGame[],
+  openApiDocument: OpenApiDocument,
+): Built {
+  const app = createApp({
+    platform,
+    games,
+    onboardingClaims: WORKER_ONBOARDING_CLAIMS,
+    blockLobbies: WORKER_BLOCK_LOBBIES,
+    deletionSteps: WORKER_DELETION_STEPS,
+    openApiDocument,
+  });
+  // Hono sorts the routes into its matcher on the first match, whatever the path: have it done
+  // here, at global scope, rather than by the first request (09 §3).
+  app.router.match("GET", "/");
   return {
-    app: createApp({
-      platform,
-      games,
-      onboardingClaims: WORKER_ONBOARDING_CLAIMS,
-      blockLobbies: WORKER_BLOCK_LOBBIES,
-      deletionSteps: WORKER_DELETION_STEPS,
-    }),
+    app,
     sweep: createSweep({
       platform,
       games,
